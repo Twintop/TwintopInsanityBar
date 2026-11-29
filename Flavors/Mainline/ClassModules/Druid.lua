@@ -988,7 +988,8 @@ local function RefreshLookupData_Feral()
 			end
 		end
 
-		if snapshotData.casting.resourceFinal < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 

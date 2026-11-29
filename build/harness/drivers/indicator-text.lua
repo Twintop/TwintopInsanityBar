@@ -268,6 +268,22 @@ function hooks.afterEvents(ctx)
 		lookup = Lookup(false, false)
 		check(label .. ": the rows ending puts the text colors back", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)
 
+		-- A cast that spends the resource, on a live specialization with no Spending text color of its own.
+		local casting = TRB.Data.snapshotData.casting
+		if TRB.Flavor.id == "mainline" and TRB.Data.settings[entry.className][entry.specName].colors.text.spending == nil and type(casting.resourceFinal) == "number" then
+			local raw, final, before = casting.resourceRaw, casting.resourceFinal, errors
+			casting.resourceRaw, casting.resourceFinal = -10, -10
+			lookup = Lookup(false, false)
+			check(label .. ": a cast that spends the resource paints with no Spending text color defined", errors == before)
+			local castingText = lookup["$casting"]
+			local castingColor = TRB.Data.settings[entry.className][entry.specName].colors.text.casting
+			if castingColor ~= nil and type(castingText) == "string" and castingText:sub(1, 2) == "|c" then
+				check(label .. ": in its Casting color", Painted(castingText, castingColor.color))
+			end
+			casting.resourceRaw, casting.resourceFinal = raw, final
+			Lookup(false, false)
+		end
+
 		-- Over Threshold and Overcap color the resource in combat, on a specialization whose resource has them.
 		local specSettings = TRB.Data.settings[entry.className][entry.specName]
 		local textColors = specSettings.colors.text

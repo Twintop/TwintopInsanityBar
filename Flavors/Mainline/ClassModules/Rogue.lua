@@ -468,7 +468,8 @@ local function RefreshLookupData_Assassination()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if _castingEnergy < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
@@ -555,7 +556,8 @@ local function RefreshLookupData_Outlaw()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if _castingEnergy < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
@@ -689,7 +691,8 @@ local function RefreshLookupData_Subtlety()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if _castingEnergy < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 

@@ -408,7 +408,8 @@ local function RefreshLookupData_Arms()
 			end
 		end
 
-		if snapshotData.casting.resourceFinal < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
@@ -487,7 +488,8 @@ local function RefreshLookupData_Fury()
 			end
 		end
 
-		if snapshotData.casting.resourceFinal < 0 then
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
 			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
