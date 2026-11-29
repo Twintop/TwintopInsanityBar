@@ -3739,7 +3739,7 @@ local function IsAddedIndicatorKey(key)
 	return IsCustomIndicatorKey(key) or IsCopyIndicatorKey(key)
 end
 
----Drops a spec's custom indicators, built-in copies, and deleted built-ins before a piece carrying its own
+---Drops a spec's custom indicators, numbered built-in copies, and deleted built-ins before a piece carrying its own
 ---indicators merges over it, since the same `custom_<n>` or `copy_<n>` key names a different row in each.
 ---@param spec table? # The spec settings being merged into
 ---@param incoming table? # The spec piece merging over it
@@ -3751,7 +3751,7 @@ function TRB.Functions.Settings:ClearUserIndicatorsForMerge(spec, incoming)
 	end
 
 	for key, indicator in pairs(shared.indicatorColors) do
-		if type(indicator) == "table" and (indicator.custom ~= nil or indicator.copyOf ~= nil) then
+		if type(indicator) == "table" and (indicator.custom ~= nil or indicator.copyOf ~= nil) and IsAddedIndicatorKey(key) then
 			shared.indicatorColors[key] = nil
 		end
 	end

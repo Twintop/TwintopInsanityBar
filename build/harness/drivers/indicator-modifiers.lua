@@ -632,6 +632,27 @@ function hooks.afterEvents(ctx)
 				end
 			end
 
+			-- A copy the defaults seed has default modifiers of its own, which its built-in lacks: turning one off saves false too.
+			for _, k in ipairs(shared.nodeOrder) do
+				local defaultEntry = defaults ~= nil and defaults.indicatorColors[k] or nil
+				if defaultEntry ~= nil and defaultEntry.copyOf ~= nil and defaultEntry.modifiers ~= nil then
+					local menu = OpenEdit(RowIndex(k, "nodeOrder"), "nodeOrder")
+					for _, modifier in ipairs({ { "notActive", L["IndicatorModifierNotActive"] }, { "onlyInCombat", L["IndicatorModifierOnlyInCombat"] } }) do
+						local name, entry = modifier[1], menu ~= nil and FindEntry(menu, modifier[2]) or nil
+						if defaultEntry.modifiers[name] == true then
+							check(label .. ": " .. k .. ", a copy the defaults seed, starts with " .. name .. " on", entry ~= nil and entry.isSelected())
+							if entry ~= nil then
+								try(name .. " off", function() entry.setSelected() end)
+								local modifiers = shared.indicatorColors[k].modifiers
+								check(label .. ": turning " .. name .. " off on it saves false", modifiers ~= nil and modifiers[name] == false and not entry.isSelected())
+								try(name .. " on", function() entry.setSelected() end)
+								check(label .. ": turning it back on saves true", shared.indicatorColors[k].modifiers[name] == true)
+							end
+						end
+					end
+				end
+			end
+
 			-- A built-in with no default modifiers, so its menu starts with every modifier off.
 			local key, seededOnly = nil, false
 			for _, k in ipairs(shared.nodeOrder) do

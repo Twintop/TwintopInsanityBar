@@ -565,8 +565,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		return NextIndicatorKey("copy_"), entry
 	end
 
-	---Takes a row out of its list: a custom indicator or copy is deleted, and a built-in is recorded as removed
-	---so the settings reconcile doesn't add it back.
+	---Takes a row out of its list: a custom indicator or copy is deleted, and a built-in or a copy the defaults seed is
+	---recorded as removed so the settings reconcile doesn't add it back.
 	---@param key string
 	---@param list string[]
 	local function DeleteIndicatorEntry(key, list)
@@ -580,7 +580,7 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		if indicator == nil then
 			return
 		end
-		if indicator.custom ~= nil or indicator.copyOf ~= nil then
+		if indicator.custom ~= nil or (indicator.copyOf ~= nil and GetDefaultEntry(key) == nil) then
 			indicatorColors[key] = nil
 			indicatorDefByKey[key] = nil
 		else
@@ -707,7 +707,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 				end, function()
 					local indicator, key = getIndicator()
 					if indicator == nil then return end
-					SetModifier(indicator, modifier, not HasModifier(indicator, modifier), GetDefaultEntry(indicator.copyOf or key or ""))
+					-- A copy the defaults seed has modifiers of its own on by default.
+					SetModifier(indicator, modifier, not HasModifier(indicator, modifier), GetDefaultEntry(key or "") or GetDefaultEntry(indicator.copyOf or ""))
 					if onModifierChanged ~= nil then
 						onModifierChanged()
 					end
