@@ -18,7 +18,7 @@ TRB.Flavor.newsContent = [====[
 ## Priest
 
 - [#1026](#1026) Add Dark Inspiration tracking, with a Color Indicator and the `$darkInspirationTime` and `#darkInspiration` bar text variables. The indicator isn't listed by default; add it with Add Built-in Color Indicator.
-- [#1037](#1037) Add Shadowform tracking, with an In Shadowform Color Indicator. By default, with Shadowform talented, the Mana bar fill turns purple in Shadowform and red out of it.
+- [#1037](#1037) Add Shadowform tracking, with an In Shadowform Color Indicator. By default, with Shadowform talented, the Mana bar's fill, border, and text turn purple in Shadowform, and its fill turns red out of it.
 
 ---
 

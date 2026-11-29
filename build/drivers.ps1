@@ -24,8 +24,8 @@
 	Priest's Inner Fire charges, timer, bar text, and Color Indicator, and Forever's diagnostic; it runs once per class. dark-inspiration checks the
 	Forever Priest's Dark Inspiration: its talent gate, Mind Blast and full Mind Flay channels, the aura sync, bar text, and its Color Indicator,
 	which starts deleted; it runs once per class. shadowform checks the Forever, Classic, and TBC Priest's Shadowform: its buff following
-	the shapeshift form, the In Shadowform Color Indicator, and its default Not Active copy, both off without the talent; it runs once per
-	class. slice-and-dice checks the
+	the shapeshift form, the In Shadowform Color Indicator, and its default border, text, and Not Active copies, all off without the talent;
+	it runs once per class. slice-and-dice checks the
 	Forever, Classic, and TBC Rogue's Slice and Dice timer, bar text, and Active and Ending Color Indicators; it runs once per class.
 	brews checks the Live Brewmaster's Brews bar: its nodes by talent, order, and enable, charges counted from the plain cooldown flags, bar text,
 	timer bindings, and Color Indicator targets; it runs once per class. arcane-blast checks the Forever and TBC Mage's Arcane Blast bar: its
