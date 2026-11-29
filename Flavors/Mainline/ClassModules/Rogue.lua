@@ -468,8 +468,10 @@ local function RefreshLookupData_Assassination()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
-			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		local spendingText = sharedSettings.colors.text.spending
+		if spendingText ~= nil and _castingEnergy < 0 then
+			castingEnergyColor = Color:GetResolvedTextColor("spending", spendingText.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -555,8 +557,10 @@ local function RefreshLookupData_Outlaw()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
-			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		local spendingText = sharedSettings.colors.text.spending
+		if spendingText ~= nil and _castingEnergy < 0 then
+			castingEnergyColor = Color:GetResolvedTextColor("spending", spendingText.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -689,8 +693,10 @@ local function RefreshLookupData_Subtlety()
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
-		if _castingEnergy < 0 then
-			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
+		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
+		local spendingText = sharedSettings.colors.text.spending
+		if spendingText ~= nil and _castingEnergy < 0 then
+			castingEnergyColor = Color:GetResolvedTextColor("spending", spendingText.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true

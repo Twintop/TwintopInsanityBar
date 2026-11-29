@@ -18,6 +18,10 @@ TRB.Flavor.newsContent = [====[
 
 - [#1028](#1028) Fix Color Indicators on the health bar, cast bars, and combo points stopping while the resource bar is set to Never Show, and in other forms as Feral or Restoration.
 
+### Feral
+
+- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Energy.
+
 ## Evoker
 ### Preservation
 
@@ -41,7 +45,14 @@ TRB.Flavor.newsContent = [====[
 - [#1027](#1027) Add Prayer of Mending charge tracking, with the `$pomCharges`, `$pomMaxCharges`, `$pomTime`, and `$pomFullTime` bar text variables and the `#pom` icon.
 - [#1027](#1027) Add Epiphany tracking, with a Color Indicator, an audio cue, the `$epiphany` and `$epiphanyTime` bar text variables, and the `#epiphany` icon. The indicator isn't listed by default; add it with Add Built-in Color Indicator.
 
+## Rogue
+
+- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Energy.
+
 ## Warrior
+
+- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Rage, as Arms or Fury.
+
 ### Fury
 
 - [#1035](#1035) Fix the Whirlwind zero-stack Color Indicator turning on without Improved Whirlwind.
