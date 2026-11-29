@@ -366,6 +366,9 @@ local function GetGroupNode(barKey)
 	return group, node
 end
 
+-- Bars a Color Indicator row colored or glowed on their last paint, so the paint after the row ends clears it.
+local indicated = {}
+
 ---Applies the fill, border, background, and end cap colors and the Border Glows: a met Color Indicator row's where one
 ---targets the bar, else the configured ones.
 ---@param barKey string
@@ -378,9 +381,13 @@ local function ApplyColors(barKey, node, colors, held)
 	end
 	local Color = TRB.Functions.Color
 	local indicators = Color:GetResolvedIndicators(barKey)
+	local gradients = Color:GetResolvedGradients(barKey)
+	local gradientGlows = Color:GetResolvedGradientGlows(barKey)
+	local isIndicated = (indicators ~= nil and next(indicators) ~= nil) or (gradients ~= nil and next(gradients) ~= nil)
+		or Color:GetResolvedGlow(barKey) ~= nil or (gradientGlows ~= nil and gradientGlows.count > 0)
 	local shade = held and colors.moving ~= nil and colors.moving.enabled == true
 	local fill = colors.bar
-	if indicators ~= nil and indicators.bar ~= nil then
+	if isIndicated and indicators ~= nil and indicators.bar ~= nil then
 		Color:ApplyFillColor(node, indicators.bar)
 	elseif shade then
 		node:SetColor(colors.moving.color)
@@ -391,13 +398,25 @@ local function ApplyColors(barKey, node, colors, held)
 			node:SetColor(fill.color)
 		end
 	end
-	local borderColor = (indicators and indicators.border) or (colors.border and colors.border.color)
-	Color:ApplyResolvedBorderOrBackground(node, barKey, "border", borderColor)
+	local border = colors.border and colors.border.color
 	local background = shade and colors.movingBackground or colors.background
-	Color:ApplyResolvedBorderOrBackground(node, barKey, "background", (indicators and indicators.background) or (background and background.color))
-	node:ApplyEndCap(colors.endCap, borderColor)
-	Color:ApplyResolvedEndCap(node, barKey)
-	TRB.Functions.Glow:ApplyIndicatorGlow(node, barKey)
+	if isIndicated or indicated[barKey] then
+		indicated[barKey] = isIndicated or nil
+		Color:ApplyResolvedBorderOrBackground(node, barKey, "border", (indicators and indicators.border) or border)
+		Color:ApplyResolvedBorderOrBackground(node, barKey, "background", (indicators and indicators.background) or (background and background.color))
+		-- The cap follows the border by comparing it with the configured one, so that is what it is given.
+		node:ApplyEndCap(colors.endCap, border)
+		Color:ApplyResolvedEndCap(node, barKey)
+		TRB.Functions.Glow:ApplyIndicatorGlow(node, barKey)
+		return
+	end
+	if border ~= nil then
+		node:SetBorderColor(border)
+	end
+	if background ~= nil then
+		node:SetBackgroundColorFromString(background.color)
+	end
+	node:ApplyEndCap(colors.endCap, border)
 end
 
 ---Shows a bar's group/node at the given alpha, marking visibility dirty on a hidden->visible flip.
@@ -1464,9 +1483,10 @@ updaterFrame:SetScript("OnUpdate", function(_, sinceLastUpdate)
 		-- Resolving settings is throttle-tick work; between ticks reuse the cached visibility so an
 		-- active bar costs only its fill update.
 		local visibility
+		local colors = nil
 		if throttleTick then
 			local barSettings
-			barSettings, _, visibility = GetBarConfig(barKey)
+			barSettings, colors, visibility = GetBarConfig(barKey)
 			cachedBarSettings[barKey] = barSettings
 			cachedVisibility[barKey] = visibility
 		else
@@ -1531,6 +1551,10 @@ updaterFrame:SetScript("OnUpdate", function(_, sinceLastUpdate)
 				end
 				local group, node = GetGroupNode(barKey)
 				if group ~= nil then
+					-- A Color Indicator row can flip while the bar fades.
+					if throttleTick and node ~= nil then
+						ApplyColors(barKey, node, colors)
+					end
 					ShowAt(group, node, alpha)
 				end
 			end

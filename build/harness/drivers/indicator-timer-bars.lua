@@ -8,7 +8,7 @@ local hooks = {}
 local ROW = "FF123456"
 
 -- The test clock, the frames the addon made, and the colors bar nodes were given, by node.
-local drv = { now = 1000, frames = {}, fills = {}, borders = {}, backgrounds = {} }
+local drv = { now = 1000, frames = {}, fills = {}, borders = {}, backgrounds = {}, endCapBorders = {}, ticks = 0 }
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
@@ -38,6 +38,12 @@ function hooks.afterLoad(ctx)
 	BarNode.SetBackgroundColorFromString = function(self, color, ...)
 		drv.backgrounds[self] = color
 		return setBackground(self, color, ...)
+	end
+	-- The border color an end cap is told is the bar's own, which it compares to follow the border.
+	local applyEndCap = BarNode.ApplyEndCap
+	BarNode.ApplyEndCap = function(self, config, defaultBorderColor, ...)
+		drv.endCapBorders[self] = defaultBorderColor
+		return applyEndCap(self, config, defaultBorderColor, ...)
 	end
 end
 
@@ -89,7 +95,6 @@ function hooks.afterEvents(ctx)
 
 	local character = TRB.Data.character
 	local classKeys = registry:GetOtherBarKeys(character.classId)
-	check("the class has Timer Bars", #classKeys > 0)
 
 	-- The target list: every Timer Bar the class has, under Timer Bars, with a fill no gradient can take.
 	local Indicators = TRB.Functions.OptionsUi.Indicators
@@ -144,7 +149,7 @@ function hooks.afterEvents(ctx)
 			return table.concat(titles, "|"), timerBars
 		end
 		local titles, first = Titles(function() return false end, true)
-		check("the menu titles them Timer Bars, between Cast Bars and the sections after it",
+		check("the menu titles them Timer Bars, right after Cast Bars",
 			titles:find(L["TabCastbars"] .. "|" .. L["TabOtherBars"], 1, true) ~= nil)
 		check("a flat row's Timer Bar offers four elements and Border Glow", first ~= nil and #first.children == 5 and first.children[1].label == L["BarElementBar"])
 		local _, gradientFirst = Titles(function(barDef, elemKey) return barDef.gradientExcluded ~= nil and barDef.gradientExcluded[elemKey] == true end, false)
@@ -193,21 +198,30 @@ function hooks.afterEvents(ctx)
 	try("SyncEnabledState", function() OtherBars:SyncEnabledState() end)
 	---Runs OtherBars.lua's per-frame updater once, on a throttle tick.
 	local function Tick()
+		wipe(drv.fills)
+		wipe(drv.borders)
+		wipe(drv.backgrounds)
+		wipe(drv.endCapBorders)
 		for _, frame in ipairs(drv.frames) do
 			local scripts = rawget(frame, "__scripts")
 			local fn = scripts ~= nil and scripts.OnUpdate or nil
 			if fn ~= nil and debug.getinfo(fn, "S").source:find("OtherBars%.lua$") then
+				drv.ticks = drv.ticks + 1
 				try("OnUpdate", function() fn(frame, 0.06) end)
 			end
 		end
 	end
+	-- A flat fill, so every paint goes through the recorded setters.
+	colors.bar.gradientDirection = "disabled"
 	Resolve(false)
 	Tick()
+	check("the Timer Bars' updater runs", drv.ticks > 0)
 	check("with no row met, the GCD bar paints its own colors", drv.fills[node] == colors.bar.color and drv.borders[node] == colors.border.color
 		and drv.backgrounds[node] == colors.background.color)
 	Resolve(true)
 	Tick()
 	check("a met row paints its fill, border, and background", drv.fills[node] == ROW and drv.borders[node] == ROW and drv.backgrounds[node] == ROW)
+	check("while the end cap is still told the bar's own border color, which it follows the border by", drv.endCapBorders[node] == colors.border.color)
 	shared.indicatorColors.driverRow.targets.gcd = { border = true }
 	Resolve(true)
 	Tick()

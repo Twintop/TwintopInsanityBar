@@ -361,7 +361,7 @@ local function BuildSharedBarTargetDefs(classId, specId)
 
 	-- Pet bars on specs with a pet. The Pet Cast Bar splits its fill by cast state like the player's, and
 	-- Pet Health offers no Bar element, as on the player's own.
-	if TRB.Classes.BarTypeRegistry:SpecHasPet(classId, specId) then
+	if registry:SpecHasPet(classId, specId) then
 		defs[#defs + 1] = {
 			key = "petCastbar",
 			label = L["ResourcePetCastbar"],
@@ -401,7 +401,7 @@ local function BuildSharedBarTargetDefs(classId, specId)
 
 	-- The Totems bar on specs with it, Built-in whichever tab a spec's Totems options sit on. Its fill is per slot
 	-- (element colors and Ending), so it offers no Bar element.
-	if TRB.Classes.BarTypeRegistry:SpecHasTotems(classId, specId) then
+	if registry:SpecHasTotems(classId, specId) then
 		defs[#defs + 1] = {
 			key = "totemsBar",
 			label = L["ResourceTotems"],

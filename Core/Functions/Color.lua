@@ -1416,7 +1416,7 @@ local textWritten = true
 local previousText = {}
 local previousTextWritten = false
 
----Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, pet, and custom) in
+---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
 ---TRB.Data.resolvedIndicators; earlier nodeOrder entries win, and every call recomputes the shared bars.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
@@ -1670,7 +1670,7 @@ function TRB.Functions.Color:SetResolvedEndCap(barKey, color)
 	resolved.barEndCaps[barKey] = color
 end
 
----Returns the resolved indicator colors for a shared bar ("healthBar" or "castbar"), or nil when the active spec
+---Returns the resolved indicator colors for a shared bar (such as "healthBar" or "gcd"), or nil when the active spec
 ---hasn't resolved any. A custom bar something targets gets a table even while no indicator colors it.
 ---@param barKey string
 ---@return table<string, string|table>?
@@ -1815,7 +1815,7 @@ end
 ---does for its own bars.
 ---Falls back to the flat base color whenever no gradient targets this element, or the curve can't be built.
 ---@param node TRB.Classes.BarNode
----@param barKey string # "healthBar" or "castbar"
+---@param barKey string # A shared bar's key
 ---@param element string # "border" or "background"
 ---@param baseColor string? # The color the element uses absent any gradient
 function TRB.Functions.Color:ApplyResolvedBorderOrBackground(node, barKey, element, baseColor)
@@ -1847,7 +1847,7 @@ end
 ---string up front (in resolvedIndicators[barKey].endCap), while a gradient builds a step curve from the
 ---cap's own color up to the indicator color here. Reverts to the cap's own color when nothing targets it.
 ---@param node TRB.Classes.BarNode
----@param barKey string # "healthBar" or "castbar"
+---@param barKey string # A shared bar's key
 function TRB.Functions.Color:ApplyResolvedEndCap(node, barKey)
 	local config = node ~= nil and node.endCapConfig or nil
 	if config == nil then
