@@ -366,19 +366,23 @@ local function GetGroupNode(barKey)
 	return group, node
 end
 
----Applies the configured fill, border, background and end cap colors. These bars are not Color
----Indicator targets (nothing declares them in a spec's barTargetDefs), so the configured colors are
----the whole story.
+---Applies the fill, border, background, and end cap colors and the Border Glows: a met Color Indicator row's where one
+---targets the bar, else the configured ones.
+---@param barKey string
 ---@param node TRB.Classes.BarNode
 ---@param colors table?
 ---@param held boolean? # Movement is delaying the ranged shot, so the held colors apply when shading is on
-local function ApplyColors(node, colors, held)
+local function ApplyColors(barKey, node, colors, held)
 	if colors == nil then
 		return
 	end
+	local Color = TRB.Functions.Color
+	local indicators = Color:GetResolvedIndicators(barKey)
 	local shade = held and colors.moving ~= nil and colors.moving.enabled == true
 	local fill = colors.bar
-	if shade then
+	if indicators ~= nil and indicators.bar ~= nil then
+		Color:ApplyFillColor(node, indicators.bar)
+	elseif shade then
 		node:SetColor(colors.moving.color)
 	elseif fill ~= nil then
 		if fill.gradientDirection ~= nil and fill.gradientDirection ~= "disabled" and fill.color2 ~= nil then
@@ -387,14 +391,13 @@ local function ApplyColors(node, colors, held)
 			node:SetColor(fill.color)
 		end
 	end
-	if colors.border ~= nil then
-		node:SetBorderColor(colors.border.color)
-	end
+	local borderColor = (indicators and indicators.border) or (colors.border and colors.border.color)
+	Color:ApplyResolvedBorderOrBackground(node, barKey, "border", borderColor)
 	local background = shade and colors.movingBackground or colors.background
-	if background ~= nil then
-		node:SetBackgroundColorFromString(background.color)
-	end
-	node:ApplyEndCap(colors.endCap, colors.border and colors.border.color)
+	Color:ApplyResolvedBorderOrBackground(node, barKey, "background", (indicators and indicators.background) or (background and background.color))
+	node:ApplyEndCap(colors.endCap, borderColor)
+	Color:ApplyResolvedEndCap(node, barKey)
+	TRB.Functions.Glow:ApplyIndicatorGlow(node, barKey)
 end
 
 ---Shows a bar's group/node at the given alpha, marking visibility dirty on a hidden->visible flip.
@@ -533,7 +536,7 @@ local function ApplyVisibleState(entry)
 		ApplyManualRange(node, entry)
 		UpdateManualFill(node, entry, barSettings)
 	end
-	ApplyColors(node, colors, IsHeldByMovement(entry))
+	ApplyColors(entry.key, node, colors, IsHeldByMovement(entry))
 
 	ShowAt(group, node, GetRunningAlpha(entry.key, visibility))
 end
@@ -552,7 +555,7 @@ local function ReassertVisibility(entry)
 		ApplyManualRange(node, entry)
 		UpdateManualFill(node, entry, barSettings)
 	end
-	ApplyColors(node, colors, IsHeldByMovement(entry))
+	ApplyColors(entry.key, node, colors, IsHeldByMovement(entry))
 	ShowAt(group, node, GetRunningAlpha(entry.key, visibility))
 end
 
@@ -595,7 +598,7 @@ local function ApplyInactiveState(barKey)
 	end
 	node:SetMinMax(0, 1)
 	node:SetValue(0)
-	ApplyColors(node, colors)
+	ApplyColors(barKey, node, colors)
 	ShowAt(group, node, idleAlpha)
 end
 

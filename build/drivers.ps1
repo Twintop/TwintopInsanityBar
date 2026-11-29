@@ -59,13 +59,15 @@
 	deleted, and /trb mending; it runs once per class.
 	indicator-text checks Color Indicator text targets: resolution in list order, Not Active, the bar text repaint, every
 	specialization's runtime painting them, and the target menu's Text section; it runs once per class.
+	indicator-timer-bars checks the Timer Bars as Color Indicator targets: which bars a class's rows list and under which
+	title, a met row's colors resolving per bar, and the GCD bar painting them in place of its own; it runs once per class.
 	See build\harness\README.md.
 
 .PARAMETER Lua
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -125,7 +127,8 @@ $drivers = @(
 	[pscustomobject]@{ Name = "finisher-lines"; EveryClass = $true },
 	[pscustomobject]@{ Name = "shatter-charges"; EveryClass = $true },
 	[pscustomobject]@{ Name = "prayer-of-mending"; EveryClass = $true },
-	[pscustomobject]@{ Name = "indicator-text"; EveryClass = $true }
+	[pscustomobject]@{ Name = "indicator-text"; EveryClass = $true },
+	[pscustomobject]@{ Name = "indicator-timer-bars"; EveryClass = $true }
 )
 $known = $drivers | ForEach-Object { $_.Name }
 if ($Driver -ne "" -and $known -notcontains $Driver) {

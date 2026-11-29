@@ -1398,6 +1398,13 @@ local sharedIndicatorBars = {
 	petCastbar = true, petHealthBar = true, petPowerBar = true, totemsBar = true,
 }
 
+-- The Timer Bars are shared too, each resolved under its own bar key.
+local timerBarKeys = TRB.Classes.BarTypeRegistry.otherBarKeys
+for _, timerBarKey in ipairs(timerBarKeys) do
+	TRB.Data.resolvedIndicators[timerBarKey] = {}
+	sharedIndicatorBars[timerBarKey] = true
+end
+
 -- Only ApplyIndicatorColors writes these resolved tables, so a pass that wrote none leaves nothing to wipe.
 local sharedBarsWritten = true
 local userBarsWritten = true
@@ -1429,6 +1436,9 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		wipe(resolved.petHealthBar)
 		wipe(resolved.petPowerBar)
 		wipe(resolved.totemsBar)
+		for i = 1, #timerBarKeys do
+			wipe(resolved[timerBarKeys[i]])
+		end
 		sharedBarsWritten = false
 	end
 	local userBars = resolved.userBars

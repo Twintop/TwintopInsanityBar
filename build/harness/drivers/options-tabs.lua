@@ -399,7 +399,7 @@ function hooks.afterEvents(ctx)
 
 			-- Every built panel's rows draw their menus the same way.
 			local textLabel = L_["IndicatorTargetText"]
-			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [petBars] = 3, [customBars] = 4 }
+			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [L_["TabOtherBars"]] = 3, [petBars] = 4, [customBars] = 5 }
 			local menus, misdrawn = 0, 0
 			local flatMenus, flatWithText, gradientWithText = 0, 0, 0
 			for name in pairs(drv.nameCount) do

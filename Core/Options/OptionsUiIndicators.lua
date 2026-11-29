@@ -347,6 +347,18 @@ local function BuildSharedBarTargetDefs(classId, specId)
 		},
 	}
 
+	-- The Timer Bars the class has. A gradient steps over the spec's resource, which their timer fills don't follow.
+	local registry = TRB.Classes.BarTypeRegistry
+	for _, timerBarKey in ipairs(registry:GetOtherBarKeys(classId)) do
+		local definition = registry:GetInstance():Get(timerBarKey)
+		defs[#defs + 1] = {
+			key = timerBarKey,
+			label = definition ~= nil and definition.displayName or timerBarKey,
+			group = "otherBars",
+			gradientExcluded = { bar = true },
+		}
+	end
+
 	-- Pet bars on specs with a pet. The Pet Cast Bar splits its fill by cast state like the player's, and
 	-- Pet Health offers no Bar element, as on the player's own.
 	if TRB.Classes.BarTypeRegistry:SpecHasPet(classId, specId) then
