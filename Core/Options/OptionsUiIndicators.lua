@@ -257,8 +257,6 @@ function TRB.Functions.OptionsUi.Indicators:BuildBarTargetMenu(rootDescription, 
 			rootDescription:CreateDivider()
 			rows = rows + 1
 		end
-		rootDescription:CreateTitle(L["IndicatorTargetTextSection"])
-		rows = rows + 1
 		for _, barDef in ipairs(offeredText) do
 			CreateBarTargetSubmenu(rootDescription, barDef, isExcluded, getTargets, onChanged)
 			rows = rows + 1
@@ -278,7 +276,7 @@ function TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(elements)
 	end
 	return {
 		key = TRB.Functions.Color.textTargetKey,
-		label = L["IndicatorTargetTextColors"],
+		label = L["IndicatorTargetText"],
 		isText = true,
 		elements = elements,
 		gradientExcluded = gradientExcluded,
@@ -474,6 +472,10 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		end
 		local allowed = {}
 		for _, barDef in ipairs(barTargetDefs) do
+			-- Text isn't a bar, so a row limited to some bars still offers it.
+			if barDef.isText then
+				allowed[#allowed + 1] = barDef
+			end
 			for _, barKey in ipairs(def.barKeys) do
 				if barKey == barDef.key then
 					allowed[#allowed + 1] = barDef

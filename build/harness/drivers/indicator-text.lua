@@ -1,5 +1,5 @@
 -- Checks Color Indicator text targets: a met row's color resolving per text color in list order, Not Active, the bar text
--- repaint a change asks for, the Forever, Classic, and TBC runtimes painting it, and the Text section of a row's target menu.
+-- repaint a change asks for, every specialization's runtime painting it, and the Text section of a row's target menu.
 local desktop = _G --[[@as table<string, any>]]
 local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
@@ -137,13 +137,17 @@ function hooks.afterEvents(ctx)
 				Indicators:BuildBarTargetMenu(root, defs, isExcluded, offersEveryBar, function(barKey) return targets[barKey] end, function() changed = changed + 1 end)
 			end)
 			local count = #root.children
-			local title, submenu = root.children[count - 1], root.children[count]
-			return root, title, submenu
+			local divider, submenu = root.children[count - 1], root.children[count]
+			return root, divider, submenu
 		end
 		if defs ~= nil then
-			local _, title, submenu = Menu(function() return false end, true)
-			check("a flat row's menu ends with a Text title over one Text Colors submenu", title ~= nil and title.kind == "title" and title.label == L["IndicatorTargetTextSection"]
-				and submenu ~= nil and submenu.kind == "button" and submenu.label == L["IndicatorTargetTextColors"])
+			local flatRoot, divider, submenu = Menu(function() return false end, true)
+			local titled = false
+			for _, child in ipairs(flatRoot.children) do
+				titled = titled or (child.kind == "title" and child.label == L["IndicatorTargetText"])
+			end
+			check("a flat row's menu ends with a divider and one Text submenu, with no title of its own", divider ~= nil and divider.kind == "divider"
+				and submenu ~= nil and submenu.kind == "button" and submenu.label == L["IndicatorTargetText"] and not titled)
 			local labels = {}
 			for _, child in ipairs(submenu ~= nil and submenu.children or {}) do
 				labels[#labels + 1] = child.kind .. ":" .. tostring(child.label)
@@ -157,42 +161,135 @@ function hooks.afterEvents(ctx)
 			local root = Menu(function(barDef, elemKey) return barDef.gradientExcluded ~= nil and barDef.gradientExcluded[elemKey] == true end, false)
 			local offersText = false
 			for _, child in ipairs(root.children) do
-				offersText = offersText or child.label == L["IndicatorTargetTextSection"] or child.label == L["IndicatorTargetTextColors"]
+				offersText = offersText or child.label == L["IndicatorTargetText"]
 			end
 			check("a gradient row's menu offers no Text", not offersText)
 		end
 	end
 
-	-- The runtimes: Forever, Classic, and TBC paint a resolved text color on the values that use it.
-	local flavorId = TRB.Flavor.id
-	if flavorId ~= "forever" and flavorId ~= "classic" and flavorId ~= "tbc" then
-		return errors
-	end
+	-- The runtimes: every specialization paints a resolved text color on the values that use it.
+	local isTemplate = TRB.Flavor.id == "forever" or TRB.Flavor.id == "classic" or TRB.Flavor.id == "tbc"
 	local isDruid = character.classId == 11
-	---Refreshes every lookup with the driver's rows resolved, returning the lookup table.
+	-- Each live Druid specialization draws its own bars only in its form.
+	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
+	---Refreshes every lookup with the driver's rows resolved, as a tick does: nothing but the rows marks it changed.
 	local function Lookup(a, b)
 		Resolve(a, b)
 		TRB.Data.activeVariables = nil
-		TRB.Data.prevLookupState = {}
 		try("RefreshLookupData", function() TRB.Functions.RefreshLookupData() end)
 		return TRB.Data.lookup or {}
 	end
 	local function Painted(value, color)
 		return type(value) == "string" and value:sub(1, 10) == "|c" .. color
 	end
+	---How many lookup values a color paints.
+	local function CountPainted(lookup, color)
+		local count = 0
+		for _, value in pairs(lookup) do
+			if Painted(value, color) then
+				count = count + 1
+			end
+		end
+		return count
+	end
 	shared.indicatorColors.driverA.targets = { text = { current = true } }
 	shared.indicatorColors.driverB.targets = { text = { casting = true, rage = true, energy = true } }
-	local lookup = Lookup(false, false)
-	check("the resource text starts in its own color", type(lookup["$resource"]) == "string" and not Painted(lookup["$resource"], ROW_A))
-	lookup = Lookup(true, true)
-	check("a met row on Current paints the resource, its maximum, and its percent",
-		Painted(lookup["$resource"], ROW_A) and Painted(lookup["$resourceMax"], ROW_A) and Painted(lookup["$resourcePercent"], ROW_A))
-	check("a met row on Casting paints the cast's resource", Painted(lookup["$casting"], ROW_B))
-	if isDruid then
-		check("a Druid's form resources take their own text targets", Painted(lookup["$rage"], ROW_B) and Painted(lookup["$energy"], ROW_B))
+
+	-- Only the Forever, Classic, and TBC specializations read their text colors through the resolver.
+	if not isTemplate then
+		return errors
 	end
-	lookup = Lookup(false, false)
-	check("the rows ending puts the text colors back", not Painted(lookup["$resource"], ROW_A) and not Painted(lookup["$casting"], ROW_B))
+
+	local entries = {}
+	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
+		if entry.classId == ctx.classId then
+			entries[#entries + 1] = entry
+		end
+	end
+	for _, entry in ipairs(entries) do
+		local label = entry.compositeKey
+		if TRB.Data.character.compositeKey ~= entry.compositeKey then
+			desktop.GetSpecialization = function() return entry.specId end
+			desktop.C_SpecializationInfo.GetSpecialization = function() return entry.specId end
+			stubs.fireEvents("PLAYER_SPECIALIZATION_CHANGED", ctx.addonName)
+			for i = 1, 20 do
+				local _, timerFailures = stubs.fireEvents("TRB_DRAIN_SPEC_" .. i, ctx.addonName)
+				if timerFailures == 0 then
+					break
+				end
+			end
+		end
+		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == entry.compositeKey)
+		local form = TRB.Flavor.id == "mainline" and druidForms[entry.compositeKey] or nil
+		if form ~= nil then
+			desktop.GetShapeshiftFormID = function() return form[1] end
+			TRB.Data.character.currentShapeshiftFormId = form[1]
+			TRB.Data.character.currentShapeshiftForm = form[2]
+		end
+
+		TRB.Data.prevLookupState = {}
+		local lookup = Lookup(false, false)
+		check(label .. ": no text starts in a row's color", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)
+		lookup = Lookup(true, true)
+		check(label .. ": a met row on Current paints the text that uses it", CountPainted(lookup, ROW_A) > 0)
+		if isTemplate then
+			check(label .. ": that is the resource, its maximum, and its percent",
+				Painted(lookup["$resource"], ROW_A) and Painted(lookup["$resourceMax"], ROW_A) and Painted(lookup["$resourcePercent"], ROW_A))
+			check(label .. ": a met row on Casting paints the cast's resource", Painted(lookup["$casting"], ROW_B))
+			if isDruid then
+				check(label .. ": a Druid's form resources take their own text targets", Painted(lookup["$rage"], ROW_B) and Painted(lookup["$energy"], ROW_B))
+			end
+		end
+		lookup = Lookup(false, false)
+		check(label .. ": the rows ending puts the text colors back", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)
+
+		-- Over Threshold and Overcap color the resource in combat, on a specialization whose resource has them.
+		local specSettings = TRB.Data.settings[entry.className][entry.specName]
+		local textColors = specSettings.colors.text
+		if isTemplate and not isDruid and specSettings.overcap ~= nil and textColors.overThreshold ~= nil and textColors.overcap ~= nil then
+			local snapshotData = TRB.Data.snapshotData
+			local saved = {
+				inCombat = TRB.Data.character.inCombat, thresholdSpells = TRB.Data.cache.thresholdSpells, resource = snapshotData.attributes.resource,
+				overThreshold = textColors.overThreshold.enabled, overcap = textColors.overcap.enabled, targetsA = shared.indicatorColors.driverA.targets,
+				targetsB = shared.indicatorColors.driverB.targets, unitPower = desktop.UnitPower,
+			}
+			TRB.Data.character.inCombat = true
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			textColors.overThreshold.enabled = true
+			textColors.overcap.enabled = true
+			shared.indicatorColors.driverA.targets = { text = { overThreshold = true } }
+			shared.indicatorColors.driverB.targets = { text = { overcap = true } }
+			local maxResource = TRB.Data.character.maxResourceUnmodified or 0
+			---Refreshes the lookups with the resource empty or full.
+			local function At(resource, a, b)
+				snapshotData.attributes.resource = resource
+				desktop.UnitPower = function() return resource end
+				return Lookup(a, b)["$resource"]
+			end
+			local function Has(value, color)
+				return type(value) == "string" and value:upper():find(color:sub(3), 1, true) ~= nil
+			end
+			local value = At(0, false, false)
+			check(label .. ": with an ability usable, the resource starts in its own Over Threshold color", not Has(value, ROW_A) and not Has(value, ROW_B))
+			value = At(0, true, true)
+			check(label .. ": a met row on Over Threshold paints the resource while an ability is usable", Has(value, ROW_A))
+			if maxResource > 0 then
+				value = At(maxResource, true, true)
+				check(label .. ": a met row on Overcap paints the resource while it is overcapped", Has(value, ROW_B))
+				value = At(maxResource, true, false)
+				check(label .. ": and the Overcap color is its own again once the row ends", not Has(value, ROW_B))
+			end
+			At(0, false, false)
+			TRB.Data.character.inCombat = saved.inCombat
+			TRB.Data.cache.thresholdSpells = saved.thresholdSpells
+			snapshotData.attributes.resource = saved.resource
+			textColors.overThreshold.enabled = saved.overThreshold
+			textColors.overcap.enabled = saved.overcap
+			shared.indicatorColors.driverA.targets = saved.targetsA
+			shared.indicatorColors.driverB.targets = saved.targetsB
+			desktop.UnitPower = saved.unitPower
+		end
+	end
 
 	return errors
 end

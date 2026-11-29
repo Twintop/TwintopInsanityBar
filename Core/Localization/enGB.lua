@@ -585,5 +585,4 @@ if locale == "enGB" then
 	L["ForeverPriestIndicatorDarkInspirationTooltip"] = "Changes to this colour while Dark Inspiration is active, from your Mind Blast or fully channelled Mind Flay until its time runs out."
 	L["PriestHolyIndicatorEpiphanyTooltip"] = "Changes to this colour while Epiphany is active, from its proc until you cast Prayer of Mending or its time runs out."
 	L["ForeverPriestIndicatorShadowformTooltip"] = "Changes to this colour while you are in Shadowform."
-	L["IndicatorTargetTextColors"] = "Text Colours"
 end

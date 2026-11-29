@@ -163,7 +163,8 @@ function hooks.afterEvents(ctx)
 	end
 	---Whether the last draw gave the border and the Current Mana text their copies' colors.
 	local function BorderAndText()
-		return TRB.Functions.Color:GetResolvedTextColor("current", "") == TEXT_COLOR, drv.borders[BORDER_COLOR] == true
+		local mana = TRB.Data.lookup ~= nil and TRB.Data.lookup["$mana"] or nil
+		return type(mana) == "string" and mana:sub(1, 10) == "|c" .. TEXT_COLOR, drv.borders[BORDER_COLOR] == true
 	end
 
 	-- Without the talent both rows stay off, in Shadowform or out of it.
@@ -252,6 +253,19 @@ function hooks.afterEvents(ctx)
 		and mergedShared.indicatorColors.shadowformText ~= nil and mergedShared.indicatorColors.shadowformText.targets.text.current == true)
 	check("seeded from the defaults", mergedShared.indicatorColors.shadowform ~= nil and mergedShared.indicatorColors.shadowform.color == IN_COLOR
 		and seededCopy ~= nil and seededCopy.copyOf == "shadowform" and seededCopy.color == OUT_COLOR and seededCopy.modifiers.notActive == true)
+	local earlier = {
+		nodeOrder = { "innerFire", "shadowform", "shadowformNotActive" },
+		indicatorColors = {
+			innerFire = Table:DeepCopy(shared.indicatorColors.innerFire),
+			shadowform = Table:DeepCopy(shared.indicatorColors.shadowform),
+			shadowformNotActive = Table:DeepCopy(shared.indicatorColors.shadowformNotActive),
+		},
+	}
+	local earlierShared = Merged(earlier).colors.shared
+	check("a save that already had the fill and Not Active rows gains the border and text rows", #earlierShared.nodeOrder == 5
+		and earlierShared.nodeOrder[1] == "innerFire" and IndexOf(earlierShared.nodeOrder, "shadowform") ~= nil and IndexOf(earlierShared.nodeOrder, "shadowformNotActive") ~= nil
+		and IndexOf(earlierShared.nodeOrder, "shadowformBorder") ~= nil and IndexOf(earlierShared.nodeOrder, "shadowformText") ~= nil
+		and earlierShared.indicatorColors.shadowformBorder.enabled == true and earlierShared.indicatorColors.shadowformText.targets.text.current == true)
 	check("and a copy it already had keeps its built-in, with no Not Active", mergedShared.indicatorColors.copy_1.copyOf == "innerFire"
 		and mergedShared.indicatorColors.copy_1.modifiers == nil)
 

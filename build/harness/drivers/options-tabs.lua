@@ -398,9 +398,10 @@ function hooks.afterEvents(ctx)
 				and Labels(stray) == builtIn .. "|Driver Stray")
 
 			-- Every built panel's rows draw their menus the same way.
-			local textSection = L_["IndicatorTargetTextSection"]
-			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [petBars] = 3, [customBars] = 4, [textSection] = 5 }
+			local textLabel = L_["IndicatorTargetText"]
+			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [petBars] = 3, [customBars] = 4 }
 			local menus, misdrawn = 0, 0
+			local flatMenus, flatWithText, gradientWithText = 0, 0, 0
 			for name in pairs(drv.nameCount) do
 				if name:find("_Indicator_Row%d+_Targets$") or name:find("_Gradient_Row%d+_Targets$") then
 					local dropdown = rawget(G, name)
@@ -409,7 +410,16 @@ function hooks.afterEvents(ctx)
 						if try("open " .. name, function() dropdown.__generator(dropdown, root) end) then
 							menus = menus + 1
 							local section, lastOrder = nil, 0
-							for _, child in ipairs(root.children) do
+							local isGradient = name:find("_Gradient_Row%d+_Targets$") ~= nil
+							local count = #root.children
+							local hasText = count > 0 and root.children[count].label == textLabel
+							if isGradient then
+								gradientWithText = gradientWithText + (hasText and 1 or 0)
+							else
+								flatMenus = flatMenus + 1
+								flatWithText = flatWithText + (hasText and 1 or 0)
+							end
+							for index, child in ipairs(root.children) do
 								if child.kind == "title" then
 									local order = sectionOrder[child.label]
 									if order == nil or order <= lastOrder then
@@ -418,9 +428,14 @@ function hooks.afterEvents(ctx)
 									section, lastOrder = child.label, order or lastOrder
 								elseif child.kind == "button" then
 									local last = child.children[#child.children]
-									-- Text has no Border Glow: its submenu is text colors only.
 									local endsInGlow = last ~= nil and last.label == L_["BarElementBorderGlow"]
-									if section == nil or child.initializer == nil or last == nil or endsInGlow == (section == textSection) then
+									if child.label == textLabel then
+										-- Text is the last entry, after a divider, and has no Border Glow.
+										local before = root.children[index - 1]
+										if index ~= count or child.initializer == nil or last == nil or endsInGlow or (before ~= nil and before.kind ~= "divider") then
+											misdrawn = misdrawn + 1
+										end
+									elseif section == nil or child.initializer == nil or not endsInGlow then
 										misdrawn = misdrawn + 1
 									end
 								elseif child.kind ~= "divider" then
@@ -432,6 +447,9 @@ function hooks.afterEvents(ctx)
 				end
 			end
 			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
+			local declaresText = TRB_.Flavor.id ~= "mainline"
+			check("every flat row's menu ends with Text where specializations declare text colors, and only there", flatMenus > 0 and flatWithText == (declaresText and flatMenus or 0))
+			check("no gradient row's menu offers Text", gradientWithText == 0)
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.
 			local totems, totemsElsewhere = 0, 0
