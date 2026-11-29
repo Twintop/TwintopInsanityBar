@@ -17,7 +17,6 @@ TRB.Details.coreNewsContent = [====[
 
 - [#1029](#1029) Color Indicator target dropdowns now group their bars under Built-in, Cast Bars, Timer Bars, Pet Bars, and Custom Bars. Each bar is its own submenu, named with how many of its targets are on and colored green when any are.
 - [#1045](#1045) A Color Indicator row can now target text colors, listed under Text at the end of its target dropdown.
-- [#1051](#1051) Gradient Color Indicator rows can now target text colors.
 - [#1048](#1048) The Timer Bars can now be Color Indicator targets, listed under Timer Bars in the target dropdowns.
 
 ## Custom Bars

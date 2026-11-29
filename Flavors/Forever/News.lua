@@ -13,6 +13,7 @@ TRB.Flavor.newsContent = [====[
 ### Color Indicators
 
 - [#1034](#1034) A built-in Color Indicator for a spell or talent you haven't learned stays off, including with Not Active.
+- [#1051](#1051) Gradient Color Indicator rows can now target text colors, except on a Druid.
 
 ## Priest
 

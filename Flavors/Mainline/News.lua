@@ -13,6 +13,7 @@ TRB.Flavor.newsContent = [====[
 ### Color Indicators
 
 - [#1035](#1035) A built-in Color Indicator stays off, including with Not Active, without the talent, set bonus, or Cooldown Manager tracking it needs.
+- [#1051](#1051) Gradient Color Indicator rows can now target text colors.
 
 ## Druid
 

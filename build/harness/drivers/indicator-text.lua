@@ -156,7 +156,9 @@ function hooks.afterEvents(ctx)
 	shared.indicatorColors.driverG = { enabled = true, isGradient = true, color = ROW_G, targets = { text = { current = true } } }
 	try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.5) end)
 	conditions.driverG = true
+	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
 	dirty = Resolve(false, false)
+	check("a gradient row starting on a text color clears the lookups' memo once", TRB.Data.prevLookupState.driverMemo == nil)
 	local paint = Color:GetResolvedTextColor("current", "FFABCDEF")
 	check("a met gradient row gives its text color a curve's color, and leaves the others their color strings", type(paint) ~= "string"
 		and Color:GetResolvedTextColor("casting", "FFABCDEF") == "FFABCDEF")
@@ -178,6 +180,23 @@ function hooks.afterEvents(ctx)
 		and HasColor(desktop.UnitPowerPercent("player", 0, true, overcapCurve):WrapTextInColorCode("x"), ROW_G))
 	shared.indicatorColors.driverG.targets = { text = { current = true } }
 	Resolve(false, false)
+	-- While overcap text applies, the text keeps the gradient's step below the overcap threshold.
+	local function OvercapTextAt(value)
+		power = value
+		local curve = nil
+		try("BuildOvercapTextCurve", function()
+			curve = Color:BuildOvercapTextCurve(resolved.specSettings, Color:GetResolvedTextColor("current", "FFABCDEF"), "overcap", "FF00FF00")
+		end)
+		return curve ~= nil and desktop.UnitPowerPercent("player", 0, true, curve):WrapTextInColorCode("x") or nil
+	end
+	local overcapStep = Color:GetOvercapThreshold(resolved.specSettings ~= nil and resolved.specSettings.overcap or nil, TRB.Data.character.maxResourceUnmodified or 100)
+		/ (TRB.Data.character.maxResourceUnmodified or 100)
+	if overcapStep > 0.6 and overcapStep <= 1 then
+		check("with overcap text applying, text under a gradient row is its own color below the row's threshold", HasColor(OvercapTextAt(0), "FFABCDEF"))
+		check("the row's color from its threshold", HasColor(OvercapTextAt(55), ROW_G))
+		check("and the overcap color from the overcap threshold", HasColor(OvercapTextAt(100), "FF00FF00"))
+	end
+	power = 0
 	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
 	conditions.driverG = false
 	Resolve(false, false)
@@ -431,6 +450,21 @@ function hooks.afterEvents(ctx)
 			check(label .. ": with an ability usable, the resource starts in its own Over Threshold color", not Has(value, ROW_A) and not Has(value, ROW_B))
 			value = At(0, true, true)
 			check(label .. ": a met row on Over Threshold paints the resource while an ability is usable", Has(value, ROW_A))
+			if maxResource > 0 and TRB.Flavor.id == "forever" then
+				-- A gradient row on Over Threshold text, which is what the resource paints with here, through the real lookup.
+				local gradientTargets = shared.indicatorColors.driverG.targets
+				shared.indicatorColors.driverG.targets = { text = { overThreshold = true } }
+				conditions.driverG = true
+				local powerMax = desktop.UnitPowerMax
+				desktop.UnitPowerMax = function() return maxResource end
+				value = At(maxResource * 0.55, false, false)
+				check(label .. ": in combat, a gradient row colors the resource past its threshold and below the overcap one", Has(value, ROW_G))
+				value = At(0, false, false)
+				check(label .. ": and not below its own", not Has(value, ROW_G))
+				conditions.driverG = false
+				shared.indicatorColors.driverG.targets = gradientTargets
+				desktop.UnitPowerMax = powerMax
+			end
 			if maxResource > 0 then
 				value = At(maxResource, true, true)
 				check(label .. ": a met row on Overcap paints the resource while it is overcapped", Has(value, ROW_B))

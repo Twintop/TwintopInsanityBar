@@ -449,7 +449,9 @@ function hooks.afterEvents(ctx)
 			end
 			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
 			check("every flat row's menu ends with Text", flatMenus > 0 and flatWithText == flatMenus)
-			check("and so does every gradient row's", gradientWithText == gradientMenus)
+			-- A Forever Druid's gradient rows resolve per form bar and take no text.
+			local everyGradient = TRB_.Flavor.id == "mainline"
+			check("and so do the gradient rows that can color text", gradientMenus == 0 or (gradientWithText > 0 and (not everyGradient or gradientWithText == gradientMenus)))
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.
 			local totems, totemsElsewhere = 0, 0
