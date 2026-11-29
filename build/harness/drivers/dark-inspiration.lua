@@ -9,7 +9,7 @@ local DARK_INSPIRATION, DARK_INSPIRATION_AURA = 1326159, 1326168
 local MIND_BLAST_RANK_1, MIND_BLAST_RANK_9 = 8092, 10947
 local MIND_FLAY_RANK_1, MIND_FLAY_RANK_6 = 15407, 18807
 local PENANCE, OTHER_SPELL = 402174, 2052
-local COLOR = "FF8A2BE2"
+local COLOR = "FFFFD080"
 
 -- The test clock, the frames the addon made, the border colors a draw painted, the auras, and the channel in progress.
 local drv = { now = 1000, frames = {}, borders = {}, auras = {}, inCombat = false, channel = nil }

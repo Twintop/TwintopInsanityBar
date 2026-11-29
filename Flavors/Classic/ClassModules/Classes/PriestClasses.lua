@@ -6,6 +6,7 @@ local L = TRB.Localization
 ---@class TRB.Classes.Classic.Priest.GeneralSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public innerFire TRB.Classes.SpellBase
 ---@field public mindFlay TRB.Classes.SpellBase
+---@field public shadowform TRB.Classes.SpellBase
 ---@field public starshards TRB.Classes.SpellBase
 
 ---Adds the Priest's tracked buffs and channeled abilities to a new spell set.
@@ -24,6 +25,14 @@ local function FillSpells(spells)
 		rankIds = { 15407, 17311, 17312, 17313, 17314, 18807 },
 		isTalent = true,
 		tickProfile = { mode = "fixedCount", baseDuration = 3, tickCount = 3, firstTickAtStart = false },
+	})
+	-- Tracked by its shapeshift form; the buff has no duration.
+	spells.shadowform = TRB.Classes.SpellBase:New({
+		id = 15473,
+		isTalent = true,
+		isBuff = true,
+		formId = 28,
+		simpleBuff = "always",
 	})
 	spells.starshards = TRB.Classes.SpellBase:New({
 		id = 10797,
@@ -48,9 +57,9 @@ TRB.Classic.Templates.Classes:DefineClass("priest", {
 		archetype = "mana",
 		spells = FillSpells,
 		icons = { "innerFire" },
-		buffs = { "innerFire" },
+		buffs = { "innerFire", "shadowform" },
 		barTextValues = BarTextValues,
-		-- No default targets: Inner Fire is up almost all the time, so the row starts Disabled.
+		-- Inner Fire has no default targets: it is up almost all the time, so its row starts Disabled.
 		indicators = {
 			{
 				key = "innerFire",
@@ -59,6 +68,23 @@ TRB.Classic.Templates.Classes:DefineClass("priest", {
 				label = L["ForeverPriestCheckboxInnerFire"],
 				tooltip = L["ForeverPriestIndicatorInnerFireTooltip"],
 				colorLabel = L["ForeverPriestIndicatorInnerFireColor"],
+			},
+			{
+				key = "shadowform",
+				buff = "shadowform",
+				color = "FF763BAF",
+				targets = { resourceBar = { bar = true, border = false, background = false } },
+				label = L["ForeverPriestCheckboxShadowform"],
+				tooltip = L["ForeverPriestIndicatorShadowformTooltip"],
+				colorLabel = L["ForeverPriestIndicatorShadowformColor"],
+				copies = {
+					{
+						key = "shadowformNotActive",
+						color = "FFFF0000",
+						targets = { resourceBar = { bar = true, border = false, background = false } },
+						modifiers = { notActive = true },
+					},
+				},
 			},
 		},
 	},

@@ -117,6 +117,11 @@ local function LoadDefaultSpecSettings(classDef, spec, loadDefaultBarText, loadT
 		end
 		shared.indicatorColors[indicator.key] = { color = indicator.color, enabled = not indicator.startsRemoved, targets = TRB.Functions.Table:DeepCopy(indicator.targets or {}),
 			modifiers = TRB.Functions.Table:DeepCopy(indicator.modifiers) }
+		for _, copy in ipairs(indicator.copies or {}) do
+			shared.nodeOrder[#shared.nodeOrder + 1] = copy.key
+			shared.indicatorColors[copy.key] = { copyOf = indicator.key, color = copy.color, enabled = true, targets = TRB.Functions.Table:DeepCopy(copy.targets or {}),
+				modifiers = TRB.Functions.Table:DeepCopy(copy.modifiers) }
+		end
 		local endOf = indicator.endOf
 		if endOf ~= nil then
 			settings.endOf = settings.endOf or {}

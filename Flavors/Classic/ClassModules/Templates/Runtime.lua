@@ -86,7 +86,8 @@ function TRB.Classic.Templates.Runtime:Install(className)
 			end
 			for _, key in ipairs(spec.buffs or {}) do
 				local spell = cache.spellsData.spells[key]
-				snapshots[spell.id] = TRB.Classes.Snapshot:New(spell)
+				-- A buff with no duration names its simple mode, or the first aura refresh would end it.
+				snapshots[spell.id] = TRB.Classes.Snapshot:New(spell, nil, spell.attributes.simpleBuff)
 			end
 			cache.barTextVariables = { icons = {}, values = {} }
 		end

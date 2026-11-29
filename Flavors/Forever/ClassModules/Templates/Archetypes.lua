@@ -208,6 +208,14 @@ TRB.Forever.Archetypes = {
 ---@field public colorLabel string # the row's localized label
 ---@field public endOf TRB.Forever.SpecIndicatorEndOf? # makes the row an ending one, with its own configuration section
 ---@field public startsRemoved boolean? # left out of the list until added from the Add Built-in menu
+---@field public copies TRB.Forever.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
+
+---A default row that follows a built-in under a key of its own, such as its Not Active counterpart.
+---@class TRB.Forever.SpecIndicatorCopy
+---@field public key string # indicatorColors and nodeOrder key
+---@field public color string # default color
+---@field public targets table<string, table<string, boolean>>? # default targets; none when nil
+---@field public modifiers TRB.IndicatorModifiers? # default modifiers
 
 ---How an ending indicator's window is set: within some GCDs or seconds of the buff ending.
 ---@class TRB.Forever.SpecIndicatorEndOf

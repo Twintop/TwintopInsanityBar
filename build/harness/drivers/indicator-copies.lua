@@ -482,6 +482,16 @@ function hooks.afterEvents(ctx)
 						and not ListedAfterLogin(startKey))
 				end
 			end
+
+			-- A copy the defaults seed under a key of its own is recorded like a built-in, or the login's merge would add it back.
+			for _, seededKey in ipairs(defaults ~= nil and defaults.nodeOrder or {}) do
+				if defaults.indicatorColors[seededKey].copyOf ~= nil and IndexOf(shared.nodeOrder, seededKey) ~= nil then
+					check(loginEntry.compositeKey .. ": deleting " .. seededKey .. ", a copy the defaults seed, asks first", Delete(seededKey))
+					check(loginEntry.compositeKey .. ": and records it deleted, off and untargeted through a login", IndexOf(shared.nodeOrder, seededKey) == nil
+						and shared.removed ~= nil and shared.removed[seededKey] == true and shared.indicatorColors[seededKey] ~= nil
+						and shared.indicatorColors[seededKey].enabled == false and not ListedAfterLogin(seededKey) and TargetsAfterLogin(seededKey) == "")
+				end
+			end
 		end
 
 		local gradientDefs = panel.config.gradientDefs or {}
