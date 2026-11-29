@@ -20,7 +20,7 @@ TRB.Flavor.newsContent = [====[
 
 ### Feral
 
-- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Energy.
+- [#1050](#1050) Fix a possible error coloring `$casting` for a cast that spends Energy.
 
 ## Evoker
 ### Preservation
@@ -47,11 +47,11 @@ TRB.Flavor.newsContent = [====[
 
 ## Rogue
 
-- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Energy.
+- [#1050](#1050) Fix a possible error coloring `$casting` for a cast that spends Energy.
 
 ## Warrior
 
-- [#1049](#1049) Fix a possible error coloring `$casting` for a cast that spends Rage, as Arms or Fury.
+- [#1050](#1050) Fix a possible error coloring `$casting` for a cast that spends Rage, as Arms or Fury.
 
 ### Fury
 

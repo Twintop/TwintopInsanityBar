@@ -409,9 +409,8 @@ local function RefreshLookupData_Arms()
 		end
 
 		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
-		local spendingText = sharedSettings.colors.text.spending
-		if spendingText ~= nil and snapshotData.casting.resourceFinal < 0 then
-			castingRageColor = Color:GetResolvedTextColor("spending", spendingText.color)
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
+			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$rageMax"] = TRB.Data.character.maxResource
@@ -490,9 +489,8 @@ local function RefreshLookupData_Fury()
 		end
 
 		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
-		local spendingText = sharedSettings.colors.text.spending
-		if spendingText ~= nil and snapshotData.casting.resourceFinal < 0 then
-			castingRageColor = Color:GetResolvedTextColor("spending", spendingText.color)
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
+			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local _currentRage = normalizedRage

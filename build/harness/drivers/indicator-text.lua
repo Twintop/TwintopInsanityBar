@@ -273,8 +273,13 @@ function hooks.afterEvents(ctx)
 		if TRB.Flavor.id == "mainline" and TRB.Data.settings[entry.className][entry.specName].colors.text.spending == nil and type(casting.resourceFinal) == "number" then
 			local raw, final, before = casting.resourceRaw, casting.resourceFinal, errors
 			casting.resourceRaw, casting.resourceFinal = -10, -10
-			Lookup(false, false)
+			lookup = Lookup(false, false)
 			check(label .. ": a cast that spends the resource paints with no Spending text color defined", errors == before)
+			local castingText = lookup["$casting"]
+			local castingColor = TRB.Data.settings[entry.className][entry.specName].colors.text.casting
+			if castingColor ~= nil and type(castingText) == "string" and castingText:sub(1, 2) == "|c" then
+				check(label .. ": in its Casting color", Painted(castingText, castingColor.color))
+			end
 			casting.resourceRaw, casting.resourceFinal = raw, final
 			Lookup(false, false)
 		end

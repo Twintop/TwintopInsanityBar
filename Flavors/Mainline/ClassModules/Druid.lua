@@ -989,9 +989,8 @@ local function RefreshLookupData_Feral()
 		end
 
 		-- This specialization defines no Spending color of its own; Use Global text colors supplies one.
-		local spendingText = sharedSettings.colors.text.spending
-		if spendingText ~= nil and snapshotData.casting.resourceFinal < 0 then
-			castingEnergyColor = Color:GetResolvedTextColor("spending", spendingText.color)
+		if snapshotData.casting.resourceFinal < 0 and sharedSettings.colors.text.spending ~= nil then
+			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
