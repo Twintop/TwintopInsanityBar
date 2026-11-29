@@ -113,14 +113,14 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	---Runs the form sync's handler for an event; Snapshot.lua creates its frame.
+	---Runs the form watcher's handler for an event; Forms.lua creates its frame.
 	local function Fire(event, ...)
 		local args = { ... }
 		for _, frame in ipairs(drv.frames) do
 			local scripts = rawget(frame, "__scripts")
 			local events = rawget(frame, "__events")
 			local fn = scripts ~= nil and scripts.OnEvent or nil
-			if fn ~= nil and events ~= nil and events[event] and debug.getinfo(fn, "S").source:find("Snapshot%.lua$") then
+			if fn ~= nil and events ~= nil and events[event] and debug.getinfo(fn, "S").source:find("Forms%.lua$") then
 				try(event, function() fn(frame, event, unpack(args)) end)
 			end
 		end

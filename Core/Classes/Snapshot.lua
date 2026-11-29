@@ -641,15 +641,13 @@ end
 TRB.Classes.FormSync = {}
 TRB.Classes.FormSync.__index = TRB.Classes.FormSync
 
----Creates the sync and listens for form changes. The snapshot's spell names its form as `formId`, and its buff is always simple.
+---Creates the sync and subscribes it to form changes. The snapshot's spell names its form as `formId`, and its buff is always simple.
 ---@param getSnapshot fun(): TRB.Classes.Snapshot?
 ---@return TRB.Classes.FormSync
 function TRB.Classes.FormSync:New(getSnapshot)
 	local instance = setmetatable({}, TRB.Classes.FormSync) --[[@as TRB.Classes.FormSync]]
 	instance.getSnapshot = getSnapshot
-	local frame = CreateFrame("Frame")
-	frame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-	frame:SetScript("OnEvent", function()
+	TRB.Functions.Forms:OnChange(function()
 		instance:Sync()
 	end)
 	return instance
