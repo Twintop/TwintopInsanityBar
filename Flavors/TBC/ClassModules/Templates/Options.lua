@@ -328,6 +328,9 @@ function TRB.TBC.Templates.Options:Install(className, specThresholds)
 		local compositeKey = spec.entry.compositeKey
 		local archetype = spec.archetype
 		local resourceName = archetype.resourceName
+		-- The text colors' names, shared by the Font & Text pickers and the Color Indicator targets.
+		local currentTextLabel = string.format(L["ForeverColorPickerCurrentResource"], resourceName)
+		local castingTextLabel = string.format(L["ForeverColorPickerCastingResource"], resourceName)
 		local maxResource = spec.entry.resources[archetype.variable] or archetype.defaultMax
 		local secondaryName = spec.secondary ~= nil and spec.secondary.name or nil
 		local hasSecondary = secondaryName ~= nil
@@ -428,8 +431,8 @@ function TRB.TBC.Templates.Options:Install(className, specThresholds)
 					TRB.Functions.OptionsUi.ColorPickers:ColorOnMouseDown(button, specSettings.colors.text, controls.colors.text, key)
 				end)
 			end
-			textPicker("current", string.format(L["ForeverColorPickerCurrentResource"], resourceName), oUi.xCoord)
-			textPicker("casting", string.format(L["ForeverColorPickerCastingResource"], resourceName), oUi.xCoord2)
+			textPicker("current", currentTextLabel, oUi.xCoord)
+			textPicker("casting", castingTextLabel, oUi.xCoord2)
 
 			if archetype.overcap ~= nil then
 				yCoord = yCoord - 30
@@ -475,6 +478,15 @@ function TRB.TBC.Templates.Options:Install(className, specThresholds)
 			if hasSecondary then
 				barTargetDefs[2] = { key = "comboPointsBar", label = secondaryName }
 			end
+			local textElements = {
+				{ key = "current", label = currentTextLabel },
+				{ key = "casting", label = castingTextLabel },
+			}
+			if overcap ~= nil then
+				textElements[3] = { key = "overThreshold", label = overcap.textOverThreshold }
+				textElements[4] = { key = "overcap", label = overcap.textOvercap }
+			end
+			barTargetDefs[#barTargetDefs + 1] = TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements)
 			TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, specSettings, classId, specId, 5, {
 				indicatorDefs = indicatorDefs,
 				barTargetDefs = barTargetDefs,

@@ -19,6 +19,20 @@ local formBars = {
 }
 local maxResources = TRB.Data.maxResource[className][specName]
 
+-- The text colors by colors.text key, named once for the Font & Text pickers and the Color Indicator targets.
+---@type TRB.Classes.OptionsUi.BarElementDef[]
+local textElements = {
+	{ key = "current", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceMana"]) },
+	{ key = "casting", label = string.format(L["ForeverColorPickerCastingResource"], L["ResourceMana"]) },
+	{ key = "rage", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceRage"]) },
+	{ key = "energy", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceEnergy"]) },
+}
+for _, formBar in ipairs(formBars) do
+	local labels = formBar.archetype.overcap
+	textElements[#textElements + 1] = { key = formBar.key .. "OverThreshold", label = labels.textOverThreshold }
+	textElements[#textElements + 1] = { key = formBar.key .. "Overcap", label = labels.textOvercap }
+end
+
 ---The registered form bar types, in options order.
 ---@return TRB.Classes.BarTypeDefinition[]
 local function GetFormBarTypes()
@@ -365,11 +379,11 @@ local fontTextPanel = withSpec(function(parent, specSettings, controls)
 			TRB.Functions.OptionsUi.ColorPickers:ColorOnMouseDown(button, specSettings.colors.text, controls.colors.text, key)
 		end)
 	end
-	textPicker("current", string.format(L["ForeverColorPickerCurrentResource"], L["ResourceMana"]), oUi.xCoord)
-	textPicker("casting", string.format(L["ForeverColorPickerCastingResource"], L["ResourceMana"]), oUi.xCoord2)
+	textPicker("current", textElements[1].label, oUi.xCoord)
+	textPicker("casting", textElements[2].label, oUi.xCoord2)
 	yCoord = yCoord - 30
-	textPicker("rage", string.format(L["ForeverColorPickerCurrentResource"], L["ResourceRage"]), oUi.xCoord)
-	textPicker("energy", string.format(L["ForeverColorPickerCurrentResource"], L["ResourceEnergy"]), oUi.xCoord2)
+	textPicker("rage", textElements[3].label, oUi.xCoord)
+	textPicker("energy", textElements[4].label, oUi.xCoord2)
 
 	for _, formBar in ipairs(formBars) do
 		local labels = formBar.archetype.overcap
@@ -404,6 +418,7 @@ local indicatorColorsPanel = withSpec(function(parent, specSettings, controls)
 			{ key = "comboPointsBar", label = L["BarNameComboPoints"] },
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "rageBar", label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements),
 		},
 		ddNamePrefix = "TwintopResourceBar_" .. namePrefix,
 	})

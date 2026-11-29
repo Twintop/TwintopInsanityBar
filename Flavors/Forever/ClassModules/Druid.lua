@@ -249,8 +249,8 @@ local function RefreshLookupData()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedResource = snapshotData.attributes.resourceModified
-		local currentColor = sharedSettings.colors.text.current.color
-		local castingColor = sharedSettings.colors.text.casting.color
+		local currentColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local castingResource = snapshotData.casting.resourceFinal
 		local resourcePercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -291,17 +291,17 @@ local function RefreshLookupData()
 		if not activeVars or activeVars[variable] or activeVars[variable .. "Max"] then
 			local token = formBar.token
 			local textColors = sharedSettings.colors.text
-			local currentColor = textColors[formBar.key].color
+			local currentColor = Color:GetResolvedTextColor(formBar.key, textColors[formBar.key].color)
 			-- The live value's text takes the overcap curve's color, when one applies, in place of currentColor.
 			local overcapColor = nil
 			if TRB.Data.character.inCombat then
 				local overThreshold = textColors[formBar.overThresholdText]
 				if overThreshold.enabled and AnyThresholdUsable(sharedSettings, formBar.key) then
-					currentColor = overThreshold.color
+					currentColor = Color:GetResolvedTextColor(formBar.overThresholdText, overThreshold.color)
 				end
 				local overcap = textColors[formBar.overcapText]
 				if overcap.enabled and not (formBar.overcapPausedInStealth and isStealthed) then
-					local overcapCurve = FormBarOvercapCurve(formBar, specSettings, currentColor, overcap.color)
+					local overcapCurve = FormBarOvercapCurve(formBar, specSettings, currentColor, Color:GetResolvedTextColor(formBar.overcapText, overcap.color))
 					if overcapCurve ~= nil then
 						overcapColor = UnitPowerPercent("player", formBar.powerType, true, overcapCurve)
 					end

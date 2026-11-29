@@ -398,7 +398,8 @@ function hooks.afterEvents(ctx)
 				and Labels(stray) == builtIn .. "|Driver Stray")
 
 			-- Every built panel's rows draw their menus the same way.
-			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [petBars] = 3, [customBars] = 4 }
+			local textSection = L_["IndicatorTargetTextSection"]
+			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [petBars] = 3, [customBars] = 4, [textSection] = 5 }
 			local menus, misdrawn = 0, 0
 			for name in pairs(drv.nameCount) do
 				if name:find("_Indicator_Row%d+_Targets$") or name:find("_Gradient_Row%d+_Targets$") then
@@ -417,7 +418,9 @@ function hooks.afterEvents(ctx)
 									section, lastOrder = child.label, order or lastOrder
 								elseif child.kind == "button" then
 									local last = child.children[#child.children]
-									if section == nil or child.initializer == nil or last == nil or last.label ~= L_["BarElementBorderGlow"] then
+									-- Text has no Border Glow: its submenu is text colors only.
+									local endsInGlow = last ~= nil and last.label == L_["BarElementBorderGlow"]
+									if section == nil or child.initializer == nil or last == nil or endsInGlow == (section == textSection) then
 										misdrawn = misdrawn + 1
 									end
 								elseif child.kind ~= "divider" then
@@ -428,7 +431,7 @@ function hooks.afterEvents(ctx)
 					end
 				end
 			end
-			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow", menus > 0 and misdrawn == 0)
+			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.
 			local totems, totemsElsewhere = 0, 0

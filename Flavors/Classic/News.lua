@@ -13,6 +13,7 @@ TRB.Flavor.newsContent = [====[
 ### Color Indicators
 
 - [#1034](#1034) A built-in Color Indicator for a spell you haven't learned stays off, including with Not Active.
+- A Color Indicator row can now target text colors, listed under Text in its target dropdown.
 
 ## Priest
 

@@ -239,8 +239,8 @@ function TRB.TBC.Templates.Runtime:Install(className)
 			or activeVars[variable .. "Percent"] or activeVars["$resourcePercent"] then
 			local normalizedResource = snapshotData.attributes.resourceModified
 			local textColors = sharedSettings.colors.text
-			local currentColor = textColors.current.color
-			local castingColor = textColors.casting.color
+			local currentColor = Color:GetResolvedTextColor("current", textColors.current.color)
+			local castingColor = Color:GetResolvedTextColor("casting", textColors.casting.color)
 			local castingResource = snapshotData.casting.resourceFinal
 			local resourcePercent = UnitPowerPercent("player", archetype.powerType)
 
@@ -248,11 +248,11 @@ function TRB.TBC.Templates.Runtime:Install(className)
 			local valueColor = nil
 			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
 				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
-					currentColor = textColors.overThreshold.color
-					castingColor = textColors.overThreshold.color
+					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color)
+					castingColor = currentColor
 				end
 				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) and IsOvercapped(spec, TRB.Data.settings[className][spec.entry.specName]) then
-					valueColor = textColors.overcap.color
+					valueColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
 				end
 			end
 			valueColor = valueColor or currentColor
