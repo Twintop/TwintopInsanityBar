@@ -14,6 +14,10 @@ TRB.Flavor.newsContent = [====[
 
 - [#1034](#1034) A built-in Color Indicator for a spell you haven't learned stays off, including with Not Active.
 
+## Priest
+
+- [#1037](#1037) Add Shadowform tracking, with an In Shadowform Color Indicator. By default, with Shadowform talented, the Mana bar fill turns purple in Shadowform and red out of it.
+
 ---
 
 # 2.5.6.4-release (2026-11-19)
