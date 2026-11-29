@@ -116,7 +116,7 @@ TRB.Forever.Templates.Classes:DefineClass("priest", {
 			{
 				key = "darkInspiration",
 				buff = "darkInspiration",
-				color = "FF8A2BE2",
+				color = "FFFFD080",
 				startsRemoved = true,
 				label = L["ForeverPriestCheckboxDarkInspiration"],
 				tooltip = L["ForeverPriestIndicatorDarkInspirationTooltip"],
