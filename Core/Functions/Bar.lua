@@ -90,6 +90,7 @@ local function HideAllBarGroupsAndBarText()
 
 	if TRB.Data.snapshotData and TRB.Data.snapshotData.attributes then
 		TRB.Data.snapshotData.attributes.isTracking = false
+		TRB.Functions.Color:ClearResolvedText()
 	end
 
 	if TRB.Data.specCache and TRB.Data.character and TRB.Data.character.compositeKey then

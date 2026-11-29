@@ -1637,6 +1637,19 @@ function TRB.Functions.Color:GetResolvedTextColor(key, color)
 	return resolved.text[key] or color
 end
 
+---Drops every resolved text color and repaints the text. Rows resolve only while a bar shows, and text bound to the
+---screen paints either way.
+function TRB.Functions.Color:ClearResolvedText()
+	if not textWritten and not previousTextWritten then
+		return
+	end
+	wipe(TRB.Data.resolvedIndicators.text)
+	wipe(previousText)
+	textWritten = false
+	previousTextWritten = false
+	TRB.Functions.BarText:InvalidateLookupMemoization()
+end
+
 ---Publishes the flat End Cap color for a bar a spec colors with its own nodeOrder walk, which
 ---ApplyIndicatorColors never sees. nil clears it.
 ---@param barKey string

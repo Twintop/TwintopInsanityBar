@@ -1518,6 +1518,8 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	if anyShowing and not wasTracking then
 		TRB.Functions.BarText:InvalidateLookupMemoization()
 		TRB.Data.barTextVisibilityRefreshNeeded = true
+	elseif wasTracking and not anyShowing then
+		TRB.Functions.Color:ClearResolvedText()
 	end
 
 	barTextSettings = barTextSettings or settings
@@ -1596,6 +1598,7 @@ function TRB.Functions.BarVisibility:HideAllEntries(entries, snapshotData, setti
 	self.fading = false
 	self.curveReplay.valid = false
 	snapshotData.attributes.isTracking = false
+	TRB.Functions.Color:ClearResolvedText()
 	if settings ~= nil then
 		TRB.Functions.BarText:Hide(settings)
 	end
@@ -1619,6 +1622,7 @@ function TRB.Functions.BarVisibility:HideAllBarGroups(snapshotData)
 	self.fading = false
 	self.curveReplay.valid = false
 	snapshotData.attributes.isTracking = false
+	TRB.Functions.Color:ClearResolvedText()
 
 	self:MarkClean()
 end

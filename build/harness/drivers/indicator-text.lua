@@ -126,6 +126,21 @@ function hooks.afterEvents(ctx)
 	dirty = Resolve(false, false)
 	check("and none after it", not dirty)
 
+	-- Rows resolve only while a bar shows, so the bars hiding gives screen-bound text its own colors back.
+	Resolve(true, true)
+	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
+	TRB.Data.lookupDirty = false
+	try("HideAllBarGroups", function() TRB.Functions.BarVisibility:HideAllBarGroups(TRB.Data.snapshotData) end)
+	check("the bars hiding drops every resolved text color", next(resolved.text) == nil and Color:GetResolvedTextColor("current", "FFABCDEF") == "FFABCDEF")
+	check("and repaints the text", TRB.Data.lookupDirty == true and TRB.Data.prevLookupState.driverMemo == nil)
+	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
+	TRB.Data.lookupDirty = false
+	try("HideAllBarGroups", function() TRB.Functions.BarVisibility:HideAllBarGroups(TRB.Data.snapshotData) end)
+	check("with nothing resolved, hiding again repaints nothing", TRB.Data.lookupDirty == false and TRB.Data.prevLookupState.driverMemo ~= nil)
+	dirty = Resolve(true, true)
+	check("and the next pass resolves the rows again", dirty and resolved.text.current == ROW_A)
+	Resolve(false, false)
+
 	-- The target menu: Text lists after every bar under its own title, with no Border Glow.
 	local Indicators = TRB.Functions.OptionsUi.Indicators
 	local character = TRB.Data.character
