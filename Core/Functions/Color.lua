@@ -1174,8 +1174,15 @@ TRB.Data.resolvedIndicators = {
 	barGlows = {},
 	-- barKey -> { count, [i] = { key, glows, indicator } }: every met gradient row picking a glow there, in list order.
 	---@type table<string, table>
-	gradientGlows = {}
+	gradientGlows = {},
+	-- colors.text key -> the color the top met flat row targeting that text color gives it.
+	---@type table<string, string>
+	text = {}
 }
+
+-- A row's targets key for text colors, beside its bar keys; its elements are keys of the spec's colors.text.
+TRB.Functions.Color.textTargetKey = "text"
+local TEXT_TARGET_KEY = TRB.Functions.Color.textTargetKey
 
 -- Fill elements take the whole indicator entry (so ApplyFillColor can honor color2/gradientDirection);
 -- every other element only needs the flat color string.
@@ -1391,14 +1398,25 @@ local sharedIndicatorBars = {
 	petCastbar = true, petHealthBar = true, petPowerBar = true, totemsBar = true,
 }
 
+-- The Timer Bars are shared too, each resolved under its own bar key.
+local timerBarKeys = TRB.Classes.BarTypeRegistry.otherBarKeys
+for _, timerBarKey in ipairs(timerBarKeys) do
+	TRB.Data.resolvedIndicators[timerBarKey] = {}
+	sharedIndicatorBars[timerBarKey] = true
+end
+
 -- Only ApplyIndicatorColors writes these resolved tables, so a pass that wrote none leaves nothing to wipe.
 local sharedBarsWritten = true
 local userBarsWritten = true
 local gradientsWritten = true
 local glowsWritten = true
 local gradientGlowsWritten = true
+local textWritten = true
+-- The text colors the last pass resolved, to tell when bar text needs repainting.
+local previousText = {}
+local previousTextWritten = false
 
----Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, pet, and custom) in
+---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
 ---TRB.Data.resolvedIndicators; earlier nodeOrder entries win, and every call recomputes the shared bars.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
@@ -1418,6 +1436,9 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		wipe(resolved.petHealthBar)
 		wipe(resolved.petPowerBar)
 		wipe(resolved.totemsBar)
+		for i = 1, #timerBarKeys do
+			wipe(resolved[timerBarKeys[i]])
+		end
 		sharedBarsWritten = false
 	end
 	local userBars = resolved.userBars
@@ -1426,6 +1447,11 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 			wipe(userBarColors)
 		end
 		userBarsWritten = false
+	end
+	local text = resolved.text
+	if textWritten then
+		wipe(text)
+		textWritten = false
 	end
 
 	local character = TRB.Data.character
@@ -1524,7 +1550,11 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 					end
 
 					local targetColors
-					if sharedIndicatorBars[barKey] then
+					local isText = barKey == TEXT_TARGET_KEY
+					if isText then
+						targetColors = text
+						textWritten = true
+					elseif sharedIndicatorBars[barKey] then
 						targetColors = resolved[barKey]
 						sharedBarsWritten = true
 					elseif userBars[barKey] ~= nil then
@@ -1537,7 +1567,7 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 						local targetFlags = overrides and overrides[barKey]
 						for elemKey, isTargeted in pairs(elements) do
 							if isTargeted and not nonColorElements[elemKey] then
-								targetColors[elemKey] = fillElements[elemKey] and indicator or indicator.color
+								targetColors[elemKey] = (not isText and fillElements[elemKey]) and indicator or indicator.color
 								if targetFlags then
 									targetFlags[elemKey] = true
 								end
@@ -1546,6 +1576,27 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 					end
 				end
 			end
+		end
+	end
+
+	if textWritten or previousTextWritten then
+		local textChanged = false
+		for key, color in pairs(text) do
+			if previousText[key] ~= color then
+				previousText[key] = color
+				textChanged = true
+			end
+		end
+		for key in pairs(previousText) do
+			if text[key] == nil then
+				previousText[key] = nil
+				textChanged = true
+			end
+		end
+		previousTextWritten = textWritten
+		if textChanged then
+			-- Not every lookup compares each text color it paints with, so the memo goes too.
+			TRB.Functions.BarText:InvalidateLookupMemoization()
 		end
 	end
 
@@ -1584,6 +1635,31 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	end
 end
 
+---The color the top met Color Indicator row gives a text color, else the color passed in.
+---@param key string # A key of the spec's colors.text
+---@param color string # The text color's own setting
+---@return string
+function TRB.Functions.Color:GetResolvedTextColor(key, color)
+	local resolved = TRB.Data.resolvedIndicators
+	if resolved.compositeKey ~= TRB.Data.character.compositeKey then
+		return color
+	end
+	return resolved.text[key] or color
+end
+
+---Drops every resolved text color and repaints the text. Rows resolve only while a bar shows, and text bound to the
+---screen paints either way.
+function TRB.Functions.Color:ClearResolvedText()
+	if not textWritten and not previousTextWritten then
+		return
+	end
+	wipe(TRB.Data.resolvedIndicators.text)
+	wipe(previousText)
+	textWritten = false
+	previousTextWritten = false
+	TRB.Functions.BarText:InvalidateLookupMemoization()
+end
+
 ---Publishes the flat End Cap color for a bar a spec colors with its own nodeOrder walk, which
 ---ApplyIndicatorColors never sees. nil clears it.
 ---@param barKey string
@@ -1594,7 +1670,7 @@ function TRB.Functions.Color:SetResolvedEndCap(barKey, color)
 	resolved.barEndCaps[barKey] = color
 end
 
----Returns the resolved indicator colors for a shared bar ("healthBar" or "castbar"), or nil when the active spec
+---Returns the resolved indicator colors for a shared bar (such as "healthBar" or "gcd"), or nil when the active spec
 ---hasn't resolved any. A custom bar something targets gets a table even while no indicator colors it.
 ---@param barKey string
 ---@return table<string, string|table>?
@@ -1739,7 +1815,7 @@ end
 ---does for its own bars.
 ---Falls back to the flat base color whenever no gradient targets this element, or the curve can't be built.
 ---@param node TRB.Classes.BarNode
----@param barKey string # "healthBar" or "castbar"
+---@param barKey string # A shared bar's key
 ---@param element string # "border" or "background"
 ---@param baseColor string? # The color the element uses absent any gradient
 function TRB.Functions.Color:ApplyResolvedBorderOrBackground(node, barKey, element, baseColor)
@@ -1771,7 +1847,7 @@ end
 ---string up front (in resolvedIndicators[barKey].endCap), while a gradient builds a step curve from the
 ---cap's own color up to the indicator color here. Reverts to the cap's own color when nothing targets it.
 ---@param node TRB.Classes.BarNode
----@param barKey string # "healthBar" or "castbar"
+---@param barKey string # A shared bar's key
 function TRB.Functions.Color:ApplyResolvedEndCap(node, barKey)
 	local config = node ~= nil and node.endCapConfig or nil
 	if config == nil then

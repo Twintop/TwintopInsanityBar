@@ -431,7 +431,7 @@ local function RefreshLookupData_Blood()
 	if not activeVars or activeVars["$runicPower"] or activeVars["$resource"]
 		or activeVars["$runicPowerMax"] or activeVars["$resourceMax"] then
 		local normalizedRunicPower = snapshotData.attributes.resourceModified
-		local currentRunicPowerColor = TRB.Data.settings.deathknight.blood.colors.text.current.color
+		local currentRunicPowerColor = Color:GetResolvedTextColor("current", TRB.Data.settings.deathknight.blood.colors.text.current.color)
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
@@ -442,7 +442,7 @@ local function RefreshLookupData_Blood()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else
@@ -569,7 +569,7 @@ local function RefreshLookupData_Frost()
 	if not activeVars or activeVars["$runicPower"] or activeVars["$resource"]
 		or activeVars["$runicPowerMax"] or activeVars["$resourceMax"] then
 		local normalizedRunicPower = snapshotData.attributes.resourceModified
-		local currentRunicPowerColor = TRB.Data.settings.deathknight.frost.colors.text.current.color
+		local currentRunicPowerColor = Color:GetResolvedTextColor("current", TRB.Data.settings.deathknight.frost.colors.text.current.color)
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
@@ -580,7 +580,7 @@ local function RefreshLookupData_Frost()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else
@@ -639,7 +639,7 @@ local function RefreshLookupData_Unholy()
 	if not activeVars or activeVars["$runicPower"] or activeVars["$resource"]
 		or activeVars["$runicPowerMax"] or activeVars["$resourceMax"] then
 		local normalizedRunicPower = snapshotData.attributes.resourceModified
-		local currentRunicPowerColor = TRB.Data.settings.deathknight.unholy.colors.text.current.color
+		local currentRunicPowerColor = Color:GetResolvedTextColor("current", TRB.Data.settings.deathknight.unholy.colors.text.current.color)
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
@@ -650,7 +650,7 @@ local function RefreshLookupData_Unholy()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else

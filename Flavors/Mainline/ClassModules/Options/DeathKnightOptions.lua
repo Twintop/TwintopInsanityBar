@@ -1472,6 +1472,10 @@ local function BloodConstructIndicatorColorsPanel(parent)
 			{ key = "runesBarRegenerating", label = L["BarNameRunesBarRegenerating"] },
 			{ key = "boneShield", label = L["ResourceBoneShield"] },
 			{ key = "coagulatingBlood", label = L["ResourceCoagulatingBlood"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DeathKnightColorPickerCurrentRunicPower"] },
+				{ key = "overcap", label = L["DeathKnightColorPickerOvercap"] },
+			}),
 		},
 		excludedElements = {
 			["boneShield"] = { endCap = true },
@@ -1914,6 +1918,10 @@ local function FrostConstructIndicatorColorsPanel(parent)
 			{ key = "runicPowerBar", label = L["BarNameRunicPowerBar"] },
 			{ key = "runesBar", label = L["BarNameRunesBar"] },
 			{ key = "runesBarRegenerating", label = L["BarNameRunesBarRegenerating"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DeathKnightColorPickerCurrentRunicPower"] },
+				{ key = "overcap", label = L["DeathKnightColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_DeathKnight_Frost",
 		overcapConfig = { primaryResourceString = L["ResourceRunicPower"], primaryResourceMax = FROST_MAX_RUNIC_POWER },
@@ -2349,6 +2357,10 @@ local function UnholyConstructIndicatorColorsPanel(parent)
 			{ key = "runicPowerBar", label = L["BarNameRunicPowerBar"] },
 			{ key = "runesBar", label = L["BarNameRunesBar"] },
 			{ key = "runesBarRegenerating", label = L["BarNameRunesBarRegenerating"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DeathKnightColorPickerCurrentRunicPower"] },
+				{ key = "overcap", label = L["DeathKnightColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_DeathKnight_Unholy",
 		overcapConfig = { primaryResourceString = L["ResourceRunicPower"], primaryResourceMax = UNHOLY_MAX_RUNIC_POWER },

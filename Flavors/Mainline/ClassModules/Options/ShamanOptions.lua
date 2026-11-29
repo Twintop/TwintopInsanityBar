@@ -936,6 +936,14 @@ local function ElementalConstructIndicatorColorsPanel(parent)
 			{ key = "elementalBlastCriticalStrikeBar", label = L["ElementalBlastCriticalStrike"] },
 			{ key = "elementalBlastHasteBar", label = L["ElementalBlastHaste"] },
 			{ key = "elementalBlastMasteryBar", label = L["ElementalBlastMastery"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ShamanElementalColorPickerTextCurrent"] },
+				{ key = "casting", label = L["ShamanElementalColorPickerTextCasting"] },
+				{ key = "spending", label = L["ShamanElementalColorPickerTextSpending"] },
+				{ key = "overThreshold", label = L["ShamanElementalColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["ShamanElementalColorPickerOvercap"] },
+				{ key = "manaBar", label = L["ManaBarTextColor"] },
+			}),
 		},
 		-- The aura engine owns these fills: no end cap to color, and no color curve on the fill.
 		excludedElements = {
@@ -1358,6 +1366,9 @@ local function EnhancementConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "maelstromWeaponBar", label = L["BarNameMaelstromWeaponBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DPSColorPickerCurrentMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Shaman_Enhancement",
 		endOfConfigs = {
@@ -1796,6 +1807,10 @@ local function RestorationConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Shaman_Restoration",
 		endOfConfigs = {

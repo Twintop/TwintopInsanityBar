@@ -1,5 +1,5 @@
 -- Checks the Forever, Classic, and TBC Priest's Shadowform: its buff following the shapeshift form, the In Shadowform Color
--- Indicator, and the Not Active copy the defaults seed, both off without the talent.
+-- Indicator, and the border, text, and Not Active copies the defaults seed, all off without the talent.
 local desktop = _G --[[@as table<string, any>]]
 local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
@@ -7,9 +7,10 @@ local parity = desktop.require("drivers.parity")
 local hooks = {}
 local SHADOWFORM, SHADOWFORM_FORM, OTHER_FORM = 15473, 28, 5
 local IN_COLOR, OUT_COLOR = "FF763BAF", "FFFF0000"
+local BORDER_COLOR, TEXT_COLOR = "FF431863", "FFC2A3E0"
 
 -- The test clock, the frames the addon made, the fill colors a draw painted, the shapeshift form, the auras, and the redraws asked for.
-local drv = { now = 1000, frames = {}, fills = {}, formId = nil, auras = {}, redraws = 0 }
+local drv = { now = 1000, frames = {}, fills = {}, borders = {}, formId = nil, auras = {}, redraws = 0 }
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
@@ -35,6 +36,13 @@ function hooks.afterLoad(ctx)
 		local color = type(colorEntry) == "table" and colorEntry.color or colorEntry
 		if color ~= nil then drv.fills[color] = true end
 		return applyFill(self, node, colorEntry, ...)
+	end
+	-- The mana bar's border color as the indicators resolved it.
+	local applyIndicators = Color.ApplyIndicatorColors
+	Color.ApplyIndicatorColors = function(self, sharedColors, conditionMap, barColorMap, ...)
+		applyIndicators(self, sharedColors, conditionMap, barColorMap, ...)
+		local border = barColorMap ~= nil and barColorMap.resourceBar ~= nil and barColorMap.resourceBar.border or nil
+		if border ~= nil then drv.borders[border] = true end
 	end
 end
 
@@ -99,12 +107,18 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	-- The defaults: the built-in, then the copy that follows it with Not Active on.
+	-- The defaults: the built-in, then its border and text copies, then the copy with Not Active on.
 	local shared = TRB.Data.settings.priest.general.colors.shared
 	local defaults = Settings:GetDefaultSharedIndicators(TRB.Data.character.compositeKey)
 	local own, copy = shared.indicatorColors.shadowform, shared.indicatorColors.shadowformNotActive
 	local listed = #shared.nodeOrder
-	check("In Shadowform and its Not Active copy are listed last by default", shared.nodeOrder[listed - 1] == "shadowform" and shared.nodeOrder[listed] == "shadowformNotActive")
+	local borderCopy, textCopy = shared.indicatorColors.shadowformBorder, shared.indicatorColors.shadowformText
+	check("In Shadowform and its three copies are listed last by default", shared.nodeOrder[listed - 3] == "shadowform" and shared.nodeOrder[listed - 2] == "shadowformBorder"
+		and shared.nodeOrder[listed - 1] == "shadowformText" and shared.nodeOrder[listed] == "shadowformNotActive")
+	check("a copy is dark purple on the mana bar border", borderCopy ~= nil and borderCopy.enabled == true and borderCopy.color == BORDER_COLOR and borderCopy.copyOf == "shadowform"
+		and borderCopy.modifiers == nil and borderCopy.targets.resourceBar ~= nil and borderCopy.targets.resourceBar.border == true and borderCopy.targets.resourceBar.bar == false)
+	check("a copy is pale purple on the Current Mana text", textCopy ~= nil and textCopy.enabled == true and textCopy.color == TEXT_COLOR and textCopy.copyOf == "shadowform"
+		and textCopy.modifiers == nil and textCopy.targets.text ~= nil and textCopy.targets.text.current == true and textCopy.targets.resourceBar == nil)
 	check("In Shadowform is purple on the mana bar fill", own ~= nil and own.enabled == true and own.color == IN_COLOR and own.copyOf == nil
 		and own.modifiers == nil and own.targets.resourceBar ~= nil and own.targets.resourceBar.bar == true)
 	check("its copy is red on the mana bar fill, with Not Active on", copy ~= nil and copy.enabled == true and copy.color == OUT_COLOR and copy.copyOf == "shadowform"
@@ -142,9 +156,15 @@ function hooks.afterEvents(ctx)
 	---Whether the real update painted the In Shadowform color and its copy's on a fill.
 	local function Draw()
 		wipe(drv.fills)
+		wipe(drv.borders)
 		try("power", function() TRB.Functions.Character:UpdateResourceValues() end)
 		try("draw", function() triggerUpdates() end)
 		return drv.fills[IN_COLOR] == true, drv.fills[OUT_COLOR] == true
+	end
+	---Whether the last draw gave the border and the Current Mana text their copies' colors.
+	local function BorderAndText()
+		local mana = TRB.Data.lookup ~= nil and TRB.Data.lookup["$mana"] or nil
+		return type(mana) == "string" and mana:sub(1, 10) == "|c" .. TEXT_COLOR, drv.borders[BORDER_COLOR] == true
 	end
 
 	-- Without the talent both rows stay off, in Shadowform or out of it.
@@ -154,6 +174,8 @@ function hooks.afterEvents(ctx)
 	SetForm(SHADOWFORM_FORM)
 	inPainted, outPainted = Draw()
 	check("nor in it, though its buff is tracked", buff.isActive and not inPainted and not outPainted)
+	local textPainted, borderPainted = BorderAndText()
+	check("and the border and text copies stay off too", not textPainted and not borderPainted)
 	SetForm(nil)
 
 	-- With it, the copy paints out of Shadowform and the built-in in it.
@@ -165,6 +187,8 @@ function hooks.afterEvents(ctx)
 	check("entering Shadowform tracks its buff and redraws the bar", buff.isActive and drv.redraws == 1)
 	inPainted, outPainted = Draw()
 	check("and In Shadowform paints the fill purple", inPainted and not outPainted)
+	textPainted, borderPainted = BorderAndText()
+	check("its copies paint the border dark purple and the Current Mana text pale purple", textPainted and borderPainted)
 	SetForm(SHADOWFORM_FORM)
 	check("a form event that changes nothing doesn't redraw", buff.isActive and drv.redraws == 1)
 	RefreshBuffs()
@@ -173,6 +197,8 @@ function hooks.afterEvents(ctx)
 	check("another form ends it and redraws", not buff.isActive and drv.redraws == 2)
 	inPainted, outPainted = Draw()
 	check("and the copy paints again", outPainted and not inPainted)
+	textPainted, borderPainted = BorderAndText()
+	check("while the border and text go back to their own colors", not textPainted and not borderPainted)
 	SetForm(SHADOWFORM_FORM)
 	SetForm(nil)
 	check("leaving every form ends it too", not buff.isActive)
@@ -219,11 +245,27 @@ function hooks.afterEvents(ctx)
 	local merged = Merged(older)
 	local mergedShared = merged.colors.shared
 	local count = #mergedShared.nodeOrder
-	check("a save from before the rows gets both after its own", count == 5 and mergedShared.nodeOrder[1] == "custom_1" and mergedShared.nodeOrder[3] == "copy_1"
-		and mergedShared.nodeOrder[4] == "shadowform" and mergedShared.nodeOrder[5] == "shadowformNotActive")
+	check("a save from before the rows gets all four after its own", count == 7 and mergedShared.nodeOrder[1] == "custom_1" and mergedShared.nodeOrder[3] == "copy_1"
+		and (IndexOf(mergedShared.nodeOrder, "shadowform") or 0) > 3 and (IndexOf(mergedShared.nodeOrder, "shadowformBorder") or 0) > 3
+		and (IndexOf(mergedShared.nodeOrder, "shadowformText") or 0) > 3 and (IndexOf(mergedShared.nodeOrder, "shadowformNotActive") or 0) > 3)
 	local seededCopy = mergedShared.indicatorColors.shadowformNotActive
+	check("with the border and text copies seeded", mergedShared.indicatorColors.shadowformBorder ~= nil and mergedShared.indicatorColors.shadowformBorder.color == BORDER_COLOR
+		and mergedShared.indicatorColors.shadowformText ~= nil and mergedShared.indicatorColors.shadowformText.targets.text.current == true)
 	check("seeded from the defaults", mergedShared.indicatorColors.shadowform ~= nil and mergedShared.indicatorColors.shadowform.color == IN_COLOR
 		and seededCopy ~= nil and seededCopy.copyOf == "shadowform" and seededCopy.color == OUT_COLOR and seededCopy.modifiers.notActive == true)
+	local earlier = {
+		nodeOrder = { "innerFire", "shadowform", "shadowformNotActive" },
+		indicatorColors = {
+			innerFire = Table:DeepCopy(shared.indicatorColors.innerFire),
+			shadowform = Table:DeepCopy(shared.indicatorColors.shadowform),
+			shadowformNotActive = Table:DeepCopy(shared.indicatorColors.shadowformNotActive),
+		},
+	}
+	local earlierShared = Merged(earlier).colors.shared
+	check("a save that already had the fill and Not Active rows gains the border and text rows", #earlierShared.nodeOrder == 5
+		and earlierShared.nodeOrder[1] == "innerFire" and IndexOf(earlierShared.nodeOrder, "shadowform") ~= nil and IndexOf(earlierShared.nodeOrder, "shadowformNotActive") ~= nil
+		and IndexOf(earlierShared.nodeOrder, "shadowformBorder") ~= nil and IndexOf(earlierShared.nodeOrder, "shadowformText") ~= nil
+		and earlierShared.indicatorColors.shadowformBorder.enabled == true and earlierShared.indicatorColors.shadowformText.targets.text.current == true)
 	check("and a copy it already had keeps its built-in, with no Not Active", mergedShared.indicatorColors.copy_1.copyOf == "innerFire"
 		and mergedShared.indicatorColors.copy_1.modifiers == nil)
 

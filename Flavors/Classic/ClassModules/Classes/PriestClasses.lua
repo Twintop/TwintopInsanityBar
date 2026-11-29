@@ -79,6 +79,16 @@ TRB.Classic.Templates.Classes:DefineClass("priest", {
 				colorLabel = L["ForeverPriestIndicatorShadowformColor"],
 				copies = {
 					{
+						key = "shadowformBorder",
+						color = "FF431863",
+						targets = { resourceBar = { bar = false, border = true, background = false } },
+					},
+					{
+						key = "shadowformText",
+						color = "FFC2A3E0",
+						targets = { text = { current = true } },
+					},
+					{
 						key = "shadowformNotActive",
 						color = "FFFF0000",
 						targets = { resourceBar = { bar = true, border = false, background = false } },

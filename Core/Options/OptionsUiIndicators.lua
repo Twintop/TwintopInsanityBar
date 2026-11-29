@@ -214,7 +214,9 @@ local function CreateBarTargetSubmenu(rootDescription, barDef, isExcluded, getTa
 			end)
 		end
 	end
-	CreateBorderGlowSubmenu(submenu, getBarTargets, onChanged)
+	if not barDef.isText then
+		CreateBorderGlowSubmenu(submenu, getBarTargets, onChanged)
+	end
 end
 
 ---Fills a row's target menu: its bars under a title per kind of bar, each bar a submenu of its own.
@@ -226,8 +228,10 @@ end
 ---@param onChanged fun() Runs after a pick, to resync the row's summary and enabled state
 function TRB.Functions.OptionsUi.Indicators:BuildBarTargetMenu(rootDescription, barTargetDefs, isExcluded, offersEveryBar, getTargets, onChanged)
 	local offered = {}
+	local offeredText = {}
 	for _, barDef in ipairs(barTargetDefs) do
-		local offersElement = offersEveryBar
+		-- Text has no Border Glow, so it is offered only for the colors it can take.
+		local offersElement = offersEveryBar and not barDef.isText
 		if not offersElement then
 			for _, elemDef in ipairs(barDef.elements or defaultElementDefs) do
 				if not isExcluded(barDef, elemDef.key) then
@@ -237,7 +241,8 @@ function TRB.Functions.OptionsUi.Indicators:BuildBarTargetMenu(rootDescription, 
 			end
 		end
 		if offersElement then
-			offered[#offered + 1] = barDef
+			local list = barDef.isText and offeredText or offered
+			list[#list + 1] = barDef
 		end
 	end
 
@@ -247,7 +252,35 @@ function TRB.Functions.OptionsUi.Indicators:BuildBarTargetMenu(rootDescription, 
 	end, function(menu, barDef)
 		CreateBarTargetSubmenu(menu, barDef, isExcluded, getTargets, onChanged)
 	end)
+	if #offeredText > 0 then
+		if rows > 0 then
+			rootDescription:CreateDivider()
+			rows = rows + 1
+		end
+		for _, barDef in ipairs(offeredText) do
+			CreateBarTargetSubmenu(rootDescription, barDef, isExcluded, getTargets, onChanged)
+			rows = rows + 1
+		end
+	end
 	Primitives:LimitMenuRows(rootDescription, rows)
+end
+
+---The text colors a spec's indicators can target, as an entry for its barTargetDefs. Only list colors the spec's bar text reads
+---through Color:GetResolvedTextColor.
+---@param elements TRB.Classes.OptionsUi.BarElementDef[] # Keys of the spec's colors.text, labeled as its Font & Text tab names them
+---@return TRB.Classes.OptionsUi.BarTargetDef
+function TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(elements)
+	local gradientExcluded = {}
+	for _, elemDef in ipairs(elements) do
+		gradientExcluded[elemDef.key] = true
+	end
+	return {
+		key = TRB.Functions.Color.textTargetKey,
+		label = L["IndicatorTargetText"],
+		isText = true,
+		elements = elements,
+		gradientExcluded = gradientExcluded,
+	}
 end
 
 ---The bar targets every spec gets for free: the health bar and the cast bar. Appended to whatever bars the
@@ -314,9 +347,21 @@ local function BuildSharedBarTargetDefs(classId, specId)
 		},
 	}
 
+	-- The Timer Bars the class has. A gradient steps over the spec's resource, which their timer fills don't follow.
+	local registry = TRB.Classes.BarTypeRegistry
+	for _, timerBarKey in ipairs(registry:GetOtherBarKeys(classId)) do
+		local definition = registry:GetInstance():Get(timerBarKey)
+		defs[#defs + 1] = {
+			key = timerBarKey,
+			label = definition ~= nil and definition.displayName or timerBarKey,
+			group = "otherBars",
+			gradientExcluded = { bar = true },
+		}
+	end
+
 	-- Pet bars on specs with a pet. The Pet Cast Bar splits its fill by cast state like the player's, and
 	-- Pet Health offers no Bar element, as on the player's own.
-	if TRB.Classes.BarTypeRegistry:SpecHasPet(classId, specId) then
+	if registry:SpecHasPet(classId, specId) then
 		defs[#defs + 1] = {
 			key = "petCastbar",
 			label = L["ResourcePetCastbar"],
@@ -356,7 +401,7 @@ local function BuildSharedBarTargetDefs(classId, specId)
 
 	-- The Totems bar on specs with it, Built-in whichever tab a spec's Totems options sit on. Its fill is per slot
 	-- (element colors and Ending), so it offers no Bar element.
-	if TRB.Classes.BarTypeRegistry:SpecHasTotems(classId, specId) then
+	if registry:SpecHasTotems(classId, specId) then
 		defs[#defs + 1] = {
 			key = "totemsBar",
 			label = L["ResourceTotems"],
@@ -380,7 +425,9 @@ end
 function TRB.Functions.OptionsUi.Indicators:BuildBarTargetDefs(spec, classId, specId, specBarTargetDefs)
 	local barTargetDefs = {}
 	for _, barDef in ipairs(specBarTargetDefs) do
-		barTargetDefs[#barTargetDefs + 1] = barDef
+		if not barDef.isText then
+			barTargetDefs[#barTargetDefs + 1] = barDef
+		end
 	end
 	for _, barDef in ipairs(BuildSharedBarTargetDefs(classId, specId)) do
 		barTargetDefs[#barTargetDefs + 1] = barDef
@@ -389,6 +436,12 @@ function TRB.Functions.OptionsUi.Indicators:BuildBarTargetDefs(spec, classId, sp
 	local CustomBars = TRB.Functions.CustomBars
 	for _, bar in ipairs(CustomBars:GetOrdered(spec)) do
 		barTargetDefs[#barTargetDefs + 1] = { key = CustomBars:GetBarKey(bar.guid), label = bar.name, group = "customBars", gradientExcluded = { bar = true } }
+	end
+	-- Text lists after every bar, in the menu and in a row's summary.
+	for _, barDef in ipairs(specBarTargetDefs) do
+		if barDef.isText then
+			barTargetDefs[#barTargetDefs + 1] = barDef
+		end
 	end
 	return barTargetDefs
 end
@@ -431,6 +484,10 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		end
 		local allowed = {}
 		for _, barDef in ipairs(barTargetDefs) do
+			-- Text isn't a bar, so a row limited to some bars still offers it.
+			if barDef.isText then
+				allowed[#allowed + 1] = barDef
+			end
 			for _, barKey in ipairs(def.barKeys) do
 				if barKey == barDef.key then
 					allowed[#allowed + 1] = barDef

@@ -388,8 +388,8 @@ local function RefreshLookupData_Arms()
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
 		local normalizedRage = snapshotData.attributes.resourceModified
-		local currentRageColor = sharedSettings.colors.text.current.color
-		local castingRageColor = sharedSettings.colors.text.casting.color
+		local currentRageColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingRageColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -402,14 +402,14 @@ local function RefreshLookupData_Arms()
 				end
 
 				if _overThreshold then
-					currentRageColor = sharedSettings.colors.text.overThreshold.color
-					castingRageColor = sharedSettings.colors.text.overThreshold.color
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if snapshotData.casting.resourceFinal < 0 then
-			castingRageColor = sharedSettings.colors.text.spending.color
+			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$rageMax"] = TRB.Data.character.maxResource
@@ -428,7 +428,7 @@ local function RefreshLookupData_Arms()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
@@ -467,8 +467,8 @@ local function RefreshLookupData_Fury()
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
 		local normalizedRage = snapshotData.attributes.resourceModified-- / TRB.Data.resourceFactor
-		local currentRageColor = sharedSettings.colors.text.current.color
-		local castingRageColor = sharedSettings.colors.text.casting.color
+		local currentRageColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingRageColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -481,14 +481,14 @@ local function RefreshLookupData_Fury()
 				end
 
 				if _overThreshold then
-					currentRageColor = sharedSettings.colors.text.overThreshold.color
-					castingRageColor = sharedSettings.colors.text.overThreshold.color
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if snapshotData.casting.resourceFinal < 0 then
-			castingRageColor = sharedSettings.colors.text.spending.color
+			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local _currentRage = normalizedRage
@@ -508,7 +508,7 @@ local function RefreshLookupData_Fury()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
@@ -606,8 +606,8 @@ local function RefreshLookupData_Protection()
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
 		local normalizedRage = snapshotData.attributes.resourceModified
-		local currentRageColor = sharedSettings.colors.text.current.color
-		local castingRageColor = sharedSettings.colors.text.casting.color
+		local currentRageColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingRageColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -620,8 +620,8 @@ local function RefreshLookupData_Protection()
 				end
 
 				if _overThreshold then
-					currentRageColor = sharedSettings.colors.text.overThreshold.color
-					castingRageColor = sharedSettings.colors.text.overThreshold.color
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -642,7 +642,7 @@ local function RefreshLookupData_Protection()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))

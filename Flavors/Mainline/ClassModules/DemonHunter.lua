@@ -327,8 +327,8 @@ local function RefreshLookupData_Havoc()
 
 		local normalizedResource = snapshotData.attributes.resourceModified
 		local _castingFury = snapshotData.casting.resourceFinal
-		local currentFuryColor = sharedSettings.colors.text.current.color
-		local castingFuryColor = sharedSettings.colors.text.casting.color
+		local currentFuryColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFuryColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -341,7 +341,7 @@ local function RefreshLookupData_Havoc()
 				end
 
 				if _overThreshold then
-					currentFuryColor = sharedSettings.colors.text.overThreshold.color
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -360,7 +360,7 @@ local function RefreshLookupData_Havoc()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
@@ -417,8 +417,8 @@ local function RefreshLookupData_Vengeance()
 
 		local normalizedResource = snapshotData.attributes.resourceModified
 		local _castingFury = snapshotData.casting.resourceFinal
-		local currentFuryColor = sharedSettings.colors.text.current.color
-		local castingFuryColor = sharedSettings.colors.text.casting.color
+		local currentFuryColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFuryColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -431,7 +431,7 @@ local function RefreshLookupData_Vengeance()
 				end
 
 				if _overThreshold then
-					currentFuryColor = sharedSettings.colors.text.overThreshold.color
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -450,7 +450,7 @@ local function RefreshLookupData_Vengeance()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
@@ -527,8 +527,8 @@ local function RefreshLookupData_Devourer()
 
 		local normalizedResource = snapshotData.attributes.resourceModified
 		local _castingFury = snapshotData.casting.resourceFinal
-		local currentFuryColor = sharedSettings.colors.text.current.color
-		local castingFuryColor = sharedSettings.colors.text.casting.color
+		local currentFuryColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFuryColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -541,7 +541,7 @@ local function RefreshLookupData_Devourer()
 				end
 
 				if _overThreshold then
-					currentFuryColor = sharedSettings.colors.text.overThreshold.color
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -560,7 +560,7 @@ local function RefreshLookupData_Devourer()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))

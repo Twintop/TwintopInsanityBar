@@ -447,8 +447,8 @@ local function RefreshLookupData_Assassination()
 	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] or activeVars["$inStealth"] then
 
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -461,15 +461,15 @@ local function RefreshLookupData_Assassination()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
 		if _castingEnergy < 0 then
-			castingEnergyColor = sharedSettings.colors.text.spending.color
+			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -490,7 +490,7 @@ local function RefreshLookupData_Assassination()
 			local currentEnergy
 			local castingEnergy
 			if not isStealthed and sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
@@ -534,8 +534,8 @@ local function RefreshLookupData_Outlaw()
 	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] or activeVars["$inStealth"] then
 
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -548,15 +548,15 @@ local function RefreshLookupData_Outlaw()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
 		if _castingEnergy < 0 then
-			castingEnergyColor = sharedSettings.colors.text.spending.color
+			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -577,7 +577,7 @@ local function RefreshLookupData_Outlaw()
 			local currentEnergy
 			local castingEnergy
 			if not isStealthed and sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
@@ -668,8 +668,8 @@ local function RefreshLookupData_Subtlety()
 	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] or activeVars["$inStealth"] then
 
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -682,15 +682,15 @@ local function RefreshLookupData_Subtlety()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		local _castingEnergy = snapshotData.casting.resourceFinal
 		if _castingEnergy < 0 then
-			castingEnergyColor = sharedSettings.colors.text.spending.color
+			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -711,7 +711,7 @@ local function RefreshLookupData_Subtlety()
 			local currentEnergy
 			local castingEnergy
 			if not isStealthed and sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))

@@ -1190,6 +1190,9 @@ local function DevastationConstructIndicatorColorsPanel(parent)
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "essences", label = L["BarNameEssences"] },
 			{ key = "dragonrageBar", label = L["BarNameDragonrage"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DPSColorPickerCurrentMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Evoker_Devastation",
 		endOfConfigs = {
@@ -1591,6 +1594,10 @@ local function PreservationConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "essences", label = L["BarNameEssences"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Evoker_Preservation",
 	}))
@@ -2015,6 +2022,9 @@ local function AugmentationConstructIndicatorColorsPanel(parent)
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "essences", label = L["BarNameEssences"] },
 			{ key = "ebonMight", label = L["BarNameEbonMight"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DPSColorPickerCurrentMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Evoker_Augmentation",
 	}))

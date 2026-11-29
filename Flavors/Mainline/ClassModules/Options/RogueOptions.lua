@@ -1395,6 +1395,11 @@ local function AssassinationConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "comboPointsBar", label = L["ResourceComboPoints"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ColorPickerCurrentEnergy"] },
+				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["RogueColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Rogue_Assassination",
 		overcapConfig = {
@@ -1979,6 +1984,11 @@ local function OutlawConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "comboPointsBar", label = L["ResourceComboPoints"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ColorPickerCurrentEnergy"] },
+				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["RogueColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Rogue_Outlaw",
 		overcapConfig = {
@@ -2542,6 +2552,11 @@ local function SubtletyConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "comboPointsBar", label = L["ResourceComboPoints"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ColorPickerCurrentEnergy"] },
+				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["RogueColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Rogue_Subtlety",
 		overcapConfig = {

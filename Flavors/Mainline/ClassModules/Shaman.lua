@@ -489,8 +489,8 @@ local function RefreshLookupData_Elemental()
 		or activeVars["$maelstromMax"] or activeVars["$resourceMax"]
 		or activeVars["$earthShockUsable"] or activeVars["$elementalBlastUsable"] or activeVars["$earthquakeUsable"] then
 
-		local currentMaelstromColor = sharedSettings.colors.text.current.color
-		local castingMaelstromColor = sharedSettings.colors.text.casting.color
+		local currentMaelstromColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingMaelstromColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		-- $earthShockUsable, $elementalBlastUsable (synonyms), $earthquakeUsable
 		local _earthShockUsable = (elementalTalentGates.earthShockOnly and (spells.earthShock:IsUsable() or spells.earthShock:IsFree())) or (elementalTalentGates.elementalBlast and (spells.elementalBlast:IsUsable() or spells.elementalBlast:IsFree()))
@@ -498,13 +498,13 @@ local function RefreshLookupData_Elemental()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and _earthShockUsable then
-				currentMaelstromColor = sharedSettings.colors.text.overThreshold.color
-				castingMaelstromColor = sharedSettings.colors.text.overThreshold.color
+				currentMaelstromColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				castingMaelstromColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 			end
 		end
 
 		if snapshotData.casting.resourceFinal < 0 then
-			castingMaelstromColor = sharedSettings.colors.text.spending.color
+			castingMaelstromColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$resource"] = snapshotData.attributes.resource
@@ -531,7 +531,7 @@ local function RefreshLookupData_Elemental()
 			local currentMaelstrom
 			local castingMaelstrom
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentMaelstromColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentMaelstromColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentMaelstrom = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingMaelstrom = textColorResult:WrapTextInColorCode(string.format("%.0f", snapshotData.casting.resourceFinal))
@@ -556,7 +556,7 @@ local function RefreshLookupData_Elemental()
 
 	-- Block C: Mana ($mana, $manaMax, $manaPercent)
 	if not activeVars or activeVars["$mana"] or activeVars["$manaMax"] or activeVars["$manaPercent"] then
-		local currentManaColor = (sharedSettings.colors.text.manaBar and sharedSettings.colors.text.manaBar.color) or sharedSettings.colors.text.current.color
+		local currentManaColor = (sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)) or Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 		local manaPrecision = sharedSettings.precision.mana or 1
 		local mana = Character:GetAdditionalPowerValues("MANA", manaPrecision)
 		lookupLogic["$mana"] = mana.current
@@ -644,7 +644,7 @@ local function RefreshLookupData_Enhancement()
 	local lookupLogic = TRB.Data.lookupLogic or {}
 	local activeVars = TRB.Data.activeVariables
 
-	local currentManaColor = TRB.Data.settings.shaman.enhancement.colors.text.current.color
+	local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.shaman.enhancement.colors.text.current.color)
 
 	-- Block A: Core mana ($mana, $resource, $manaMax, $resourceMax, $manaPercent, $resourcePercent)
 	if not activeVars or activeVars["$mana"] or activeVars["$resource"]
@@ -733,8 +733,8 @@ local function RefreshLookupData_Restoration()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 

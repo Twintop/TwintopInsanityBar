@@ -229,8 +229,8 @@ function TRB.Forever.Templates.Runtime:Install(className)
 			or activeVars[variable .. "Percent"] or activeVars["$resourcePercent"] then
 			local normalizedResource = snapshotData.attributes.resourceModified
 			local textColors = sharedSettings.colors.text
-			local currentColor = textColors.current.color
-			local castingColor = textColors.casting.color
+			local currentColor = Color:GetResolvedTextColor("current", textColors.current.color)
+			local castingColor = Color:GetResolvedTextColor("casting", textColors.casting.color)
 			local castingResource = snapshotData.casting.resourceFinal
 			local resourcePercent = UnitPowerPercent("player", archetype.powerType)
 
@@ -238,12 +238,12 @@ function TRB.Forever.Templates.Runtime:Install(className)
 			local overcapColor = nil
 			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
 				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
-					currentColor = textColors.overThreshold.color
-					castingColor = textColors.overThreshold.color
+					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color)
+					castingColor = currentColor
 				end
 				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) then
 					-- The raw settings: the spec cache's composed copy carries no overcap threshold.
-					local overcapCurve = Color:BuildResourceThresholdCurve(TRB.Data.settings[className][spec.entry.specName], currentColor, textColors.overcap.color)
+					local overcapCurve = Color:BuildResourceThresholdCurve(TRB.Data.settings[className][spec.entry.specName], currentColor, Color:GetResolvedTextColor("overcap", textColors.overcap.color))
 					if overcapCurve ~= nil then
 						overcapColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
 					end

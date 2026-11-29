@@ -554,8 +554,8 @@ local function RefreshLookupData_Brewmaster()
 	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] then
 
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -568,8 +568,8 @@ local function RefreshLookupData_Brewmaster()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -590,7 +590,7 @@ local function RefreshLookupData_Brewmaster()
 			local currentEnergy
 			local castingEnergy
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingEnergy))
@@ -631,6 +631,11 @@ local function RefreshLookupData_Brewmaster()
 				end
 				staggerColor = staggerTextColorHex
 			end
+		end
+		-- A Color Indicator row on the Stagger text wins over every mode, None included.
+		local staggerRowColor = Color:GetResolvedTextColor("stagger", "")
+		if staggerRowColor ~= "" then
+			staggerColor = staggerRowColor
 		end
 
 		lookupLogic["$stagger"] = _stagger
@@ -707,8 +712,8 @@ local function RefreshLookupData_Mistweaver()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = TRB.Data.settings.monk.mistweaver.colors.text.current.color
-		local castingManaColor = TRB.Data.settings.monk.mistweaver.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.monk.mistweaver.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.monk.mistweaver.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -763,8 +768,8 @@ local function RefreshLookupData_Windwalker()
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] then
 
 		local normalizedEnergy = snapshotData.attributes.resourceModified
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -777,8 +782,8 @@ local function RefreshLookupData_Windwalker()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -799,7 +804,7 @@ local function RefreshLookupData_Windwalker()
 			local currentEnergy
 			local castingEnergy
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))

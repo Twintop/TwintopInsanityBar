@@ -966,6 +966,11 @@ local function HavocConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "furyBar", label = L["BarNameFuryBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DemonHunterHavocTextColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["DemonHunterHavocColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["DemonHunterColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_DemonHunter_Havoc",
 		endOfConfigs = {
@@ -1415,6 +1420,11 @@ local function VengeanceConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "furyBar", label = L["BarNameFuryBar"] },
 			{ key = "soulFragmentsBar", label = L["BarNameSoulFragmentsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DemonHunterVengeanceTextColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["DemonHunterVengeanceColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["DemonHunterColorPickerOvercap"] },
+			}),
 		},
 		excludedElements = {
 			soulFragmentsBar = { endCap = true },
@@ -1850,6 +1860,11 @@ local function DevourerConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "furyBar", label = L["BarNameFuryBar"] },
 			{ key = "soulFragmentsBar", label = L["BarNameSoulFragmentsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DemonHunterDevourerTextColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["DemonHunterDevourerColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["DemonHunterColorPickerOvercap"] },
+			}),
 		},
 		gradientExcludedElements = {
 			soulFragmentsBar = { bar = true },
