@@ -1179,6 +1179,10 @@ local function ArcaneConstructIndicatorColorsPanel(parent)
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "arcaneChargesBar", label = L["ResourceArcaneCharges"] },
 			{ key = "arcaneSalvo", label = L["ResourceMageArcaneSalvo"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["MageColorPickerCurrentMana"] },
+				{ key = "casting", label = L["MageColorPickerCastingMana"] },
+			}),
 		},
 		endOfConfigs = {
 			{
@@ -1520,6 +1524,10 @@ local function FireConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "fireBlastChargesBar", label = L["MageFireBlastCharges"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["MageColorPickerCurrentMana"] },
+				{ key = "casting", label = L["MageColorPickerCastingMana"] },
+			}),
 		},
 		endOfConfigs = {
 			{
@@ -2088,6 +2096,10 @@ local function FrostConstructIndicatorColorsPanel(parent)
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "iciclesBar", label = L["TabIcicles"] },
 			{ key = "shatterBar", label = L["TabShatter"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["MageColorPickerCurrentMana"] },
+				{ key = "casting", label = L["MageColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Mage_Frost",
 	}))

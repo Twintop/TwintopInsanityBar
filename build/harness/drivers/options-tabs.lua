@@ -447,8 +447,7 @@ function hooks.afterEvents(ctx)
 				end
 			end
 			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
-			local declaresText = TRB_.Flavor.id ~= "mainline"
-			check("every flat row's menu ends with Text where specializations declare text colors, and only there", flatMenus > 0 and flatWithText == (declaresText and flatMenus or 0))
+			check("every flat row's menu ends with Text", flatMenus > 0 and flatWithText == flatMenus)
 			check("no gradient row's menu offers Text", gradientWithText == 0)
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.

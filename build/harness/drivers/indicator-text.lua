@@ -219,11 +219,6 @@ function hooks.afterEvents(ctx)
 	shared.indicatorColors.driverA.targets = { text = { current = true } }
 	shared.indicatorColors.driverB.targets = { text = { casting = true, rage = true, energy = true } }
 
-	-- Only the Forever, Classic, and TBC specializations read their text colors through the resolver.
-	if not isTemplate then
-		return errors
-	end
-
 	local entries = {}
 	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
 		if entry.classId == ctx.classId then

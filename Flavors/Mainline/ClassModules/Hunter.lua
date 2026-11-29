@@ -329,8 +329,8 @@ local function RefreshLookupData_BeastMastery()
 
 		local _currentFocus = snapshotData.attributes.resource
 		local _castingFocus = snapshotData.casting.resourceFinal
-		local currentFocusColor = sharedSettings.colors.text.current.color
-		local castingFocusColor = sharedSettings.colors.text.casting.color
+		local currentFocusColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFocusColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -343,13 +343,13 @@ local function RefreshLookupData_BeastMastery()
 				end
 
 				if _overThreshold then
-					currentFocusColor = sharedSettings.colors.text.overThreshold.color
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if _castingFocus < 0 then
-			castingFocusColor = sharedSettings.colors.text.spending.color
+			castingFocusColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$resource"] = _currentFocus
@@ -365,7 +365,7 @@ local function RefreshLookupData_BeastMastery()
 			local currentFocus
 			local castingFocus
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))
@@ -426,8 +426,8 @@ local function RefreshLookupData_Marksmanship()
 
 		local _currentFocus = snapshotData.attributes.resource
 		local _castingFocus = snapshotData.casting.resourceFinal
-		local currentFocusColor = sharedSettings.colors.text.current.color
-		local castingFocusColor = sharedSettings.colors.text.casting.color
+		local currentFocusColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFocusColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -440,14 +440,14 @@ local function RefreshLookupData_Marksmanship()
 				end
 
 				if _overThreshold then
-					currentFocusColor = sharedSettings.colors.text.overThreshold.color
-					castingFocusColor = sharedSettings.colors.text.overThreshold.color
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if _castingFocus < 0 then
-			castingFocusColor = sharedSettings.colors.text.spending.color
+			castingFocusColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$resource"] = _currentFocus
@@ -463,7 +463,7 @@ local function RefreshLookupData_Marksmanship()
 			local currentFocus
 			local castingFocus
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))
@@ -524,8 +524,8 @@ local function RefreshLookupData_Survival()
 
 		local _currentFocus = snapshotData.attributes.resource
 		local _castingFocus = snapshotData.casting.resourceFinal
-		local currentFocusColor = sharedSettings.colors.text.current.color
-		local castingFocusColor = sharedSettings.colors.text.casting.color
+		local currentFocusColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingFocusColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -538,14 +538,14 @@ local function RefreshLookupData_Survival()
 				end
 
 				if _overThreshold then
-					currentFocusColor = sharedSettings.colors.text.overThreshold.color
-					castingFocusColor = sharedSettings.colors.text.overThreshold.color
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if _castingFocus < 0 then
-			castingFocusColor = sharedSettings.colors.text.spending.color
+			castingFocusColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		lookupLogic["$resource"] = _currentFocus
@@ -561,7 +561,7 @@ local function RefreshLookupData_Survival()
 			local currentFocus
 			local castingFocus
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFocusColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))

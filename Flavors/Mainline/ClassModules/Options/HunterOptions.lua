@@ -888,6 +888,11 @@ local function BeastMasteryConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "focusBar", label = L["BarNameFocusBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HunterColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["HunterColorPickerHaveEnoughFocusToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["HunterColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Hunter_BeastMastery",
 		endOfConfigs = {
@@ -1299,6 +1304,13 @@ local function MarksmanshipConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "focusBar", label = L["BarNameFocusBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HunterColorPickerCurrent"] },
+				{ key = "casting", label = L["HunterColorPickerTextCastingBuilder"] },
+				{ key = "spending", label = L["HunterColorPickerTextCastingSpender"] },
+				{ key = "overThreshold", label = L["HunterColorPickerHaveEnoughFocusToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["HunterColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Hunter_Marksmanship",
 		endOfConfigs = {
@@ -1794,6 +1806,12 @@ local function SurvivalConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "focusBar", label = L["BarNameFocusBar"] },
 			{ key = "tipOfTheSpearBar", label = L["ResourceTipOfTheSpear"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HunterColorPickerCurrent"] },
+				{ key = "spending", label = L["HunterColorPickerTextCastingSpender"] },
+				{ key = "overThreshold", label = L["HunterColorPickerHaveEnoughFocusToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["HunterColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Hunter_Survival",
 		endOfConfigs = {

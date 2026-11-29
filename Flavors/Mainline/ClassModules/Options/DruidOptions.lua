@@ -1690,6 +1690,13 @@ local function BalanceConstructIndicatorColorsPanel(parent)
 			{ key = "energyBar",      label = L["BarNameEnergyBar"] },
 			{ key = "manaBar",        label = L["BarNameManaBar"] },
 			{ key = "rageBar",        label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DruidBalanceColorPickerTextCurrent"] },
+				{ key = "casting", label = L["DruidBalanceColorPickerTextCasting"] },
+				{ key = "overThreshold", label = L["DruidBalanceColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["DruidBalanceColorPickerOvercap"] },
+				{ key = "manaBar", label = L["ManaBarTextColor"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Druid_Balance",
 		endOfConfigs = {
@@ -2299,6 +2306,11 @@ local function FeralConstructIndicatorColorsPanel(parent)
 			{ key = "energyBar",    label = L["BarNameEnergyBar"] },
 			{ key = "manaBar",      label = L["BarNameManaBar"] },
 			{ key = "rageBar",      label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ColorPickerCurrentEnergy"] },
+				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["DruidFeralColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Druid_Feral",
 		gradientExcludedElements = {
@@ -2764,6 +2776,11 @@ local function GuardianConstructIndicatorColorsPanel(parent)
 			{ key = "ironfurBar",   label = L["BarNameIronfur"] },
 			{ key = "manaBar",      label = L["BarNameManaBar"] },
 			{ key = "rageBar",      label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["DruidGuardianTextColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["DruidGuardianTextColorPickerOverThreshold"] },
+				{ key = "overcap", label = L["DruidGuardianColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Druid_Guardian",
 		endOfConfigs = {
@@ -3258,6 +3275,10 @@ local function RestorationConstructIndicatorColorsPanel(parent)
 			{ key = "energyBar",    label = L["BarNameEnergyBar"] },
 			{ key = "manaBar",      label = L["BarNameManaBar"] },
 			{ key = "rageBar",      label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Druid_Restoration",
 		endOfConfigs = {

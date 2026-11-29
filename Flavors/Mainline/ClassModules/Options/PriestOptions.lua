@@ -1535,6 +1535,10 @@ local function DisciplineConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "powerWordsBar", label = L["BarNamePowerWordsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Priest_Discipline",
 	}))
@@ -2169,6 +2173,10 @@ local function HolyConstructIndicatorColorsPanel(parent)
 				{ key = "endCapChastise", label = L["PriestHolyEndCapChastise"] },
 			} },
 			{ key = "lightweaverBar", label = L["BarNameLightweaverBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Priest_Holy",
 		endOfConfigs = {
@@ -2409,6 +2417,13 @@ local function ShadowConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "insanityBar", label = L["BarNameInsanityBar"] },
 			{ key = "manaBar", label = L["BarNameManaBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["PriestShadowColorPickerTextCurrent"] },
+				{ key = "casting", label = L["PriestShadowColorPickerTextCasting"] },
+				{ key = "overThreshold", label = L["PriestShadowColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["PriestShadowColorPickerOvercap"] },
+				{ key = "manaBar", label = L["ManaBarTextColor"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Priest_Shadow",
 		endOfConfigs = {

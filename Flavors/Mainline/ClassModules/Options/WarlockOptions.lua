@@ -1014,6 +1014,10 @@ local function AfflictionConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "soulShardsBar", label = L["BarNameSoulShardsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarlockColorPickerCurrentMana"] },
+				{ key = "casting", label = L["WarlockColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warlock_Affliction",
 	}))
@@ -1448,6 +1452,10 @@ local function DemonologyConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "soulShardsBar", label = L["BarNameSoulShardsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarlockColorPickerCurrentMana"] },
+				{ key = "casting", label = L["WarlockColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warlock_Demonology",
 		endOfConfigs = {
@@ -1867,6 +1875,10 @@ local function DestructionConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "soulShardsBar", label = L["BarNameSoulShardsBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarlockColorPickerCurrentMana"] },
+				{ key = "casting", label = L["WarlockColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warlock_Destruction",
 	}))

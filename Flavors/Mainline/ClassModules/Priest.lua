@@ -973,8 +973,8 @@ local function RefreshLookupData_Discipline()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -1155,8 +1155,8 @@ local function RefreshLookupData_Holy()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -1424,14 +1424,14 @@ local function RefreshLookupData_Shadow()
 
 		-- Use the pre-formatted resource string (consumes secret at event time, normal here)
 		local insanityFormatted = snapshotData.formatted.resource or ""
-		local currentInsanityColor = sharedSettings.colors.text.current.color
-		local castingInsanityColor = sharedSettings.colors.text.casting.color
+		local currentInsanityColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingInsanityColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		local _shadowWordMadnessUsable = spells.shadowWordMadness:IsUsable() or spells.shadowWordMadness:IsFree()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and _shadowWordMadnessUsable then
-				currentInsanityColor = sharedSettings.colors.text.overThreshold.color
+				currentInsanityColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				--castingInsanityColor = sharedSettings.colors.text.overThreshold.color
 			end
 		end
@@ -1457,7 +1457,7 @@ local function RefreshLookupData_Shadow()
 			local currentInsanity
 			local castingInsanity
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentInsanityColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentInsanityColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentInsanity = textColorResult:WrapTextInColorCode(insanityFormatted)
 				castingInsanity = textColorResult:WrapTextInColorCode(TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))
@@ -1524,7 +1524,7 @@ local function RefreshLookupData_Shadow()
 
 	-- Block F: Mana ($mana, $manaMax, $manaPercent)
 	if not activeVars or activeVars["$mana"] or activeVars["$manaMax"] or activeVars["$manaPercent"] then
-		local currentManaColor = (sharedSettings.colors.text.manaBar and sharedSettings.colors.text.manaBar.color) or sharedSettings.colors.text.current.color
+		local currentManaColor = (sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)) or Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 		local manaPrecision = sharedSettings.precision.mana or 1
 		local mana = Character:GetAdditionalPowerValues("MANA", manaPrecision)
 		lookupLogic["$mana"] = mana.current

@@ -323,8 +323,8 @@ local function RefreshLookupData_Holy()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = TRB.Data.settings.paladin.holy.colors.text.current.color
-		local castingManaColor = TRB.Data.settings.paladin.holy.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.holy.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.holy.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -374,7 +374,7 @@ local function RefreshLookupData_Holy()
 
 	-- Block C: Casting Holy Power ($castingHolyPower)
 	if not activeVars or activeVars["$castingHolyPower"] then
-		local castingHolyPowerColor = sharedSettings.colors.text.casting.color
+		local castingHolyPowerColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		lookupLogic["$castingHolyPower"] = castingHolyPower
 
@@ -396,7 +396,7 @@ local function RefreshLookupData_Holy()
 
 	-- Block E: Holy Power Plus Casting ($holyPowerPlusCasting, $comboPointsPlusCasting)
 	if not activeVars or activeVars["$holyPowerPlusCasting"] or activeVars["$comboPointsPlusCasting"] then
-		local holyPowerPlusCastingColor = sharedSettings.colors.text.casting.color
+		local holyPowerPlusCastingColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local holyPowerPlusCasting = snapshotData.attributes.resource2 + castingHolyPower
 
 		lookupLogic["$holyPowerPlusCasting"] = holyPowerPlusCasting
@@ -429,8 +429,8 @@ local function RefreshLookupData_Protection()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = TRB.Data.settings.paladin.protection.colors.text.current.color
-		local castingManaColor = TRB.Data.settings.paladin.protection.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.protection.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.protection.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -510,8 +510,8 @@ local function RefreshLookupData_Retribution()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = TRB.Data.settings.paladin.retribution.colors.text.current.color
-		local castingManaColor = TRB.Data.settings.paladin.retribution.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.retribution.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.retribution.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 

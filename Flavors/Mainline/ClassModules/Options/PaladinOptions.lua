@@ -995,6 +995,10 @@ local function HolyConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "holyPowerBar", label = L["ResourceHolyPower"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Paladin_Holy",
 	})
@@ -1431,6 +1435,10 @@ local function ProtectionConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "holyPowerBar", label = L["ResourceHolyPower"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["PaladinProtectionColorPickerCurrentMana"] },
+				{ key = "casting", label = L["PaladinProtectionColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Paladin_Protection",
 	}))
@@ -1872,6 +1880,10 @@ local function RetributionConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "holyPowerBar", label = L["ResourceHolyPower"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["PaladinRetributionColorPickerCurrentMana"] },
+				{ key = "casting", label = L["PaladinRetributionColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Paladin_Retribution",
 		endOfConfigs = {

@@ -57,8 +57,8 @@
 	prayer-of-mending checks the Live Holy Priest's Prayer of Mending charges and Epiphany: the hand count, its hasted recharge
 	and corrections, Epiphany's glow, refresh, and free cast, bar text, the audio cue, the Color Indicator, which starts
 	deleted, and /trb mending; it runs once per class.
-	indicator-text checks Color Indicator text targets: resolution in list order, Not Active, the bar text repaint, the
-	Forever, Classic, and TBC runtimes painting them, and the target menu's Text section; it runs once per class.
+	indicator-text checks Color Indicator text targets: resolution in list order, Not Active, the bar text repaint, every
+	specialization's runtime painting them, and the target menu's Text section; it runs once per class.
 	See build\harness\README.md.
 
 .PARAMETER Lua

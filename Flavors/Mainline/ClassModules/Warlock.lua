@@ -308,8 +308,8 @@ local function RefreshLookupData_Affliction()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -362,7 +362,7 @@ local function RefreshLookupData_Affliction()
 
 	-- Block C: Casting Soul Shard Fragments ($castingFragments, $castingShards, $castingSoulShards)
 	if not activeVars or activeVars["$castingFragments"] or activeVars["$castingShards"] or activeVars["$castingSoulShards"] then
-		local castingFragmentsColor = sharedSettings.colors.text.casting.color
+		local castingFragmentsColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local castingFragments = (snapshotData.casting.resource2Casting or 0) + (snapshotData.casting.resource2Spending or 0)
 
 		lookupLogic["$castingFragments"] = castingFragments
@@ -432,7 +432,7 @@ local function RefreshLookupData_Affliction()
 
 	-- Block E: Soul Shards Plus Casting ($soulShardsPlusCasting, $comboPointsPlusCasting)
 	if not activeVars or activeVars["$soulShardsPlusCasting"] or activeVars["$comboPointsPlusCasting"] then
-		local soulShardsPlusCastingColor = sharedSettings.colors.text.casting.color
+		local soulShardsPlusCastingColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local soulShardsPlusCasting = snapshotData.attributes.resource2 + (snapshotData.casting.resource2Casting or 0) + (snapshotData.casting.resource2Spending or 0)
 
 		lookupLogic["$soulShardsPlusCasting"] = soulShardsPlusCasting
@@ -504,8 +504,8 @@ local function RefreshLookupData_Demonology()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local manaPercentRaw = UnitPowerPercent("player", Enum.PowerType.Mana, false, CurveConstants.ScaleTo100)
 
@@ -562,7 +562,7 @@ local function RefreshLookupData_Demonology()
 
 	-- Block C: Casting Soul Shard Fragments ($castingFragments, $castingShards, $castingSoulShards)
 	if not activeVars or activeVars["$castingFragments"] or activeVars["$castingShards"] or activeVars["$castingSoulShards"] then
-		local castingFragmentsColor = sharedSettings.colors.text.casting.color
+		local castingFragmentsColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local castingFragments = (snapshotData.casting.resource2Casting or 0) + (snapshotData.casting.resource2Spending or 0)
 
 		lookupLogic["$castingFragments"] = castingFragments
@@ -694,7 +694,7 @@ local function RefreshLookupData_Demonology()
 
 	-- Block H: Soul Shards Plus Casting ($soulShardsPlusCasting, $comboPointsPlusCasting)
 	if not activeVars or activeVars["$soulShardsPlusCasting"] or activeVars["$comboPointsPlusCasting"] then
-		local soulShardsPlusCastingColor = sharedSettings.colors.text.casting.color
+		local soulShardsPlusCastingColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local soulShardsPlusCasting = snapshotData.attributes.resource2 + (snapshotData.casting.resource2Casting or 0) + (snapshotData.casting.resource2Spending or 0)
 
 		lookupLogic["$soulShardsPlusCasting"] = soulShardsPlusCasting
@@ -742,8 +742,8 @@ local function RefreshLookupData_Destruction()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = sharedSettings.colors.text.current.color
-		local castingManaColor = sharedSettings.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local manaPercentRaw = UnitPowerPercent("player", Enum.PowerType.Mana, false, CurveConstants.ScaleTo100)
 
@@ -801,7 +801,7 @@ local function RefreshLookupData_Destruction()
 
 	-- Block C: Casting Soul Shard Fragments ($castingFragments, $castingShards, $castingSoulShards)
 	if not activeVars or activeVars["$castingFragments"] or activeVars["$castingShards"] or activeVars["$castingSoulShards"] then
-		local castingFragmentsColor = sharedSettings.colors.text.casting.color
+		local castingFragmentsColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local normalizedCastingFragments = castingFragments / TRB.Data.resource2Factor
 
 		lookupLogic["$castingFragments"] = normalizedCastingFragments
@@ -858,7 +858,7 @@ local function RefreshLookupData_Destruction()
 
 	-- Block F: Soul Shards Plus Casting ($soulShardsPlusCasting, $comboPointsPlusCasting)
 	if not activeVars or activeVars["$soulShardsPlusCasting"] or activeVars["$comboPointsPlusCasting"] then
-		local soulShardsPlusCastingColor = sharedSettings.colors.text.casting.color
+		local soulShardsPlusCastingColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local soulShardsPlusCasting = (snapshotData.attributes.resource2Modified + castingFragments) / TRB.Data.resource2Factor
 
 		lookupLogic["$soulShardsPlusCasting"] = soulShardsPlusCasting

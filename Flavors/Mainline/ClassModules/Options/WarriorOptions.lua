@@ -1084,6 +1084,11 @@ local function ArmsConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "rageBar", label = L["BarNameRageBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarriorColorPickerTextCurrent"] },
+				{ key = "overThreshold", label = L["WarriorColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["WarriorColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warrior_Arms",
 		overcapConfig = {
@@ -1500,6 +1505,11 @@ local function FuryConstructIndicatorColorsPanel(parent)
 			{ key = "rageBar", label = L["BarNameRageBar"] },
 			{ key = "whirlwindBar", label = L["BarNameWhirlwindBar"] },
 			{ key = "enrageBar", label = L["BarNameEnrage"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarriorColorPickerTextCurrent"] },
+				{ key = "overThreshold", label = L["WarriorColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["WarriorColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warrior_Fury",
 		overcapConfig = {
@@ -1966,6 +1976,11 @@ local function ProtectionConstructIndicatorColorsPanel(parent)
 			{ key = "defensivesIgnorePainTimeBar", label = L["BarNameDefensivesIgnorePainTimeBar"] },
 			{ key = "defensivesIgnorePainAbsorbBar", label = L["BarNameDefensivesIgnorePainAbsorbBar"] },
 			{ key = "defensivesShieldBlockBar", label = L["BarNameDefensivesShieldBlockBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["WarriorProtectionTextColorPickerCurrent"] },
+				{ key = "overThreshold", label = L["WarriorColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["WarriorColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Warrior_Protection",
 		overcapConfig = {

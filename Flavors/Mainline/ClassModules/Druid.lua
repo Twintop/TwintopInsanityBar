@@ -803,16 +803,16 @@ local function RefreshLookupData_Balance()
 		or activeVars["$starsurgeUsable"] or activeVars["$starfallUsable"] then
 
 		local normalizedAstralPower = snapshotData.attributes.resourceModified-- / TRB.Data.resourceFactor
-		local currentAstralPowerColor = sharedSettings.colors.text.current.color
-		local castingAstralPowerColor = sharedSettings.colors.text.casting.color
+		local currentAstralPowerColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingAstralPowerColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		local _starsurgeUsable = spells.starsurge:IsUsable() or spells.starsurge:IsFree()
 		local _starfallUsable = spells.starfall:IsUsable() or spells.starfall:IsFree()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and (_starsurgeUsable or _starfallUsable) then
-				currentAstralPowerColor = sharedSettings.colors.text.overThreshold.color
-				castingAstralPowerColor = sharedSettings.colors.text.overThreshold.color
+				currentAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				castingAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 			end
 		end
 
@@ -835,7 +835,7 @@ local function RefreshLookupData_Balance()
 			local currentAstralPower
 			local castingAstralPower
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentAstralPowerColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentAstralPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentAstralPower = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingAstralPower = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
@@ -902,7 +902,7 @@ local function RefreshLookupData_Balance()
 
 	-- Block C: Mana ($mana, $manaMax, $manaPercent)
 	if not activeVars or activeVars["$mana"] or activeVars["$manaMax"] or activeVars["$manaPercent"] then
-		local currentManaColor = (sharedSettings.colors.text.manaBar and sharedSettings.colors.text.manaBar.color) or sharedSettings.colors.text.current.color
+		local currentManaColor = (sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)) or Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 		local normalizedMana = snapshotData.attributes.manaModified
 		local normalizedManaMax = TRB.Data.character.maxMana
 		local manaPrecision = sharedSettings.precision.mana or 1
@@ -968,8 +968,8 @@ local function RefreshLookupData_Feral()
 	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
 		or activeVars["$energyMax"] or activeVars["$resourceMax"] or activeVars["$inStealth"] or activeVars["$ravageActive"] then
 
-		local currentEnergyColor = sharedSettings.colors.text.current.color
-		local castingEnergyColor = sharedSettings.colors.text.casting.color
+		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -982,14 +982,14 @@ local function RefreshLookupData_Feral()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = sharedSettings.colors.text.overThreshold.color
-					castingEnergyColor = sharedSettings.colors.text.overThreshold.color
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
 
 		if snapshotData.casting.resourceFinal < 0 then
-			castingEnergyColor = sharedSettings.colors.text.spending.color
+			castingEnergyColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
 		local isStealthed = TRB.Data.character.isStealthed == true
@@ -1011,7 +1011,7 @@ local function RefreshLookupData_Feral()
 			local currentEnergy
 			local castingEnergy
 			if not isStealthed and sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
@@ -1112,7 +1112,7 @@ local function RefreshLookupData_Guardian()
 	if not activeVars or activeVars["$rage"] or activeVars["$resource"]
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
-		local currentRageColor = TRB.Data.settings.druid.guardian.colors.text.current.color
+		local currentRageColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.guardian.colors.text.current.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -1125,7 +1125,7 @@ local function RefreshLookupData_Guardian()
 				end
 
 				if _overThreshold then
-					currentRageColor = sharedSettings.colors.text.overThreshold.color
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
 				end
 			end
 		end
@@ -1139,7 +1139,7 @@ local function RefreshLookupData_Guardian()
 		if lookupChanged(prevState, "$rage", resourceFormatted, currentRageColor) then
 			local currentRage
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, sharedSettings.colors.text.overcap.color)
+				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 			else
@@ -1215,8 +1215,8 @@ local function RefreshLookupData_Restoration()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = TRB.Data.settings.druid.restoration.colors.text.current.color
-		local castingManaColor = TRB.Data.settings.druid.restoration.colors.text.casting.color
+		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.restoration.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.druid.restoration.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -1334,7 +1334,7 @@ local function RefreshLookupData_Unified()
 		local manaColor = TRB.Data.settings.druid.restoration.colors.text.current.color
 
 		-- Mana color override
-		local manaColorOverride = sharedSettings.colors.text and sharedSettings.colors.text.manaBar and sharedSettings.colors.text.manaBar.color
+		local manaColorOverride = sharedSettings.colors.text and sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)
 		manaColor = manaColorOverride or manaColor
 		local manaPrecision = sharedSettings.precision.mana or 1
 		local manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana, false, CurveConstants.ScaleTo100)

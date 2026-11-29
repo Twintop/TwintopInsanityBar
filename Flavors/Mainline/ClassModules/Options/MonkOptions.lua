@@ -1024,6 +1024,13 @@ local function BrewmasterConstructIndicatorColorsPanel(parent)
 			{ key = "brewsCelestialInfusionBar", label = L["CelestialInfusion"] },
 			{ key = "brewsFortifyingBrewBar", label = L["FortifyingBrew"] },
 			{ key = "brewsBlackOxBrewBar", label = L["BlackOxBrew"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["MonkBrewmasterColorPickerCurrent"] },
+				{ key = "casting", label = L["MonkBrewmasterColorPickerCasting"] },
+				{ key = "overThreshold", label = L["MonkBrewmasterColorPickerThresholdOver"] },
+				{ key = "overcap", label = L["MonkBrewmasterColorPickerOvercap"] },
+				{ key = "stagger", label = L["MonkBrewmasterIndicatorTargetStaggerText"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Monk_Brewmaster",
 		excludedElements = {
@@ -1567,6 +1574,10 @@ local function MistweaverConstructIndicatorColorsPanel(parent)
 		},
 		barTargetDefs = {
 			{ key = "manaBar", label = L["BarNameManaBar"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["HealerColorPickerCurrentMana"] },
+				{ key = "casting", label = L["HealerColorPickerCastingMana"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Monk_Mistweaver",
 	})
@@ -2003,6 +2014,11 @@ local function WindwalkerConstructIndicatorColorsPanel(parent)
 		barTargetDefs = {
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 				{ key = "chiBar", label = L["ResourceChi"] },
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
+				{ key = "current", label = L["ColorPickerCurrentEnergy"] },
+				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
+				{ key = "overcap", label = L["MonkColorPickerOvercap"] },
+			}),
 		},
 		ddNamePrefix = "TwintopResourceBar_Monk_Windwalker",
 		stacksConfigs = {
