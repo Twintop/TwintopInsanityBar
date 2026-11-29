@@ -84,6 +84,15 @@ function hooks.afterEvents(ctx)
 
 	local dirty = Resolve(false, false)
 	check("no met row resolves no text color", next(resolved.text) == nil and not dirty)
+	---Whether a resolve pass left the lookups' memo of what they last wrote in place.
+	local function KeepsMemo(a, b)
+		TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
+		Resolve(a, b)
+		return TRB.Data.prevLookupState.driverMemo ~= nil
+	end
+	check("a pass that changes a text color clears the lookups' memo, so each one repaints", not KeepsMemo(false, true))
+	check("and a pass that changes none keeps it", KeepsMemo(false, true))
+	Resolve(false, false)
 	check("and a text color reads as its own setting", Color:GetResolvedTextColor("current", "FFABCDEF") == "FFABCDEF")
 	dirty = Resolve(false, true)
 	check("a met row gives its color to each text color it targets", resolved.text.current == ROW_B and resolved.text.casting == ROW_B)

@@ -1585,7 +1585,8 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		end
 		previousTextWritten = textWritten
 		if textChanged then
-			TRB.Functions.BarText:MarkLookupDirty()
+			-- Not every lookup compares each text color it paints with, so the memo goes too.
+			TRB.Functions.BarText:InvalidateLookupMemoization()
 		end
 	end
 
