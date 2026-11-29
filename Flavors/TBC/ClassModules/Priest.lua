@@ -117,10 +117,24 @@ auraFrame:SetScript("OnEvent", function(_, event, _, info)
 	end
 end)
 
+---The active spell set's Shadowform snapshot, or nil before the spec cache loads.
+---@return TRB.Classes.Snapshot?
+local function GetShadowform()
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.TBC.Priest.GeneralSpells?]]
+	local snapshotData = TRB.Data.snapshotData
+	if spells == nil or spells.shadowform == nil or snapshotData == nil then
+		return nil
+	end
+	return snapshotData.snapshots[spells.shadowform.id]
+end
+
+local shadowformSync = TRB.Classes.FormSync:New(GetShadowform)
+
 function runtime.CheckClassCharacter()
 	if readPending then
 		readPending = not ReadInnerFire()
 	end
+	shadowformSync:Sync()
 end
 
 ---@param currentTime number

@@ -6,6 +6,7 @@ local L = TRB.Localization
 ---@class TRB.Classes.TBC.Priest.GeneralSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public innerFire TRB.Classes.SpellBase
 ---@field public mindFlay TRB.Classes.SpellBase
+---@field public shadowform TRB.Classes.SpellBase
 
 ---Adds the Priest's tracked buffs and channeled abilities to a new spell set; Starshards is a damage over time spell here, not a channel.
 ---@param spells TRB.Classes.TBC.Priest.GeneralSpells
@@ -24,6 +25,14 @@ local function FillSpells(spells)
 		isTalent = true,
 		tickProfile = { mode = "fixedCount", baseDuration = 3, tickCount = 3, firstTickAtStart = false },
 	})
+	-- Tracked by its shapeshift form; the buff has no duration.
+	spells.shadowform = TRB.Classes.SpellBase:New({
+		id = 15473,
+		isTalent = true,
+		isBuff = true,
+		formId = 28,
+		simpleBuff = "always",
+	})
 end
 
 ---The Inner Fire bar text values, appended to the mana archetype's.
@@ -41,7 +50,7 @@ TRB.TBC.Templates.Classes:DefineClass("priest", {
 		archetype = "mana",
 		spells = FillSpells,
 		icons = { "innerFire" },
-		buffs = { "innerFire" },
+		buffs = { "innerFire", "shadowform" },
 		barTextValues = BarTextValues,
 		-- No default targets: Inner Fire is up almost all the time, so the row starts Disabled.
 		indicators = {
@@ -52,6 +61,23 @@ TRB.TBC.Templates.Classes:DefineClass("priest", {
 				label = L["ForeverPriestCheckboxInnerFire"],
 				tooltip = L["ForeverPriestIndicatorInnerFireTooltip"],
 				colorLabel = L["ForeverPriestIndicatorInnerFireColor"],
+			},
+			{
+				key = "shadowform",
+				buff = "shadowform",
+				color = "FF763BAF",
+				targets = { resourceBar = { bar = true, border = false, background = false } },
+				label = L["ForeverPriestCheckboxShadowform"],
+				tooltip = L["ForeverPriestIndicatorShadowformTooltip"],
+				colorLabel = L["ForeverPriestIndicatorShadowformColor"],
+				copies = {
+					{
+						key = "shadowformNotActive",
+						color = "FFFF0000",
+						targets = { resourceBar = { bar = true, border = false, background = false } },
+						modifiers = { notActive = true },
+					},
+				},
 			},
 		},
 	},

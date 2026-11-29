@@ -355,6 +355,19 @@ channelFrame:SetScript("OnEvent", function(_, event, _, _, spellId)
 	end
 end)
 
+---The active spell set's Shadowform snapshot, or nil before the spec cache loads.
+---@return TRB.Classes.Snapshot?
+local function GetShadowform()
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Forever.Priest.GeneralSpells?]]
+	local snapshotData = TRB.Data.snapshotData
+	if spells == nil or spells.shadowform == nil or snapshotData == nil then
+		return nil
+	end
+	return snapshotData.snapshots[spells.shadowform.id]
+end
+
+local shadowformSync = TRB.Classes.FormSync:New(GetShadowform)
+
 ---Counts a tracked buff down, marking bar text dirty when it runs out.
 ---@param snapshot TRB.Classes.Snapshot?
 ---@param currentTime number
@@ -374,6 +387,7 @@ function runtime.CheckClassCharacter(spells)
 		TryLoadingScreenSync()
 	end
 	darkInspirationSync:OnCheckCharacter()
+	shadowformSync:Sync()
 end
 
 ---A Mind Blast of any rank starts Dark Inspiration, and an Inner Fire of any rank restarts it at full charges.

@@ -635,6 +635,49 @@ function TRB.Classes.AuraSync:TryLoadingScreen()
 	end
 end
 
+---Keeps a durationless buff in step with a shapeshift form, which reads in combat where the buff's aura may not.
+---@class TRB.Classes.FormSync
+---@field public getSnapshot fun(): TRB.Classes.Snapshot? # the buff's snapshot, or nil while the spell set isn't loaded
+TRB.Classes.FormSync = {}
+TRB.Classes.FormSync.__index = TRB.Classes.FormSync
+
+---Creates the sync and listens for form changes. The snapshot's spell names its form as `formId`, and its buff is always simple.
+---@param getSnapshot fun(): TRB.Classes.Snapshot?
+---@return TRB.Classes.FormSync
+function TRB.Classes.FormSync:New(getSnapshot)
+	local instance = setmetatable({}, TRB.Classes.FormSync) --[[@as TRB.Classes.FormSync]]
+	instance.getSnapshot = getSnapshot
+	local frame = CreateFrame("Frame")
+	frame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+	frame:SetScript("OnEvent", function()
+		instance:Sync()
+	end)
+	return instance
+end
+
+---Copies the form into the buff, redrawing the bar on a change. Call it from CheckCharacter too, which runs once the spell set loads.
+function TRB.Classes.FormSync:Sync()
+	local snapshot = self.getSnapshot()
+	if snapshot == nil then
+		return
+	end
+	local buff = snapshot.buff
+	if GetShapeshiftFormID() == snapshot.spell.attributes.formId then
+		-- An aura read may have marked it first, and only a custom buff outlasts the reads combat hides.
+		if buff.isActive and buff.isCustom then
+			return
+		end
+		buff:InitializeCustomSimple()
+	elseif buff.isActive then
+		buff:Reset()
+	else
+		return
+	end
+	if TRB.Data.barConstructedForSpec ~= nil then
+		TRB.Functions.Class:TriggerResourceBarUpdates()
+	end
+end
+
 ---Initializes the buff with custom endTime and duration values
 ---@param hasStacks boolean? # Should the buff be marked as having stacks
 function TRB.Classes.SnapshotBuff:InitializeCustomSimple(hasStacks)
