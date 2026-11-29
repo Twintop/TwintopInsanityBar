@@ -59,7 +59,7 @@ TRB.Classic.Templates.Classes:DefineClass("priest", {
 		icons = { "innerFire" },
 		buffs = { "innerFire", "shadowform" },
 		barTextValues = BarTextValues,
-		-- No default targets: Inner Fire is up almost all the time, so the row starts Disabled.
+		-- Inner Fire has no default targets: it is up almost all the time, so its row starts Disabled.
 		indicators = {
 			{
 				key = "innerFire",

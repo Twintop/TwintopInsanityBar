@@ -598,12 +598,12 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		return indicator ~= nil and indicator.modifiers ~= nil and indicator.modifiers[modifier] == true
 	end
 
-	---Turns one of a row's modifiers on or off. Off is saved as false when the row's built-in has it on by default, so the
+	---Turns one of a row's modifiers on or off. Off is saved as false when the row's default entry has it on, so the
 	---login's merge over the defaults can't turn it back on; otherwise the key goes, and an emptied modifiers table with it.
 	---@param indicator table
 	---@param modifier string # A TRB.IndicatorModifiers field
 	---@param enabled boolean
-	---@param defaultEntry table? # The row's built-in's default entry
+	---@param defaultEntry table? # The row's own default entry, else its built-in's
 	local function SetModifier(indicator, modifier, enabled, defaultEntry)
 		if enabled then
 			indicator.modifiers = indicator.modifiers or {}
@@ -1370,7 +1370,7 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 			if currentDef == nil then return end
 			local confirmation = currentDef.custom and L["CustomIndicatorDeleteConfirmation"] or L["BuiltInIndicatorDeleteConfirmation"]
 			StaticPopup_Show("TwintopResourceBar_ConfirmDeleteCustomIndicator",
-				string.format(confirmation, currentDef.colorLabel or currentKey), nil, {
+				string.format(confirmation, ModifiedRowLabel(indicatorColors[currentKey] or {}, currentDef.colorLabel or currentKey)), nil, {
 					remove = function()
 						RemoveIndicator(currentKey)
 					end,
