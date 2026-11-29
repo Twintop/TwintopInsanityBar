@@ -5,7 +5,12 @@ local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
 
 local hooks = {}
-local ROW_A, ROW_B = "FF111111", "FF222222"
+local ROW_A, ROW_B, ROW_G = "FF111111", "FF222222", "FF333333"
+
+---Whether text is wrapped in a color, as a color string or a curve's color writes it.
+local function HasColor(value, color)
+	return type(value) == "string" and value:upper():find(color:sub(3), 1, true) ~= nil
+end
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
@@ -141,12 +146,60 @@ function hooks.afterEvents(ctx)
 	check("and the next pass resolves the rows again", dirty and resolved.text.current == ROW_A)
 	Resolve(false, false)
 
+	-- Gradient rows: a text color under one paints with a curve's color, which follows the resource and can't be memoized.
+	local unitPower, unitPowerMax, resourceType = desktop.UnitPower, desktop.UnitPowerMax, TRB.Data.resource
+	local power = 0
+	desktop.UnitPowerMax = function() return 100 end
+	desktop.UnitPower = function() return power end
+	TRB.Data.resource = TRB.Data.resource or 0
+	shared.gradientOrder = { "driverG" }
+	shared.indicatorColors.driverG = { enabled = true, isGradient = true, color = ROW_G, targets = { text = { current = true } } }
+	try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.5) end)
+	conditions.driverG = true
+	dirty = Resolve(false, false)
+	local paint = Color:GetResolvedTextColor("current", "FFABCDEF")
+	check("a met gradient row gives its text color a curve's color, and leaves the others their color strings", type(paint) ~= "string"
+		and Color:GetResolvedTextColor("casting", "FFABCDEF") == "FFABCDEF")
+	check("and asks for a repaint on every pass, since that color follows the resource", dirty and Resolve(false, false))
+	check("WrapText paints with a color string", Color:WrapText("FFABCDEF", "x") == "|cFFABCDEFx|r")
+	check("and with a curve's color: the text color's own below the row's threshold", HasColor(Color:WrapText(Color:GetResolvedTextColor("current", "FFABCDEF"), "x"), "FFABCDEF"))
+	power = 100
+	check("and the row's at or above it", HasColor(Color:WrapText(Color:GetResolvedTextColor("current", "FFABCDEF"), "x"), ROW_G))
+	Resolve(true, false)
+	power = 0
+	check("a flat row on the same text color is what the gradient steps from", HasColor(Color:WrapText(Color:GetResolvedTextColor("current", "FFABCDEF"), "x"), ROW_A))
+	Resolve(false, false)
+	shared.indicatorColors.driverG.targets = { text = { overcap = true } }
+	Resolve(false, false)
+	power = 100
+	local overcapCurve = nil
+	try("BuildOvercapTextCurve", function() overcapCurve = Color:BuildOvercapTextCurve(resolved.specSettings, "FFABCDEF", "overcap", "FF00FF00") end)
+	check("a gradient row on Overcap text replaces the overcap color", overcapCurve ~= nil
+		and HasColor(desktop.UnitPowerPercent("player", 0, true, overcapCurve):WrapTextInColorCode("x"), ROW_G))
+	shared.indicatorColors.driverG.targets = { text = { current = true } }
+	Resolve(false, false)
+	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
+	conditions.driverG = false
+	Resolve(false, false)
+	check("the gradient row ending gives the color string back and repaints once", Color:GetResolvedTextColor("current", "FFABCDEF") == "FFABCDEF"
+		and TRB.Data.prevLookupState.driverMemo == nil)
+	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
+	Resolve(false, false)
+	check("and nothing after it", TRB.Data.prevLookupState.driverMemo ~= nil)
+	conditions.driverG = true
+	Resolve(false, false)
+	try("HideAllBarGroups", function() TRB.Functions.BarVisibility:HideAllBarGroups(TRB.Data.snapshotData) end)
+	check("the bars hiding drops a gradient row's text color too", Color:GetResolvedTextColor("current", "FFABCDEF") == "FFABCDEF")
+	conditions.driverG = false
+	Resolve(false, false)
+	desktop.UnitPower, desktop.UnitPowerMax, TRB.Data.resource = unitPower, unitPowerMax, resourceType
+
 	-- The target menu: Text lists after every bar under its own title, with no Border Glow.
 	local Indicators = TRB.Functions.OptionsUi.Indicators
 	local character = TRB.Data.character
 	local specSettings = TRB.Data.settings[character.className] and TRB.Data.settings[character.className][character.specName] or nil
 	if specSettings ~= nil then
-		local textDef = Indicators:BuildTextTargetDef({ { key = "current", label = "Driver Current" }, { key = "casting", label = "Driver Casting" } })
+		local textDef = Indicators:BuildTextTargetDef({ { key = "current", label = "Driver Current" }, { key = "casting", label = "Driver Casting" } }, { casting = true })
 		local defs = nil
 		try("BuildBarTargetDefs", function()
 			defs = Indicators:BuildBarTargetDefs(specSettings, character.classId, character.specId, { textDef, { key = "resourceBar", label = "Driver Bar" } })
@@ -183,11 +236,13 @@ function hooks.afterEvents(ctx)
 			check("a pick turns the text target on and resyncs the row", targets.text.casting == true and changed == 1)
 
 			local root = Menu(function(barDef, elemKey) return barDef.gradientExcluded ~= nil and barDef.gradientExcluded[elemKey] == true end, false)
-			local offersText = false
-			for _, child in ipairs(root.children) do
-				offersText = offersText or child.label == L["IndicatorTargetText"]
+			local gradientText = root.children[#root.children]
+			local gradientLabels = {}
+			for _, child in ipairs(gradientText ~= nil and gradientText.children or {}) do
+				gradientLabels[#gradientLabels + 1] = child.kind .. ":" .. tostring(child.label)
 			end
-			check("a gradient row's menu offers no Text", not offersText)
+			check("a gradient row's Text lists only the text colors a gradient can take", gradientText ~= nil and gradientText.label == L["IndicatorTargetText"]
+				and table.concat(gradientLabels, ",") == "checkbox:Driver Current")
 		end
 	end
 
@@ -253,6 +308,32 @@ function hooks.afterEvents(ctx)
 		check(label .. ": no text starts in a row's color", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)
 		lookup = Lookup(true, true)
 		check(label .. ": a met row on Current paints the text that uses it", CountPainted(lookup, ROW_A) > 0)
+		-- A gradient row, on the flavors that have them: full resource puts the text past its threshold.
+		if TRB.Flavor.id == "mainline" or TRB.Flavor.id == "forever" then
+			local specPower, specPowerMax = desktop.UnitPower, desktop.UnitPowerMax
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return 100 end
+			conditions.driverG = true
+			local gradientLookup = Lookup(false, false)
+			local painted = 0
+			for _, value in pairs(gradientLookup) do
+				if HasColor(value, ROW_G) then
+					painted = painted + 1
+				end
+			end
+			check(label .. ": a met gradient row on Current paints the text that uses it past its threshold", painted > 0)
+			conditions.driverG = false
+			gradientLookup = Lookup(false, false)
+			painted = 0
+			for _, value in pairs(gradientLookup) do
+				if HasColor(value, ROW_G) then
+					painted = painted + 1
+				end
+			end
+			check(label .. ": and the gradient row ending puts it back", painted == 0)
+			desktop.UnitPower, desktop.UnitPowerMax = specPower, specPowerMax
+			lookup = Lookup(true, true)
+		end
 		if isTemplate then
 			check(label .. ": that is the resource, its maximum, and its percent",
 				Painted(lookup["$resource"], ROW_A) and Painted(lookup["$resourceMax"], ROW_A) and Painted(lookup["$resourcePercent"], ROW_A))
@@ -267,6 +348,42 @@ function hooks.afterEvents(ctx)
 		end
 		lookup = Lookup(false, false)
 		check(label .. ": the rows ending puts the text colors back", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)
+
+		-- A template Druid's form bars: Over Threshold and Overcap color that form's power in combat.
+		if isTemplate and isDruid then
+			local druidText = TRB.Data.settings[entry.className][entry.specName].colors.text
+			local saved = {
+				inCombat = TRB.Data.character.inCombat, thresholdSpells = TRB.Data.cache.thresholdSpells, overThreshold = druidText.rageOverThreshold.enabled,
+				overcap = druidText.rageOvercap.enabled, targetsA = shared.indicatorColors.driverA.targets, targetsB = shared.indicatorColors.driverB.targets,
+				unitPower = desktop.UnitPower, unitPowerMax = desktop.UnitPowerMax,
+			}
+			local formPower = 0
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return formPower end
+			TRB.Data.character.inCombat = true
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", barTarget = "rage", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			druidText.rageOverThreshold.enabled = true
+			druidText.rageOvercap.enabled = true
+			shared.indicatorColors.driverA.targets = { text = { rageOverThreshold = true } }
+			shared.indicatorColors.driverB.targets = { text = { rageOvercap = true } }
+			local function RageAt(value)
+				formPower = value
+				try("InvalidateAdditionalPowerValues", function() TRB.Functions.Character:InvalidateAdditionalPowerValues() end)
+				return Lookup(true, true)["$rage"]
+			end
+			check(label .. ": a met row on Rage's Over Threshold text paints Rage while a Rage ability is usable", HasColor(RageAt(0), ROW_A))
+			check(label .. ": a met row on Rage's Overcap text paints Rage while it is overcapped", HasColor(RageAt(100), ROW_B))
+			formPower = 0
+			TRB.Data.character.inCombat = saved.inCombat
+			TRB.Data.cache.thresholdSpells = saved.thresholdSpells
+			druidText.rageOverThreshold.enabled = saved.overThreshold
+			druidText.rageOvercap.enabled = saved.overcap
+			shared.indicatorColors.driverA.targets = saved.targetsA
+			shared.indicatorColors.driverB.targets = saved.targetsB
+			desktop.UnitPower, desktop.UnitPowerMax = saved.unitPower, saved.unitPowerMax
+			try("InvalidateAdditionalPowerValues", function() TRB.Functions.Character:InvalidateAdditionalPowerValues() end)
+			Lookup(false, false)
+		end
 
 		-- A cast that spends the resource, on a live specialization with no Spending text color of its own.
 		local casting = TRB.Data.snapshotData.casting

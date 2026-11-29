@@ -1030,7 +1030,7 @@ local function BrewmasterConstructIndicatorColorsPanel(parent)
 				{ key = "overThreshold", label = L["MonkBrewmasterColorPickerThresholdOver"] },
 				{ key = "overcap", label = L["MonkBrewmasterColorPickerOvercap"] },
 				{ key = "stagger", label = L["MonkBrewmasterIndicatorTargetStaggerText"] },
-			}),
+			}, { stagger = true }),
 		},
 		ddNamePrefix = "TwintopResourceBar_Monk_Brewmaster",
 		excludedElements = {

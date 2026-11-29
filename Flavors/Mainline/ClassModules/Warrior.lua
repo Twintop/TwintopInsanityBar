@@ -429,13 +429,13 @@ local function RefreshLookupData_Arms()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRageColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
-				currentRage = string.format("|c%s%s|r", currentRageColor, resourceFormatted)
-				castingRage = string.format("|c%s%s|r", castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
+				currentRage = Color:WrapText(currentRageColor, resourceFormatted)
+				castingRage = Color:WrapText(castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentRage
 			lookup["$rage"] = currentRage
@@ -510,13 +510,13 @@ local function RefreshLookupData_Fury()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRageColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
-				currentRage = string.format("|c%s%s|r", currentRageColor, resourceFormatted)
-				castingRage = string.format("|c%s%s|r", castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
+				currentRage = Color:WrapText(currentRageColor, resourceFormatted)
+				castingRage = Color:WrapText(castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentRage
 			lookup["$rage"] = currentRage
@@ -644,13 +644,13 @@ local function RefreshLookupData_Protection()
 			local castingRage
 			-- Apply overcap color if enabled (takes precedence over overThreshold)
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRageColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingRage = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
-				currentRage = string.format("|c%s%s|r", currentRageColor, resourceFormatted)
-				castingRage = string.format("|c%s%s|r", castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
+				currentRage = Color:WrapText(currentRageColor, resourceFormatted)
+				castingRage = Color:WrapText(castingRageColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentRage
 			lookup["$rage"] = currentRage

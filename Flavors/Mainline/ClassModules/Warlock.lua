@@ -323,21 +323,21 @@ local function RefreshLookupData_Affliction()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local f = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = f
 			lookup["$resource"] = f
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = f
 			lookup["$resourceMax"] = f
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = f
 			lookup["$resourcePercent"] = f
 		end
@@ -370,7 +370,7 @@ local function RefreshLookupData_Affliction()
 		lookupLogic["$castingSoulShards"] = castingFragments
 
 		if lookupChanged(prevState, "$castingFragments", castingFragments, castingFragmentsColor) then
-			local f = string.format("|c%s%.1f|r", castingFragmentsColor, castingFragments)
+			local f = Color:WrapText(castingFragmentsColor, string.format("%.1f", castingFragments))
 			lookup["$castingFragments"] = f
 			lookup["$castingShards"] = f
 			lookup["$castingSoulShards"] = f
@@ -439,7 +439,7 @@ local function RefreshLookupData_Affliction()
 		lookupLogic["$comboPointsPlusCasting"] = soulShardsPlusCasting
 
 		if lookupChanged(prevState, "$soulShardsPlusCasting", soulShardsPlusCasting, soulShardsPlusCastingColor) then
-			local f = string.format("|c%s%.0f|r", soulShardsPlusCastingColor, soulShardsPlusCasting)
+			local f = Color:WrapText(soulShardsPlusCastingColor, string.format("%.0f", soulShardsPlusCasting))
 			lookup["$soulShardsPlusCasting"] = f
 			lookup["$comboPointsPlusCasting"] = f
 		end
@@ -519,21 +519,21 @@ local function RefreshLookupData_Demonology()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local f = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = f
 			lookup["$resource"] = f
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = f
 			lookup["$resourceMax"] = f
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = f
 			lookup["$resourcePercent"] = f
 		end
@@ -570,7 +570,7 @@ local function RefreshLookupData_Demonology()
 		lookupLogic["$castingSoulShards"] = castingFragments
 
 		if lookupChanged(prevState, "$castingFragments", castingFragments, castingFragmentsColor) then
-			local f = string.format("|c%s%.1f|r", castingFragmentsColor, castingFragments)
+			local f = Color:WrapText(castingFragmentsColor, string.format("%.1f", castingFragments))
 			lookup["$castingFragments"] = f
 			lookup["$castingShards"] = f
 			lookup["$castingSoulShards"] = f
@@ -701,7 +701,7 @@ local function RefreshLookupData_Demonology()
 		lookupLogic["$comboPointsPlusCasting"] = soulShardsPlusCasting
 
 		if lookupChanged(prevState, "$soulShardsPlusCasting", soulShardsPlusCasting, soulShardsPlusCastingColor) then
-			local f = string.format("|c%s%.0f|r", soulShardsPlusCastingColor, soulShardsPlusCasting)
+			local f = Color:WrapText(soulShardsPlusCastingColor, string.format("%.0f", soulShardsPlusCasting))
 			lookup["$soulShardsPlusCasting"] = f
 			lookup["$comboPointsPlusCasting"] = f
 		end
@@ -757,21 +757,21 @@ local function RefreshLookupData_Destruction()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local f = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = f
 			lookup["$resource"] = f
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = f
 			lookup["$resourceMax"] = f
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = f
 			lookup["$resourcePercent"] = f
 		end
@@ -809,7 +809,7 @@ local function RefreshLookupData_Destruction()
 		lookupLogic["$castingSoulShards"] = normalizedCastingFragments
 
 		if lookupChanged(prevState, "$castingFragments", normalizedCastingFragments, castingFragmentsColor) then
-			local f = string.format("|c%s%.1f|r", castingFragmentsColor, normalizedCastingFragments)
+			local f = Color:WrapText(castingFragmentsColor, string.format("%.1f", normalizedCastingFragments))
 			lookup["$castingFragments"] = f
 			lookup["$castingShards"] = f
 			lookup["$castingSoulShards"] = f
@@ -865,7 +865,7 @@ local function RefreshLookupData_Destruction()
 		lookupLogic["$comboPointsPlusCasting"] = soulShardsPlusCasting
 
 		if lookupChanged(prevState, "$soulShardsPlusCasting", soulShardsPlusCasting, soulShardsPlusCastingColor) then
-			local f = string.format("|c%s%.1f|r", soulShardsPlusCastingColor, soulShardsPlusCasting)
+			local f = Color:WrapText(soulShardsPlusCastingColor, string.format("%.1f", soulShardsPlusCasting))
 			lookup["$soulShardsPlusCasting"] = f
 			lookup["$comboPointsPlusCasting"] = f
 		end

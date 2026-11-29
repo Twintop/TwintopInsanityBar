@@ -1415,6 +1415,10 @@ local textWritten = true
 -- The text colors the last pass resolved, to tell when bar text needs repainting.
 local previousText = {}
 local previousTextWritten = false
+-- Whether the last pass had a met gradient row on a text color, which bar text repaints for on every pass.
+local textGradientActive = false
+-- A text color under a gradient row -> the flat color its curve steps from; an overcap curve needs that one.
+local textPaintBase = setmetatable({}, { __mode = "k" })
 
 ---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
 ---TRB.Data.resolvedIndicators; earlier nodeOrder entries win, and every call recomputes the shared bars.
@@ -1523,6 +1527,16 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 			end
 		end
 	end
+
+	-- A gradient's text color follows the resource, so it can't be memoized: the lookups run every pass while one is met.
+	local textGradients = gradients[TEXT_TARGET_KEY]
+	local textGradientNow = textGradients ~= nil and next(textGradients) ~= nil
+	if textGradientNow then
+		TRB.Functions.BarText:MarkLookupDirty()
+	elseif textGradientActive then
+		TRB.Functions.BarText:InvalidateLookupMemoization()
+	end
+	textGradientActive = textGradientNow
 
 	local barGlows = resolved.barGlows
 	if glowsWritten then
@@ -1635,28 +1649,79 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	end
 end
 
----The color the top met Color Indicator row gives a text color, else the color passed in.
+---What a text color paints with: the top met flat row's color, else the color passed in, and under a met gradient row a
+---color that steps from that one to the row's at its threshold. Format text with it through WrapText.
 ---@param key string # A key of the spec's colors.text
 ---@param color string # The text color's own setting
----@return string
+---@return string|colorRGBA # A color string, or a curve's color under a gradient row
 function TRB.Functions.Color:GetResolvedTextColor(key, color)
 	local resolved = TRB.Data.resolvedIndicators
 	if resolved.compositeKey ~= TRB.Data.character.compositeKey then
 		return color
 	end
-	return resolved.text[key] or color
+	local flat = resolved.text[key] or color
+	if textGradientActive then
+		local gradient = resolved.gradients[TEXT_TARGET_KEY][key]
+		if gradient ~= nil and flat ~= "" and TRB.Data.resource ~= nil then
+			local curve = self:BuildResolvedGradientCurve(gradient, flat)
+			if curve ~= nil then
+				local paint = UnitPowerPercent("player", TRB.Data.resource, true, curve)
+				textPaintBase[paint] = flat
+				return paint
+			end
+		end
+	end
+	return flat
+end
+
+---Wraps text in what GetResolvedTextColor returned.
+---@param paint string|colorRGBA
+---@param text string|number
+---@return string
+function TRB.Functions.Color:WrapText(paint, text)
+	if type(paint) == "string" then
+		return string.format("|c%s%s|r", paint, text)
+	end
+	return paint:WrapTextInColorCode(text)
+end
+
+---The curve overcap text steps along: from the text's flat color to the Overcap text color, or, under a met gradient row
+---on Overcap text, to that row's color at its own threshold.
+---@param specSettings table # The spec's raw settings, which carry its overcap threshold
+---@param paint string|colorRGBA # What the text paints with below the step, from GetResolvedTextColor
+---@param overcapKey string # The colors.text key of the Overcap color
+---@param overcapColor string # That color's own setting
+---@return table? curve
+function TRB.Functions.Color:BuildOvercapTextCurve(specSettings, paint, overcapKey, overcapColor)
+	local base = type(paint) == "string" and paint or textPaintBase[paint]
+	local resolved = TRB.Data.resolvedIndicators
+	if resolved.compositeKey == TRB.Data.character.compositeKey then
+		if textGradientActive then
+			local gradient = resolved.gradients[TEXT_TARGET_KEY][overcapKey]
+			if gradient ~= nil then
+				return self:BuildResolvedGradientCurve(gradient, base)
+			end
+		end
+		overcapColor = resolved.text[overcapKey] or overcapColor
+	end
+	return self:BuildResourceThresholdCurve(specSettings, base, overcapColor)
 end
 
 ---Drops every resolved text color and repaints the text. Rows resolve only while a bar shows, and text bound to the
 ---screen paints either way.
 function TRB.Functions.Color:ClearResolvedText()
-	if not textWritten and not previousTextWritten then
+	if not textWritten and not previousTextWritten and not textGradientActive then
 		return
 	end
-	wipe(TRB.Data.resolvedIndicators.text)
+	local resolved = TRB.Data.resolvedIndicators
+	wipe(resolved.text)
 	wipe(previousText)
+	if resolved.gradients[TEXT_TARGET_KEY] ~= nil then
+		wipe(resolved.gradients[TEXT_TARGET_KEY])
+	end
 	textWritten = false
 	previousTextWritten = false
+	textGradientActive = false
 	TRB.Functions.BarText:InvalidateLookupMemoization()
 end
 

@@ -27,10 +27,15 @@ local textElements = {
 	{ key = "rage", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceRage"]) },
 	{ key = "energy", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceEnergy"]) },
 }
+-- A form's text colors follow that form's power, and a gradient row steps over Mana, so it can't take them.
+local formTextKeys = {}
 for _, formBar in ipairs(formBars) do
 	local labels = formBar.archetype.overcap
 	textElements[#textElements + 1] = { key = formBar.key .. "OverThreshold", label = labels.textOverThreshold }
 	textElements[#textElements + 1] = { key = formBar.key .. "Overcap", label = labels.textOvercap }
+	formTextKeys[formBar.key] = true
+	formTextKeys[formBar.key .. "OverThreshold"] = true
+	formTextKeys[formBar.key .. "Overcap"] = true
 end
 
 ---The registered form bar types and the Eclipse bar type, in options order.
@@ -429,7 +434,7 @@ local indicatorColorsPanel = withSpec(function(parent, specSettings, controls)
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "rageBar", label = L["BarNameRageBar"] },
 			{ key = "eclipseBar", label = L["BarNameEclipseBar"] },
-			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements),
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements, formTextKeys),
 		},
 		ddNamePrefix = "TwintopResourceBar_" .. namePrefix,
 	})
