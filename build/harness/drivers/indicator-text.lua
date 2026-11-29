@@ -217,7 +217,9 @@ function hooks.afterEvents(ctx)
 		return count
 	end
 	shared.indicatorColors.driverA.targets = { text = { current = true } }
-	shared.indicatorColors.driverB.targets = { text = { casting = true, rage = true, energy = true } }
+	shared.indicatorColors.driverB.targets = { text = { casting = true, rage = true, energy = true, manaBar = true, stagger = true } }
+	-- The live specializations with a text color of their own, and the text it paints.
+	local ownTextColors = { priest_shadow = "$mana", druid_balance = "$mana", shaman_elemental = "$mana", monk_brewmaster = "$stagger" }
 
 	local entries = {}
 	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
@@ -258,6 +260,10 @@ function hooks.afterEvents(ctx)
 			if isDruid then
 				check(label .. ": a Druid's form resources take their own text targets", Painted(lookup["$rage"], ROW_B) and Painted(lookup["$energy"], ROW_B))
 			end
+		end
+		local ownText = TRB.Flavor.id == "mainline" and ownTextColors[entry.compositeKey] or nil
+		if ownText ~= nil then
+			check(label .. ": a met row on its own text color paints " .. ownText, Painted(lookup[ownText], ROW_B))
 		end
 		lookup = Lookup(false, false)
 		check(label .. ": the rows ending puts the text colors back", CountPainted(lookup, ROW_A) == 0 and CountPainted(lookup, ROW_B) == 0)

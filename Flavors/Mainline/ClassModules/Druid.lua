@@ -1332,6 +1332,10 @@ local function RefreshLookupData_Unified()
 		local energyColor = TRB.Data.settings.druid.feral.colors.text.current.color
 		local rageColor = TRB.Data.settings.druid.guardian.colors.text.current.color
 		local manaColor = TRB.Data.settings.druid.restoration.colors.text.current.color
+		-- Restoration writes its Mana text here too, in the Current color its rows can target.
+		if specId == 4 then
+			manaColor = Color:GetResolvedTextColor("current", manaColor)
+		end
 
 		-- Mana color override
 		local manaColorOverride = sharedSettings.colors.text and sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)
