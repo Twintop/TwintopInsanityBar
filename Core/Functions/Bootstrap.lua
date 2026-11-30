@@ -39,7 +39,7 @@ local SLASH_COMMANDS = { "/twintop", "/tt", "/tib", "/tit", "/ttib", "/ttit", "/
 ---@param classEntry TRB.Data.ClassRegistryEntry
 local function LoadSettings(module, classEntry)
 	local options = TRB.Options[classEntry.classModuleName]
-	TRB.Flavor.AdoptLegacySavedVariables()
+	TRB.Flavor.ResolveSavedVariables()
 	local saved = TRB.Flavor.GetSavedVariables()
 	local checks = {}
 
@@ -178,7 +178,7 @@ local function OnEvent(_, event, arg1, ...)
 	end
 
 	if event == "PLAYER_LOGOUT" then
-		TRB.Flavor.SetSavedVariables(TRB.Data.settings)
+		TRB.Flavor.WriteSavedVariables(TRB.Data.settings)
 	end
 
 	if TRB.Details.addonData.loaded and TRB.Data.character.specId > 0 then

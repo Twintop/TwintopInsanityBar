@@ -62,7 +62,8 @@ function hooks.afterLoad(ctx)
 			end
 		end
 	end
-	for _, savedName in ipairs({ "TwintopInsanityBarSettings", "TwintopInsanityBarForeverSettings" }) do
+	for _, savedName in ipairs({ "TwintopInsanityBarSettings", "TwintopInsanityBarForeverSettings",
+		"TwintopInsanityBarClassicSettings", "TwintopInsanityBarTBCSettings" }) do
 		local saved = rawget(desktop, savedName)
 		if type(saved) == "table" then
 			Walk(saved)
