@@ -234,7 +234,7 @@ local function RefreshLookupData()
 			if TRB.Data.character.inCombat then
 				local overThreshold = textColors[formBar.overThresholdText]
 				if overThreshold.enabled and AnyThresholdUsable(sharedSettings, formBar.key) then
-					currentColor = Color:GetResolvedTextColor(formBar.overThresholdText, overThreshold.color)
+					currentColor = Color:GetResolvedTextColor(formBar.overThresholdText, overThreshold.color, formBar.key)
 				end
 				local overcap = textColors[formBar.overcapText]
 				if overcap.enabled and not (formBar.overcapPausedInStealth and isStealthed) and IsFormBarOvercapped(formBar, specSettings) then

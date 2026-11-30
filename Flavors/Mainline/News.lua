@@ -12,7 +12,7 @@ TRB.Flavor.newsContent = [====[
 ## General
 ### Bar Text
 
-- [#1053](#1053) Fix `$casting` showing the current resource's text color in combat, in place of its own, while the overcap text color is enabled.
+- [#1053](#1053) `$casting` keeps its own text color in combat. It no longer takes the current resource's color, or the overcap color, while the overcap text color is enabled.
 
 ### Color Indicators
 

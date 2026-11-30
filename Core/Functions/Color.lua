@@ -1417,8 +1417,8 @@ local previousText = {}
 local previousTextWritten = false
 -- Whether the last pass had a met gradient row on a text color, which bar text repaints for on every pass.
 local textGradientActive = false
--- colors.text key -> { paint, flat, gradient }: what GetResolvedTextColor last returned under a gradient row, for the
--- overcap curve that has to rebuild it with a third color.
+-- colors.text key -> the key it took over from, or itself -> { paint, flat, gradient }: what GetResolvedTextColor last
+-- returned under a gradient row, for the overcap curve that has to rebuild it with a third color.
 local textPaints = {}
 -- The gradient row on each text color in the last pass, to tell when the set changes.
 local previousTextGradients = {}
@@ -1721,29 +1721,37 @@ end
 ---color that steps from that one to the row's at its threshold. Format text with it through WrapText.
 ---@param key string # A key of the spec's colors.text
 ---@param color string # The text color's own setting
----@param underKey string? # The text color this one takes over from; a row on that one carries over
+---@param underKey string? # The text color this one takes over from; with no row on this one, that one's rows carry over
 ---@return string|colorRGBA # A color string, or a curve's color under a gradient row
 function TRB.Functions.Color:GetResolvedTextColor(key, color, underKey)
 	local resolved = TRB.Data.resolvedIndicators
 	if resolved.compositeKey ~= TRB.Data.character.compositeKey then
 		return color
 	end
-	local flat = resolved.text[key] or (underKey ~= nil and resolved.text[underKey]) or color
-	if textGradientActive then
-		local textGradients = resolved.gradients[TEXT_TARGET_KEY]
-		local gradient = textGradients[key] or (underKey ~= nil and textGradients[underKey] or nil)
-		if gradient ~= nil and flat ~= "" and TRB.Data.resource ~= nil then
-			local curve = self:BuildResolvedGradientCurve(gradient, flat)
-			if curve ~= nil then
-				local paint = UnitPowerPercent("player", TRB.Data.resource, true, curve)
-				local entry = textPaints[key]
-				if entry == nil then
-					entry = {}
-					textPaints[key] = entry
-				end
-				entry.paint, entry.flat, entry.gradient = paint, flat, gradient
-				return paint
+	local textGradients = textGradientActive and resolved.gradients[TEXT_TARGET_KEY] or nil
+	local flat = resolved.text[key]
+	local gradient = textGradients ~= nil and textGradients[key] or nil
+	if flat == nil and gradient == nil and underKey ~= nil then
+		flat = resolved.text[underKey]
+		gradient = textGradients ~= nil and textGradients[underKey] or nil
+	end
+	flat = flat or color
+	if gradient ~= nil and flat ~= "" and TRB.Data.resource ~= nil then
+		local curve = self:BuildResolvedGradientCurve(gradient, flat)
+		if curve ~= nil then
+			local paint = UnitPowerPercent("player", TRB.Data.resource, true, curve)
+			local byUnder = textPaints[key]
+			if byUnder == nil then
+				byUnder = {}
+				textPaints[key] = byUnder
 			end
+			local entry = byUnder[underKey or key]
+			if entry == nil then
+				entry = {}
+				byUnder[underKey or key] = entry
+			end
+			entry.paint, entry.flat, entry.gradient = paint, flat, gradient
+			return paint
 		end
 	end
 	return flat
@@ -1774,9 +1782,14 @@ function TRB.Functions.Color:BuildOvercapTextCurve(specSettings, paint, overcapK
 	if type(paint) == "string" then
 		base = paint
 	else
-		for _, entry in pairs(textPaints) do
-			if entry.paint == paint then
-				base, rowGradient = entry.flat, entry.gradient
+		for _, byUnder in pairs(textPaints) do
+			for _, entry in pairs(byUnder) do
+				if entry.paint == paint then
+					base, rowGradient = entry.flat, entry.gradient
+					break
+				end
+			end
+			if rowGradient ~= nil then
 				break
 			end
 		end

@@ -502,10 +502,43 @@ function hooks.afterEvents(ctx)
 			shadowAmount = 100
 			met = Lookup(true, false)["$insanity"]
 			check(label .. ": and the gradient row's color at it, over the Overcap text color", HasColor(met, ROW_G))
+			check(label .. ": while Casting text keeps its own color at the cap", HasColor(Lookup(true, false)["$casting"], cacheText.casting.color))
 			conditions.driverG = false
 			desktop.UnitPower, desktop.UnitPowerMax = shadowPower, shadowPowerMax
 			madness.IsUsable = nil
 			TRB.Data.character.inCombat, cacheText.overThreshold.enabled, cacheText.overcap.enabled = savedCombat, savedEnabled, savedOvercap
+			Lookup(false, false)
+		end
+
+		-- The other live specializations in combat with an ability usable, where the resource and Casting text both take
+		-- Over Threshold text: a gradient row on Current carries over and wins at the overcap threshold.
+		local liveCache = TRB.Flavor.id == "mainline" and entry.compositeKey ~= "priest_shadow" and TRB.Data.specCache[entry.compositeKey] or nil
+		local liveSettings = liveCache ~= nil and liveCache.settings or nil
+		local liveText = liveSettings ~= nil and liveSettings.colors ~= nil and liveSettings.colors.text or nil
+		local liveThresholds = liveSettings ~= nil and liveSettings.thresholds ~= nil and liveSettings.thresholds.thresholdDictionary or nil
+		if liveText ~= nil and liveText.overThreshold ~= nil and liveText.overcap ~= nil and liveThresholds ~= nil then
+			local savedCombat, savedEnabled, savedOvercap = TRB.Data.character.inCombat, liveText.overThreshold.enabled, liveText.overcap.enabled
+			local savedSpells, livePower, livePowerMax = TRB.Data.cache.thresholdSpells, desktop.UnitPower, desktop.UnitPowerMax
+			TRB.Data.character.inCombat = true
+			liveText.overThreshold.enabled = true
+			liveText.overcap.enabled = true
+			liveThresholds.driverUsable = { enabled = true }
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", primaryResourceType = true, baseline = true, IsUsable = function() return true end } }
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return 100 end
+			-- Reached only where the stand-in ability counts as usable.
+			if HasColor(Lookup(false, false)["$resource"], liveText.overThreshold.color) or HasColor(Lookup(false, false)["$resource"], liveText.overcap.color) then
+				-- With no step published, the row steps at the overcap threshold.
+				local savedStep = resolved.gradientStepsKey == TRB.Data.character.compositeKey and resolved.gradientSteps.driverG or nil
+				Color:SetGradientStep("driverG", nil)
+				conditions.driverG = true
+				check(label .. ": in combat with an ability usable, a gradient row on Current colors the resource at the overcap threshold", HasColor(Lookup(false, false)["$resource"], ROW_G))
+				conditions.driverG = false
+				Color:SetGradientStep("driverG", savedStep)
+			end
+			TRB.Data.character.inCombat, liveText.overThreshold.enabled, liveText.overcap.enabled = savedCombat, savedEnabled, savedOvercap
+			TRB.Data.cache.thresholdSpells, desktop.UnitPower, desktop.UnitPowerMax = savedSpells, livePower, livePowerMax
+			liveThresholds.driverUsable = nil
 			Lookup(false, false)
 		end
 

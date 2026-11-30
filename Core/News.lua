@@ -12,6 +12,7 @@ TRB.Details.coreNewsContent = [====[
 ## Bar Text
 
 - [#1030](#1030) The Bound to Bar and Move to Bar menus now list a segmented bar's container and segments in a submenu named for the bar.
+- [#1053](#1053) `$casting` keeps its own text color in combat while an ability is usable. It no longer takes the color for having enough resource to use an ability.
 
 ## Color Indicators
 

@@ -569,7 +569,6 @@ local function RefreshLookupData_Brewmaster()
 
 				if _overThreshold then
 					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
-					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -593,7 +592,7 @@ local function RefreshLookupData_Brewmaster()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", _castingEnergy))
+				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", _castingEnergy))
 			else
 				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
 				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", _castingEnergy))
@@ -783,7 +782,6 @@ local function RefreshLookupData_Windwalker()
 
 				if _overThreshold then
 					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
-					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -807,7 +805,7 @@ local function RefreshLookupData_Windwalker()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
+				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
 			else
 				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
 				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor"))
