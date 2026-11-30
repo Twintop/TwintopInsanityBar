@@ -4,7 +4,7 @@ local _, TRB = ...
 -- first. Titles name the Live, Forever, Classic, and TBC releases; the tab keeps only the running flavor's.
 TRB.Details.coreNewsContent = [====[
 
-# Live 12.1.5.16-release / Forever 1.60.1.22-release / Classic 1.15.9.7-release / TBC 2.5.6.5-release (2026-11-24)
+# Live 12.1.7.0-release / Forever 1.60.1.22-release / Classic 1.15.9.7-release / TBC 2.5.6.5-release (2026-11-30)
 ## General
 
 - [#1030](#1030) The Anchor to, Bound to Bar, and Move to Bar dropdowns now group their bars under Built-in, Cast Bars, Timer Bars, Pet Bars, Skyriding, and Custom Bars.

@@ -8,7 +8,7 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
-# 1.60.1.22-release (2026-11-23)
+# 1.60.1.22-release (2026-11-30)
 ## General
 ### Color Indicators
 

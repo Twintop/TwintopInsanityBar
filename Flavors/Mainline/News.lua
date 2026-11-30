@@ -8,7 +8,7 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
-# 12.1.5.16-release (2026-11-21)
+# 12.1.7.0-release (2026-11-30)
 ## General
 ### Bar Text
 
