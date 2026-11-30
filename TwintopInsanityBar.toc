@@ -1,5 +1,5 @@
-﻿## Interface: 120105
-## X-TargetInterface: 120105
+﻿## Interface: 120105, 120107
+## X-TargetInterface: 120105, 120107
 ## X-VersionCheck: disabled
 ## X-Flavor: mainline
 ## X-FlavorCheck: enabled
@@ -18,9 +18,9 @@
 ## Title-zhTW: Twintop 的資源欄
 ## Author: Twintop
 ## X-AuthorServer: Frostmourne-US/OCE
-## Version: 12.1.5.15
+## Version: 12.1.7.0
 ## X-ReleaseType: release
-## X-ReleaseDate: 2026-11-19
+## X-ReleaseDate: 2026-11-30
 ## SavedVariables: TwintopInsanityBarSettings
 ## IconTexture: Interface\AddOns\TwintopInsanityBar\Images\Icon.blp
 ## DefaultState: enabled
