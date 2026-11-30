@@ -10,6 +10,10 @@ TRB.Flavor.newsContent = [====[
 
 # 12.1.5.16-release (2026-11-21)
 ## General
+### Bar Text
+
+- [#1053](#1053) Fix `$casting` showing the current resource's text color in combat, in place of its own, while the overcap text color is enabled.
+
 ### Color Indicators
 
 - [#1035](#1035) A built-in Color Indicator stays off, including with Not Active, without the talent, set bonus, or Cooldown Manager tracking it needs.

@@ -811,8 +811,8 @@ local function RefreshLookupData_Balance()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and (_starsurgeUsable or _starfallUsable) then
-				currentAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-				castingAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				currentAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
+				castingAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 			end
 		end
 
@@ -838,7 +838,7 @@ local function RefreshLookupData_Balance()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentAstralPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentAstralPower = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingAstralPower = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
+				castingAstralPower = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingAstralPowerColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
 				currentAstralPower = Color:WrapText(currentAstralPowerColor, resourceFormatted)
 				castingAstralPower = Color:WrapText(castingAstralPowerColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
@@ -982,8 +982,8 @@ local function RefreshLookupData_Feral()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
+					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -1015,7 +1015,7 @@ local function RefreshLookupData_Feral()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
+				castingEnergy = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
 				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
 				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
@@ -1126,7 +1126,7 @@ local function RefreshLookupData_Guardian()
 				end
 
 				if _overThreshold then
-					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end

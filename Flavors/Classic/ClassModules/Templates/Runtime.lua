@@ -248,7 +248,7 @@ function TRB.Classic.Templates.Runtime:Install(className)
 			local valueColor = nil
 			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
 				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
-					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color)
+					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
 					castingColor = currentColor
 				end
 				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) and IsOvercapped(spec, TRB.Data.settings[className][spec.entry.specName]) then

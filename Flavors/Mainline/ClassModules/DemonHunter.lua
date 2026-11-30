@@ -341,7 +341,7 @@ local function RefreshLookupData_Havoc()
 				end
 
 				if _overThreshold then
-					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -363,7 +363,7 @@ local function RefreshLookupData_Havoc()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
+				castingFury = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFuryColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
 				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
 				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
@@ -431,7 +431,7 @@ local function RefreshLookupData_Vengeance()
 				end
 
 				if _overThreshold then
-					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -453,7 +453,7 @@ local function RefreshLookupData_Vengeance()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
+				castingFury = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFuryColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
 				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
 				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
@@ -541,7 +541,7 @@ local function RefreshLookupData_Devourer()
 				end
 
 				if _overThreshold then
-					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFuryColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -563,7 +563,7 @@ local function RefreshLookupData_Devourer()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
+				castingFury = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFuryColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
 				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
 				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))

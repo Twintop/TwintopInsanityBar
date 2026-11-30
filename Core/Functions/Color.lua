@@ -1721,15 +1721,17 @@ end
 ---color that steps from that one to the row's at its threshold. Format text with it through WrapText.
 ---@param key string # A key of the spec's colors.text
 ---@param color string # The text color's own setting
+---@param underKey string? # The text color this one takes over from; a row on that one carries over
 ---@return string|colorRGBA # A color string, or a curve's color under a gradient row
-function TRB.Functions.Color:GetResolvedTextColor(key, color)
+function TRB.Functions.Color:GetResolvedTextColor(key, color, underKey)
 	local resolved = TRB.Data.resolvedIndicators
 	if resolved.compositeKey ~= TRB.Data.character.compositeKey then
 		return color
 	end
-	local flat = resolved.text[key] or color
+	local flat = resolved.text[key] or (underKey ~= nil and resolved.text[underKey]) or color
 	if textGradientActive then
-		local gradient = resolved.gradients[TEXT_TARGET_KEY][key]
+		local textGradients = resolved.gradients[TEXT_TARGET_KEY]
+		local gradient = textGradients[key] or (underKey ~= nil and textGradients[underKey] or nil)
 		if gradient ~= nil and flat ~= "" and TRB.Data.resource ~= nil then
 			local curve = self:BuildResolvedGradientCurve(gradient, flat)
 			if curve ~= nil then
@@ -1758,11 +1760,10 @@ function TRB.Functions.Color:WrapText(paint, text)
 	return paint:WrapTextInColorCode(text)
 end
 
----The curve text steps along while overcap text applies: what it paints with, then the Overcap text color from the
----overcap threshold. A gradient row on the text keeps its color from its own threshold up, over the Overcap text color.
----A met gradient row on Overcap text gives its color and threshold in place of that color's.
+---The curve text steps along while overcap text applies: its paint, a gradient row's step included, and the Overcap text
+---color or the row on it, in threshold order. At one threshold, a row wins over the Overcap text color.
 ---@param specSettings table # The spec's raw settings, which carry its overcap threshold
----@param paint string|colorRGBA # What the text paints with below the overcap step, from GetResolvedTextColor
+---@param paint string|colorRGBA # What the text paints with, from GetResolvedTextColor
 ---@param overcapKey string # The colors.text key of the Overcap color
 ---@param overcapColor string # That color's own setting
 ---@return table? curve
@@ -1782,14 +1783,18 @@ function TRB.Functions.Color:BuildOvercapTextCurve(specSettings, paint, overcapK
 	end
 	local resolved = TRB.Data.resolvedIndicators
 	local overcapGradient = nil
+	-- Whether a row, flat or gradient, targets Overcap text.
+	local overcapIsRow = false
 	if resolved.compositeKey == TRB.Data.character.compositeKey then
 		if textGradientActive then
 			overcapGradient = resolved.gradients[TEXT_TARGET_KEY][overcapKey]
 		end
+		overcapIsRow = overcapGradient ~= nil or resolved.text[overcapKey] ~= nil
 		overcapColor = resolved.text[overcapKey] or overcapColor
 	end
 	local step = rowGradient ~= nil and ResolvedGradientStep(rowGradient) or nil
-	if rowGradient ~= nil and base ~= nil and step ~= nil then
+	if rowGradient ~= nil and step ~= nil then
+		---@cast base string
 		local rowColor = rowGradient.color
 		local topColor, topStep = overcapColor, nil
 		if overcapGradient ~= nil then
@@ -1798,13 +1803,13 @@ function TRB.Functions.Color:BuildOvercapTextCurve(specSettings, paint, overcapK
 			local maxResource = TRB.Data.character.maxResourceUnmodified or 100
 			topStep = maxResource > 0 and self:GetOvercapThreshold(specSettings and specSettings.overcap, maxResource) / maxResource or nil
 		end
-		if topStep == nil or (overcapGradient == nil and step <= topStep) then
-			-- A met row wins over the Overcap text color, so that color never shows at or past the row's threshold.
-			return self:GetStepColorCurve("resolvedGradient", base, rowColor, step)
-		elseif step < topStep then
+		if topStep ~= nil and step < topStep then
 			return self:GetTwoStepColorCurve(base, rowColor, step, topColor, topStep)
-		elseif step > topStep then
+		elseif topStep ~= nil and step > topStep then
 			return self:GetTwoStepColorCurve(base, topColor, topStep, rowColor, step)
+		elseif topStep ~= nil and not overcapIsRow then
+			-- At one threshold, a met row wins over the Overcap text color.
+			return self:GetStepColorCurve("resolvedGradient", base, rowColor, step)
 		end
 		-- Two rows at one threshold: the one on Overcap text wins, below.
 	end

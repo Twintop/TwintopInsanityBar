@@ -343,7 +343,7 @@ local function RefreshLookupData_BeastMastery()
 				end
 
 				if _overThreshold then
-					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -368,7 +368,7 @@ local function RefreshLookupData_BeastMastery()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFocusColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))
+				castingFocus = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFocusColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", _castingFocus))
 			else
 				currentFocus = Color:WrapText(currentFocusColor, resourceFormatted)
 				castingFocus = Color:WrapText(castingFocusColor, string.format("%.0f", _castingFocus))
@@ -440,8 +440,8 @@ local function RefreshLookupData_Marksmanship()
 				end
 
 				if _overThreshold then
-					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
+					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -466,7 +466,7 @@ local function RefreshLookupData_Marksmanship()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFocusColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))
+				castingFocus = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFocusColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", _castingFocus))
 			else
 				currentFocus = Color:WrapText(currentFocusColor, resourceFormatted)
 				castingFocus = Color:WrapText(castingFocusColor, string.format("%.0f", _castingFocus))
@@ -538,8 +538,8 @@ local function RefreshLookupData_Survival()
 				end
 
 				if _overThreshold then
-					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
+					castingFocusColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -564,7 +564,7 @@ local function RefreshLookupData_Survival()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFocusColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFocus = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingFocus = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingFocus))
+				castingFocus = UnitPowerPercent("player", TRB.Data.resource, true, Color:BuildOvercapTextCurve(specSettings, castingFocusColor, "overcap", sharedSettings.colors.text.overcap.color)):WrapTextInColorCode(string.format("%.0f", _castingFocus))
 			else
 				currentFocus = Color:WrapText(currentFocusColor, resourceFormatted)
 				castingFocus = Color:WrapText(castingFocusColor, string.format("%.0f", _castingFocus))
