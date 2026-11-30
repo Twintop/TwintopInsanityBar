@@ -243,7 +243,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				end
 				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) then
 					-- The raw settings: the spec cache's composed copy carries no overcap threshold.
-					local overcapCurve = Color:BuildResourceThresholdCurve(TRB.Data.settings[className][spec.entry.specName], currentColor, Color:GetResolvedTextColor("overcap", textColors.overcap.color))
+					local overcapCurve = Color:BuildOvercapTextCurve(TRB.Data.settings[className][spec.entry.specName], currentColor, "overcap", textColors.overcap.color)
 					if overcapCurve ~= nil then
 						overcapColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
 					end
@@ -260,23 +260,23 @@ function TRB.Forever.Templates.Runtime:Install(className)
 
 			local resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
 			if lookupChanged(prevState, variable, resourceFormatted, currentColor, overcapColor ~= nil) then
-				local formatted = overcapColor ~= nil and overcapColor:WrapTextInColorCode(resourceFormatted) or string.format("|c%s%s|r", currentColor, resourceFormatted)
+				local formatted = overcapColor ~= nil and overcapColor:WrapTextInColorCode(resourceFormatted) or Color:WrapText(currentColor, resourceFormatted)
 				lookup[variable] = formatted
 				lookup["$resource"] = formatted
 			end
 			if lookupChanged(prevState, variable .. "Max", TRB.Data.character.maxResourceUnmodified, currentColor) then
-				local formatted = string.format("|c%s%s|r", currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
+				local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
 				lookup[variable .. "Max"] = formatted
 				lookup["$resourceMax"] = formatted
 			end
 			local percentFormatted = snapshotData.formatted.resourcePercent or ""
 			if lookupChanged(prevState, variable .. "Percent", percentFormatted, currentColor, overcapColor ~= nil) then
-				local formatted = overcapColor ~= nil and overcapColor:WrapTextInColorCode(percentFormatted) or string.format("|c%s%s|r", currentColor, percentFormatted)
+				local formatted = overcapColor ~= nil and overcapColor:WrapTextInColorCode(percentFormatted) or Color:WrapText(currentColor, percentFormatted)
 				lookup[variable .. "Percent"] = formatted
 				lookup["$resourcePercent"] = formatted
 			end
 			if lookupChanged(prevState, "$casting", castingResource, castingColor) then
-				lookup["$casting"] = string.format("|c%s%s|r", castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
+				lookup["$casting"] = Color:WrapText(castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
 			end
 		end
 

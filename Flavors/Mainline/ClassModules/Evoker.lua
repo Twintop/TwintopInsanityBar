@@ -377,21 +377,21 @@ local function RefreshLookupData_Devastation()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = formatted
 			lookup["$resource"] = formatted
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local formatted = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = formatted
 			lookup["$resourceMax"] = formatted
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = formatted
 			lookup["$resourcePercent"] = formatted
 		end
@@ -519,21 +519,21 @@ local function RefreshLookupData_Preservation()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = formatted
 			lookup["$resource"] = formatted
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local formatted = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = formatted
 			lookup["$resourceMax"] = formatted
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = formatted
 			lookup["$resourcePercent"] = formatted
 		end
@@ -648,21 +648,21 @@ local function RefreshLookupData_Augmentation()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = formatted
 			lookup["$resource"] = formatted
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local formatted = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = formatted
 			lookup["$resourceMax"] = formatted
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = formatted
 			lookup["$resourcePercent"] = formatted
 		end

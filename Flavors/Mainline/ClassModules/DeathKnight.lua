@@ -442,17 +442,17 @@ local function RefreshLookupData_Blood()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRunicPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else
-				rp = string.format("|c%s%s|r", currentRunicPowerColor, resourceAbbrevFormatted)
+				rp = Color:WrapText(currentRunicPowerColor, resourceAbbrevFormatted)
 			end
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
 		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = string.format("|c%s%s|r", currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end
@@ -580,17 +580,17 @@ local function RefreshLookupData_Frost()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRunicPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else
-				rp = string.format("|c%s%s|r", currentRunicPowerColor, resourceAbbrevFormatted)
+				rp = Color:WrapText(currentRunicPowerColor, resourceAbbrevFormatted)
 			end
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
 		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = string.format("|c%s%s|r", currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end
@@ -650,17 +650,17 @@ local function RefreshLookupData_Unholy()
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
 			local rp
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRunicPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRunicPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				rp = textColorResult:WrapTextInColorCode(resourceAbbrevFormatted)
 			else
-				rp = string.format("|c%s%s|r", currentRunicPowerColor, resourceAbbrevFormatted)
+				rp = Color:WrapText(currentRunicPowerColor, resourceAbbrevFormatted)
 			end
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
 		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = string.format("|c%s%s|r", currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end

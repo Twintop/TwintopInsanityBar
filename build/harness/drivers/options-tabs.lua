@@ -401,7 +401,7 @@ function hooks.afterEvents(ctx)
 			local textLabel = L_["IndicatorTargetText"]
 			local sectionOrder = { [builtIn] = 1, [castBars] = 2, [L_["TabOtherBars"]] = 3, [petBars] = 4, [customBars] = 5 }
 			local menus, misdrawn = 0, 0
-			local flatMenus, flatWithText, gradientWithText = 0, 0, 0
+			local flatMenus, flatWithText, gradientMenus, gradientWithText = 0, 0, 0, 0
 			for name in pairs(drv.nameCount) do
 				if name:find("_Indicator_Row%d+_Targets$") or name:find("_Gradient_Row%d+_Targets$") then
 					local dropdown = rawget(G, name)
@@ -414,6 +414,7 @@ function hooks.afterEvents(ctx)
 							local count = #root.children
 							local hasText = count > 0 and root.children[count].label == textLabel
 							if isGradient then
+								gradientMenus = gradientMenus + 1
 								gradientWithText = gradientWithText + (hasText and 1 or 0)
 							else
 								flatMenus = flatMenus + 1
@@ -448,7 +449,9 @@ function hooks.afterEvents(ctx)
 			end
 			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
 			check("every flat row's menu ends with Text", flatMenus > 0 and flatWithText == flatMenus)
-			check("no gradient row's menu offers Text", gradientWithText == 0)
+			-- A Forever Druid's gradient rows resolve per form bar and take no text.
+			local everyGradient = TRB_.Flavor.id == "mainline"
+			check("and so do the gradient rows that can color text", gradientMenus == 0 or (gradientWithText > 0 and (not everyGradient or gradientWithText == gradientMenus)))
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.
 			local totems, totemsElsewhere = 0, 0

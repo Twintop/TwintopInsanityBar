@@ -360,13 +360,13 @@ local function RefreshLookupData_Havoc()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
-				currentFury = string.format("|c%s%s|r", currentFuryColor, resourceFormatted)
-				castingFury = string.format("|c%s%s|r", castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
+				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
+				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentFury
 			lookup["$fury"] = currentFury
@@ -450,13 +450,13 @@ local function RefreshLookupData_Vengeance()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
-				currentFury = string.format("|c%s%s|r", currentFuryColor, resourceFormatted)
-				castingFury = string.format("|c%s%s|r", castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
+				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
+				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentFury
 			lookup["$fury"] = currentFury
@@ -560,13 +560,13 @@ local function RefreshLookupData_Devourer()
 			local currentFury
 			local castingFury
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentFuryColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentFuryColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentFury = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingFury = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor")))
 			else
-				currentFury = string.format("|c%s%s|r", currentFuryColor, resourceFormatted)
-				castingFury = string.format("|c%s%s|r", castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
+				currentFury = Color:WrapText(currentFuryColor, resourceFormatted)
+				castingFury = Color:WrapText(castingFuryColor, TRB.Functions.Number:RoundTo(_castingFury, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentFury
 			lookup["$fury"] = currentFury

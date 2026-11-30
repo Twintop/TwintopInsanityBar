@@ -32,6 +32,11 @@ for _, formBar in ipairs(formBars) do
 	textElements[#textElements + 1] = { key = formBar.key .. "OverThreshold", label = labels.textOverThreshold }
 	textElements[#textElements + 1] = { key = formBar.key .. "Overcap", label = labels.textOvercap }
 end
+-- The form bars' gradient rows resolve per form bar, outside the pass that resolves text, so none can target text.
+local gradientTextExcluded = {}
+for _, element in ipairs(textElements) do
+	gradientTextExcluded[element.key] = true
+end
 
 ---The registered form bar types and the Eclipse bar type, in options order.
 ---@return TRB.Classes.BarTypeDefinition[]
@@ -429,7 +434,7 @@ local indicatorColorsPanel = withSpec(function(parent, specSettings, controls)
 			{ key = "energyBar", label = L["BarNameEnergyBar"] },
 			{ key = "rageBar", label = L["BarNameRageBar"] },
 			{ key = "eclipseBar", label = L["BarNameEclipseBar"] },
-			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements),
+			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements, gradientTextExcluded),
 		},
 		ddNamePrefix = "TwintopResourceBar_" .. namePrefix,
 	})

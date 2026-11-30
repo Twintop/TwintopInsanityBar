@@ -590,13 +590,13 @@ local function RefreshLookupData_Brewmaster()
 			local currentEnergy
 			local castingEnergy
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", _castingEnergy))
 			else
-				currentEnergy = string.format("|c%s%s|r", currentEnergyColor, resourceFormatted)
-				castingEnergy = string.format("|c%s%.0f|r", castingEnergyColor, _castingEnergy)
+				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
+				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", _castingEnergy))
 			end
 			lookup["$resource"] = currentEnergy
 			lookup["$energy"] = currentEnergy
@@ -644,14 +644,14 @@ local function RefreshLookupData_Brewmaster()
 		-- UpdateSnapshot_Brewmaster replaces a secret stagger with 0, so both values memoize.
 		if lookupChanged(prevState, "$stagger", _stagger, staggerColor) then
 			if staggerColor then
-				lookup["$stagger"] = string.format("|c%s%s|r", staggerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_stagger))
+				lookup["$stagger"] = Color:WrapText(staggerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_stagger))
 			else
 				lookup["$stagger"] = TRB.Functions.String:ConvertToAbbreviatedNumber(_stagger)
 			end
 		end
 		if lookupChanged(prevState, "$staggerPercent", _staggerPercent, staggerColor) then
 			if staggerColor then
-				lookup["$staggerPercent"] = string.format("|c%s%.1f|r", staggerColor, _staggerPercent * 100)
+				lookup["$staggerPercent"] = Color:WrapText(staggerColor, string.format("%.1f", _staggerPercent * 100))
 			else
 				lookup["$staggerPercent"] = string.format("%.1f", _staggerPercent * 100)
 			end
@@ -727,23 +727,23 @@ local function RefreshLookupData_Mistweaver()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = formatted
 			lookup["$resource"] = formatted
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local formatted = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = formatted
 			lookup["$resourceMax"] = formatted
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local formatted = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local formatted = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = formatted
 			lookup["$resourcePercent"] = formatted
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 	end
 
@@ -804,13 +804,13 @@ local function RefreshLookupData_Windwalker()
 			local currentEnergy
 			local castingEnergy
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
 			else
-				currentEnergy = string.format("|c%s%s|r", currentEnergyColor, resourceFormatted)
-				castingEnergy = string.format("|c%s%s|r", castingEnergyColor, TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor"))
+				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
+				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentEnergy
 			lookup["$energy"] = currentEnergy

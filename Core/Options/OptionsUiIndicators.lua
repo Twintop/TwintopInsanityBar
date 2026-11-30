@@ -268,12 +268,9 @@ end
 ---The text colors a spec's indicators can target, as an entry for its barTargetDefs. Only list colors the spec's bar text reads
 ---through Color:GetResolvedTextColor.
 ---@param elements TRB.Classes.OptionsUi.BarElementDef[] # Keys of the spec's colors.text, labeled as its Font & Text tab names them
+---@param gradientExcluded table<string, boolean>? # Keys a gradient row can't target
 ---@return TRB.Classes.OptionsUi.BarTargetDef
-function TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(elements)
-	local gradientExcluded = {}
-	for _, elemDef in ipairs(elements) do
-		gradientExcluded[elemDef.key] = true
-	end
+function TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(elements, gradientExcluded)
 	return {
 		key = TRB.Functions.Color.textTargetKey,
 		label = L["IndicatorTargetText"],

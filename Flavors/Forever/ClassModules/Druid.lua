@@ -264,23 +264,23 @@ local function RefreshLookupData()
 
 		local resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", resourceFormatted, currentColor) then
-			local formatted = string.format("|c%s%s|r", currentColor, resourceFormatted)
+			local formatted = Color:WrapText(currentColor, resourceFormatted)
 			lookup["$mana"] = formatted
 			lookup["$resource"] = formatted
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentColor) then
-			local formatted = string.format("|c%s%s|r", currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = formatted
 			lookup["$resourceMax"] = formatted
 		end
 		local percentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", percentFormatted, currentColor) then
-			local formatted = string.format("|c%s%s|r", currentColor, percentFormatted)
+			local formatted = Color:WrapText(currentColor, percentFormatted)
 			lookup["$manaPercent"] = formatted
 			lookup["$resourcePercent"] = formatted
 		end
 		if lookupChanged(prevState, "$casting", castingResource, castingColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
+			lookup["$casting"] = Color:WrapText(castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
 		end
 	end
 
@@ -311,10 +311,10 @@ local function RefreshLookupData()
 			lookupLogic[variable] = power.current
 			lookupLogic[variable .. "Max"] = power.max
 			if lookupChanged(prevState, variable, power.currentFormatted, currentColor, overcapColor ~= nil) then
-				lookup[variable] = overcapColor ~= nil and overcapColor:WrapTextInColorCode(power.currentFormatted) or string.format("|c%s%s|r", currentColor, power.currentFormatted)
+				lookup[variable] = overcapColor ~= nil and overcapColor:WrapTextInColorCode(power.currentFormatted) or Color:WrapText(currentColor, power.currentFormatted)
 			end
 			if lookupChanged(prevState, variable .. "Max", power.maxFormatted, currentColor) then
-				lookup[variable .. "Max"] = string.format("|c%s%s|r", currentColor, power.maxFormatted)
+				lookup[variable .. "Max"] = Color:WrapText(currentColor, power.maxFormatted)
 			end
 		end
 	end

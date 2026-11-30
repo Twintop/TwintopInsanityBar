@@ -835,13 +835,13 @@ local function RefreshLookupData_Balance()
 			local currentAstralPower
 			local castingAstralPower
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentAstralPowerColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentAstralPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentAstralPower = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingAstralPower = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
-				currentAstralPower = string.format("|c%s%s|r", currentAstralPowerColor, resourceFormatted)
-				castingAstralPower = string.format("|c%s%s|r", castingAstralPowerColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
+				currentAstralPower = Color:WrapText(currentAstralPowerColor, resourceFormatted)
+				castingAstralPower = Color:WrapText(castingAstralPowerColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentAstralPower
 			lookup["$astralPower"] = currentAstralPower
@@ -915,15 +915,15 @@ local function RefreshLookupData_Balance()
 
 		local manaFormatted = TRB.Functions.String:ConvertToAbbreviatedNumber(normalizedMana)
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			lookup["$mana"] = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			lookup["$mana"] = Color:WrapText(currentManaColor, manaFormatted)
 		end
 		local manaMaxFormatted = TRB.Functions.String:ConvertToAbbreviatedNumber(normalizedManaMax)
 		if lookupChanged(prevState, "$manaMax", manaMaxFormatted, currentManaColor) then
-			lookup["$manaMax"] = string.format("|c%s%s|r", currentManaColor, manaMaxFormatted)
+			lookup["$manaMax"] = Color:WrapText(currentManaColor, manaMaxFormatted)
 		end
 		local manaPercentFormatted = string.format("%." .. manaPrecision .. "f", manaPercentRaw)
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			lookup["$manaPercent"] = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			lookup["$manaPercent"] = Color:WrapText(currentManaColor, manaPercentFormatted)
 		end
 	end
 
@@ -1012,13 +1012,13 @@ local function RefreshLookupData_Feral()
 			local currentEnergy
 			local castingEnergy
 			if not isStealthed and sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentEnergyColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
 				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
-				currentEnergy = string.format("|c%s%s|r", currentEnergyColor, resourceFormatted)
-				castingEnergy = string.format("|c%s%s|r", castingEnergyColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
+				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
+				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
 			end
 			lookup["$resource"] = currentEnergy
 			lookup["$energy"] = currentEnergy
@@ -1140,11 +1140,11 @@ local function RefreshLookupData_Guardian()
 		if lookupChanged(prevState, "$rage", resourceFormatted, currentRageColor) then
 			local currentRage
 			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildResourceThresholdCurve(specSettings, currentRageColor, Color:GetResolvedTextColor("overcap", sharedSettings.colors.text.overcap.color))
+				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentRageColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentRage = textColorResult:WrapTextInColorCode(resourceFormatted)
 			else
-				currentRage = string.format("|c%s%s|r", currentRageColor, resourceFormatted)
+				currentRage = Color:WrapText(currentRageColor, resourceFormatted)
 			end
 			lookup["$resource"] = currentRage
 			lookup["$rage"] = currentRage
@@ -1231,21 +1231,21 @@ local function RefreshLookupData_Restoration()
 
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaFormatted)
+			local f = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = f
 			lookup["$resource"] = f
 		end
 		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = string.format("|c%s%s|r", castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
+			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
 		end
 		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
 			lookup["$manaMax"] = f
 			lookup["$resourceMax"] = f
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = string.format("|c%s%s|r", currentManaColor, manaPercentFormatted)
+			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
 			lookup["$manaPercent"] = f
 			lookup["$resourcePercent"] = f
 		end
@@ -1386,13 +1386,13 @@ local function RefreshLookupData_Unified()
 			unifiedManaPercentPrecision = manaPrecision
 		end
 		if lookupChanged(prevState, "u$mana", unifiedManaFormatted, manaColor) then
-			lookup["$mana"] = string.format("|c%s%s|r", manaColor, unifiedManaFormatted)
+			lookup["$mana"] = Color:WrapText(manaColor, unifiedManaFormatted)
 		end
 		if lookupChanged(prevState, "u$manaMax", unifiedManaMaxFormatted, manaColor) then
-			lookup["$manaMax"] = string.format("|c%s%s|r", manaColor, unifiedManaMaxFormatted)
+			lookup["$manaMax"] = Color:WrapText(manaColor, unifiedManaMaxFormatted)
 		end
 		if lookupChanged(prevState, "u$manaPercent", unifiedManaPercentFormatted, manaColor) then
-			lookup["$manaPercent"] = string.format("|c%s%s|r", manaColor, unifiedManaPercentFormatted)
+			lookup["$manaPercent"] = Color:WrapText(manaColor, unifiedManaPercentFormatted)
 		end
 
 		-- Astral Power ($astralPower) is only Balance's, so its spec function writes it.

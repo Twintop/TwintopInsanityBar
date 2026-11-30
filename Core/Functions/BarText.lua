@@ -837,7 +837,7 @@ local refreshersStale = true
 ---@param prevState table Memoization state table (TRB.Data.prevLookupState)
 ---@param key string The lookup key (e.g., "$resource")
 ---@param rawValue any The current raw value (used for equality comparison only)
----@param color string|nil The current color hex string (nil for uncolored variables)
+---@param color string|table|nil The current color hex string, or a gradient row's color object (nil for uncolored variables)
 ---@param isSecret boolean|nil When true, the value originates from a WoW API that returns
 ---        "secret" numbers (e.g., UnitPower, UnitHealth). Secret numbers cannot be
 ---        compared or stored safely, so we always assume the value has changed.
