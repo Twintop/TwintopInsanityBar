@@ -65,6 +65,7 @@ local addonName, TRB = ...
 ---@field public nameKey string # Localization key of the flavor's display name
 ---@field public classNamespace string # Key under TRB.Classes holding the flavor's class modules, since flavors share class names
 ---@field public savedVariablesName string # Global declared by the TOC's SavedVariables line
+---@field public legacySavedVariablesNames string[]? # Globals older builds saved under; the TOC keeps declaring them so the client loads them for AdoptLegacySavedVariables
 ---@field public gcdSpellId integer # Dummy spell whose cooldown is the global cooldown
 ---@field public manaVisibilityMax number # The mana pool Mana Value visibility thresholds scale against, and their slider's maximum
 ---@field public unavailableVisibilityConditions table<string, boolean>? # Bar visibility condition keys the client can never satisfy (no flying, say); dropped from the options and the defaults
@@ -131,6 +132,25 @@ end
 ---@param value table?
 function TRB.Flavor.SetSavedVariables(value)
 	_G[TRB.Flavor.savedVariablesName] = value
+end
+
+---Moves a save held under a legacy global to savedVariablesName unless that already has one, then clears the legacy global.
+function TRB.Flavor.AdoptLegacySavedVariables()
+	local legacyNames = TRB.Flavor.legacySavedVariablesNames
+	if legacyNames == nil then
+		return
+	end
+
+	for _, legacyName in ipairs(legacyNames) do
+		local legacy = _G[legacyName]
+		if legacy ~= nil then
+			if TRB.Flavor.GetSavedVariables() == nil then
+				TRB.Flavor.SetSavedVariables(legacy)
+			end
+			-- Nil the global, never wipe() the table: the adopted save is that same table.
+			_G[legacyName] = nil
+		end
+	end
 end
 
 TRB.Classes = TRB.Classes or {}

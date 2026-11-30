@@ -20,7 +20,7 @@
 ## Version: 2.5.6.5
 ## X-ReleaseType: release
 ## X-ReleaseDate: 2026-11-30
-## SavedVariables: TwintopInsanityBarTBCSettings
+## SavedVariables: TwintopInsanityBarSettings, TwintopInsanityBarTBCSettings
 ## IconTexture: Interface\AddOns\TwintopInsanityBar\Images\Icon.blp
 ## DefaultState: enabled
 ## Notes: Multi-class Resource Bar for The Burning Crusade Classic, based on my (Twintop's) previous Shadow Priest Insanity Bar WeakAura set from Legion.
