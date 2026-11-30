@@ -110,8 +110,9 @@ TRB.Flavor = {
 	nameKey = "FlavorTBC",
 	coreNewsLabel = "TBC",
 	classNamespace = "TBC",
-	-- Distinct from the other flavors' globals so no two flavors ever share a settings table.
-	savedVariablesName = "TwintopInsanityBarTBCSettings",
+	-- Shared with the other Classic eras so a realm's move to the next era carries the settings across.
+	savedVariablesName = "TwintopInsanityBarSettings",
+	legacySavedVariablesNames = { "TwintopInsanityBarTBCSettings" },
 	-- Retail's 61304 does not exist on this client.
 	gcdSpellId = 29515,
 	-- Mana Value visibility thresholds' scale: the deepest level 70 mana pools.

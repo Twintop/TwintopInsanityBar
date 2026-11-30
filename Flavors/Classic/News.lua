@@ -8,6 +8,13 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.15.9.8-release (2026-11-30)
+## General
+
+- [#1054](#1054) Keep settings when a realm moves to the next Classic era.
+
+---
+
 # 1.15.9.7-release (2026-11-30)
 ## General
 ### Color Indicators

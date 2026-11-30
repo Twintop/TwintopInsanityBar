@@ -20,7 +20,7 @@
 ## Version: 1.15.9.7
 ## X-ReleaseType: release
 ## X-ReleaseDate: 2026-11-30
-## SavedVariables: TwintopInsanityBarClassicSettings
+## SavedVariables: TwintopInsanityBarSettings, TwintopInsanityBarClassicSettings
 ## IconTexture: Interface\AddOns\TwintopInsanityBar\Images\Icon.blp
 ## DefaultState: enabled
 ## Notes: Multi-class Resource Bar for World of Warcraft Classic, based on my (Twintop's) previous Shadow Priest Insanity Bar WeakAura set from Legion.

@@ -39,6 +39,7 @@ local SLASH_COMMANDS = { "/twintop", "/tt", "/tib", "/tit", "/ttib", "/ttit", "/
 ---@param classEntry TRB.Data.ClassRegistryEntry
 local function LoadSettings(module, classEntry)
 	local options = TRB.Options[classEntry.classModuleName]
+	TRB.Flavor.AdoptLegacySavedVariables()
 	local saved = TRB.Flavor.GetSavedVariables()
 	local checks = {}
 

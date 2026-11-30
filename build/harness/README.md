@@ -41,9 +41,9 @@ handler for that event.
 Environment variables:
 
 - `TRB_SAVED=<file>`: a WoW SavedVariables file to load before the addon (the second-login path:
-  migrations, merge, seeding). Only the global the TOC's `## SavedVariables:` line names is read
-  (`TwintopInsanityBarSettings`, `TwintopInsanityBarForeverSettings`, `TwintopInsanityBarClassicSettings`, or
-  `TwintopInsanityBarTBCSettings`), so a real `WTF\Account\<name>\SavedVariables\TwintopInsanityBar.lua` works
+  migrations, merge, seeding). Only the globals the TOC's `## SavedVariables:` line names are read
+  (`TwintopInsanityBarSettings`, or `TwintopInsanityBarForeverSettings` on Forever; Classic and TBC also read their
+  older `TwintopInsanityBarClassicSettings` and `TwintopInsanityBarTBCSettings` saves), so a real `WTF\Account\<name>\SavedVariables\TwintopInsanityBar.lua` works
   as-is only from that flavor's client.
 - `TRB_DUMP_SAVED=<file>`: after the events, write the addon's saved-variables global as a loadable
   file (fire `PLAYER_LOGOUT` so the addon assigns it first). Feed it back with `TRB_SAVED` to simulate
