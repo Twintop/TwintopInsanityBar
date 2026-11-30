@@ -180,7 +180,7 @@ function hooks.afterEvents(ctx)
 		and HasColor(desktop.UnitPowerPercent("player", 0, true, overcapCurve):WrapTextInColorCode("x"), ROW_G))
 	shared.indicatorColors.driverG.targets = { text = { current = true } }
 	Resolve(false, false)
-	-- While overcap text applies, the text keeps the gradient's step below the overcap threshold.
+	-- While overcap text applies, a gradient row on the text wins over the Overcap text color from its threshold up.
 	local function OvercapTextAt(value)
 		power = value
 		local curve = nil
@@ -194,7 +194,38 @@ function hooks.afterEvents(ctx)
 	if overcapStep > 0.6 and overcapStep <= 1 then
 		check("with overcap text applying, text under a gradient row is its own color below the row's threshold", HasColor(OvercapTextAt(0), "FFABCDEF"))
 		check("the row's color from its threshold", HasColor(OvercapTextAt(55), ROW_G))
-		check("and the overcap color from the overcap threshold", HasColor(OvercapTextAt(100), "FF00FF00"))
+		check("and still past the overcap threshold, where the row wins over the Overcap text color", HasColor(OvercapTextAt(100), ROW_G))
+		-- The Overcap gradient row itself steps at the overcap threshold.
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", overcapStep) end)
+		check("a row at the overcap threshold leaves the text its own color below it", HasColor(OvercapTextAt(55), "FFABCDEF"))
+		check("and wins over the Overcap text color from there", HasColor(OvercapTextAt(100), ROW_G))
+		if overcapStep < 1 then
+			try("SetGradientStep", function() Color:SetGradientStep("driverG", 1) end)
+			check("a row past the overcap threshold leaves the Overcap text color below its own threshold", HasColor(OvercapTextAt(overcapStep * 100), "FF00FF00"))
+			check("and takes over at it", HasColor(OvercapTextAt(100), ROW_G))
+		end
+		-- A second gradient row, on Overcap text, steps in order with the first.
+		shared.gradientOrder = { "driverG", "driverH" }
+		shared.indicatorColors.driverH = { enabled = true, isGradient = true, color = ROW_B, targets = { text = { overcap = true } } }
+		conditions.driverH = true
+		try("SetGradientStep", function()
+			Color:SetGradientStep("driverG", 0.5)
+			Color:SetGradientStep("driverH", 0.8)
+		end)
+		Resolve(false, false)
+		check("a row on Overcap text takes over from a lower row on the text at its own threshold", HasColor(OvercapTextAt(55), ROW_G) and HasColor(OvercapTextAt(90), ROW_B))
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.9) end)
+		check("and gives way to a higher one", HasColor(OvercapTextAt(85), ROW_B) and HasColor(OvercapTextAt(95), ROW_G))
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.8) end)
+		check("at one threshold, the row on Overcap text wins", HasColor(OvercapTextAt(90), ROW_B))
+		conditions.driverH = nil
+		shared.gradientOrder = { "driverG" }
+		shared.indicatorColors.driverH = nil
+		try("SetGradientStep", function()
+			Color:SetGradientStep("driverH", nil)
+			Color:SetGradientStep("driverG", 0.5)
+		end)
+		Resolve(false, false)
 	end
 	power = 0
 	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
