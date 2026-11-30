@@ -4543,4 +4543,9 @@ if locale == "zhCN" then
 	L["IndicatorTargetCountFormat"] = "%s（%d）"
 	L["IndicatorTargetCountActiveFormat"] = "|cFFAAFFAA%s（%d）|r"
 	L["BarSectionBuiltIn"] = "内置"
+	L["ForeverPriestCheckboxShadowform"] = "暗影形态"
+	L["ForeverPriestIndicatorShadowformTooltip"] = "处于暗影形态时变为该颜色。"
+	L["ForeverPriestIndicatorShadowformColor"] = "暗影形态中"
+	L["IndicatorTargetText"] = "文本"
+	L["MonkBrewmasterIndicatorTargetStaggerText"] = "酒池文本"
 end
