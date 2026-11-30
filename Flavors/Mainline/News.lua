@@ -10,6 +10,10 @@ TRB.Flavor.newsContent = [====[
 
 # 12.1.5.16-release (2026-11-21)
 ## General
+### Bar Text
+
+- [#1053](#1053) `$casting` keeps its own text color in combat. It no longer takes the current resource's color, or the overcap color, while the overcap text color is enabled.
+
 ### Color Indicators
 
 - [#1035](#1035) A built-in Color Indicator stays off, including with Not Active, without the talent, set bonus, or Cooldown Manager tracking it needs.
@@ -18,6 +22,7 @@ TRB.Flavor.newsContent = [====[
 ## Druid
 
 - [#1028](#1028) Fix Color Indicators on the health bar, cast bars, and combo points stopping while the resource bar is set to Never Show, and in other forms as Feral or Restoration.
+- [#1053](#1053) Overcap now applies in Cat Form and Bear Form outside Feral and Guardian: the Energy or Rage bar takes that form's own specialization's Overcap Color Indicator and overcap threshold, and `$energy` and `$rage` take its overcap text color.
 
 ### Feral
 

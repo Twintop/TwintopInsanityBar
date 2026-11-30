@@ -238,8 +238,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 			local overcapColor = nil
 			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
 				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
-					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color)
-					castingColor = currentColor
+					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
 				end
 				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) then
 					-- The raw settings: the spec cache's composed copy carries no overcap threshold.

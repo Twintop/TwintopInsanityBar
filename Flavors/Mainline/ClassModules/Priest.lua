@@ -1431,7 +1431,7 @@ local function RefreshLookupData_Shadow()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and _shadowWordMadnessUsable then
-				currentInsanityColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				currentInsanityColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				--castingInsanityColor = sharedSettings.colors.text.overThreshold.color
 			end
 		end
@@ -1460,7 +1460,7 @@ local function RefreshLookupData_Shadow()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentInsanityColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentInsanity = textColorResult:WrapTextInColorCode(insanityFormatted)
-				castingInsanity = textColorResult:WrapTextInColorCode(TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))
+				castingInsanity = Color:WrapText(castingInsanityColor, TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))
 			else
 				currentInsanity = Color:WrapText(currentInsanityColor, insanityFormatted)
 				castingInsanity = Color:WrapText(castingInsanityColor, TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))

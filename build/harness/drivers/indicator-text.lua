@@ -59,6 +59,8 @@ function hooks.afterEvents(ctx)
 	end
 
 	TRB.Functions.Bar.UpdateHealthBar = function() end
+	---@type fun(self: table)
+	local triggerUpdates = TRB.Functions.Class.TriggerResourceBarUpdates
 	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
 	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
 	for i = 1, 20 do
@@ -180,7 +182,17 @@ function hooks.afterEvents(ctx)
 		and HasColor(desktop.UnitPowerPercent("player", 0, true, overcapCurve):WrapTextInColorCode("x"), ROW_G))
 	shared.indicatorColors.driverG.targets = { text = { current = true } }
 	Resolve(false, false)
-	-- While overcap text applies, the text keeps the gradient's step below the overcap threshold.
+	check("a gradient row on a text color carries over to the color that takes over from it", type(Color:GetResolvedTextColor("overThreshold", "FF00AA00", "current")) ~= "string"
+		and Color:GetResolvedTextColor("overThreshold", "FF00AA00") == "FF00AA00")
+	power = 100
+	check("stepping from that color to the row's", HasColor(Color:WrapText(Color:GetResolvedTextColor("overThreshold", "FF00AA00", "current"), "x"), ROW_G))
+	power = 0
+	check("and leaving it its own below the row's threshold", HasColor(Color:WrapText(Color:GetResolvedTextColor("overThreshold", "FF00AA00", "current"), "x"), "FF00AA00"))
+	Resolve(true, false)
+	check("a flat row on a text color carries over to the color that takes over from it", HasColor(Color:WrapText(Color:GetResolvedTextColor("overThreshold", "FF00AA00", "current"), "x"), ROW_A)
+		and Color:GetResolvedTextColor("overThreshold", "FF00AA00") == "FF00AA00")
+	Resolve(false, false)
+	-- While overcap text applies, the text steps through a gradient row's color and the Overcap text color in threshold order.
 	local function OvercapTextAt(value)
 		power = value
 		local curve = nil
@@ -194,7 +206,51 @@ function hooks.afterEvents(ctx)
 	if overcapStep > 0.6 and overcapStep <= 1 then
 		check("with overcap text applying, text under a gradient row is its own color below the row's threshold", HasColor(OvercapTextAt(0), "FFABCDEF"))
 		check("the row's color from its threshold", HasColor(OvercapTextAt(55), ROW_G))
-		check("and the overcap color from the overcap threshold", HasColor(OvercapTextAt(100), "FF00FF00"))
+		check("and the Overcap text color from the overcap threshold", HasColor(OvercapTextAt(100), "FF00FF00"))
+		-- The Overcap gradient row itself steps at the overcap threshold.
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", overcapStep) end)
+		check("a row at the overcap threshold leaves the text its own color below it", HasColor(OvercapTextAt(55), "FFABCDEF"))
+		check("and wins over the Overcap text color from there", HasColor(OvercapTextAt(100), ROW_G))
+		check("the same from Over Threshold text, which the row carries over to", HasColor(desktop.UnitPowerPercent("player", 0, true,
+			Color:BuildOvercapTextCurve(resolved.specSettings, Color:GetResolvedTextColor("overThreshold", "FF00AA00", "current"), "overcap", "FF00FF00")):WrapTextInColorCode("x"), ROW_G))
+		-- A flat row on Overcap text is a row too, and wins at one threshold.
+		local flatTargets = shared.indicatorColors.driverB.targets
+		shared.indicatorColors.driverB.targets = { text = { overcap = true } }
+		Resolve(false, true)
+		check("at one threshold, a flat row on Overcap text wins over a gradient row on the text", HasColor(OvercapTextAt(100), ROW_B))
+		shared.indicatorColors.driverB.targets = flatTargets
+		Resolve(false, false)
+		if resolved.specSettings ~= nil then
+			-- The overcap threshold below the maximum, so a row can step past it.
+			local savedOvercap = resolved.specSettings.overcap
+			resolved.specSettings.overcap = { mode = "fixed", fixed = (TRB.Data.character.maxResourceUnmodified or 100) * 0.75 }
+			try("SetGradientStep", function() Color:SetGradientStep("driverG", 1) end)
+			check("a row past the overcap threshold leaves the Overcap text color below its own threshold", HasColor(OvercapTextAt(60), "FFABCDEF") and HasColor(OvercapTextAt(90), "FF00FF00"))
+			check("and takes over at it", HasColor(OvercapTextAt(100), ROW_G))
+			resolved.specSettings.overcap = savedOvercap
+		end
+		-- A second gradient row, on Overcap text, steps in order with the first.
+		shared.gradientOrder = { "driverG", "driverH" }
+		shared.indicatorColors.driverH = { enabled = true, isGradient = true, color = ROW_B, targets = { text = { overcap = true } } }
+		conditions.driverH = true
+		try("SetGradientStep", function()
+			Color:SetGradientStep("driverG", 0.5)
+			Color:SetGradientStep("driverH", 0.8)
+		end)
+		Resolve(false, false)
+		check("a row on Overcap text takes over from a lower row on the text at its own threshold", HasColor(OvercapTextAt(55), ROW_G) and HasColor(OvercapTextAt(90), ROW_B))
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.9) end)
+		check("and gives way to a higher one", HasColor(OvercapTextAt(85), ROW_B) and HasColor(OvercapTextAt(95), ROW_G))
+		try("SetGradientStep", function() Color:SetGradientStep("driverG", 0.8) end)
+		check("at one threshold, the row on Overcap text wins", HasColor(OvercapTextAt(90), ROW_B))
+		conditions.driverH = nil
+		shared.gradientOrder = { "driverG" }
+		shared.indicatorColors.driverH = nil
+		try("SetGradientStep", function()
+			Color:SetGradientStep("driverH", nil)
+			Color:SetGradientStep("driverG", 0.5)
+		end)
+		Resolve(false, false)
 	end
 	power = 0
 	TRB.Data.prevLookupState = { driverMemo = { 1, "FFFFFFFF" } }
@@ -420,6 +476,118 @@ function hooks.afterEvents(ctx)
 			Lookup(false, false)
 		end
 
+		-- Live Shadow in combat with Shadow Word: Madness usable: a row on Current text carries over to Over Threshold text.
+		if entry.compositeKey == "priest_shadow" and TRB.Flavor.id == "mainline" then
+			local cacheText = TRB.Data.specCache.priest_shadow.settings.colors.text
+			local madness = TRB.Data.spellsData.spells.shadowWordMadness
+			local savedCombat, savedEnabled, savedOvercap = TRB.Data.character.inCombat, cacheText.overThreshold.enabled, cacheText.overcap.enabled
+			TRB.Data.character.inCombat = true
+			cacheText.overThreshold.enabled = true
+			cacheText.overcap.enabled = true
+			madness.IsUsable = function() return true end
+			local unmet = Lookup(false, false)["$insanity"]
+			check(label .. ": with Shadow Word: Madness usable, Insanity starts in the Over Threshold color", HasColor(unmet, cacheText.overThreshold.color))
+			local met = Lookup(true, false)["$insanity"]
+			check(label .. ": and a met flat row on Current wins over it", HasColor(met, ROW_A))
+			-- Casting text keeps its own color while overcap text applies, and takes a row's.
+			local castingText = Lookup(true, false)["$casting"]
+			check(label .. ": in combat, Casting text paints with its own color, not the resource's", HasColor(castingText, cacheText.casting.color) and not HasColor(castingText, ROW_A))
+			check(label .. ": and with a met row's on Casting text", HasColor(Lookup(true, true)["$casting"], ROW_B))
+			-- The same under a met gradient row on Current, which steps from the flat row's color at the cap.
+			local shadowPower, shadowPowerMax = desktop.UnitPower, desktop.UnitPowerMax
+			desktop.UnitPowerMax = function() return 100 end
+			local shadowAmount = 60
+			desktop.UnitPower = function() return shadowAmount end
+			conditions.driverG = true
+			met = Lookup(true, false)["$insanity"]
+			check(label .. ": under a gradient row too, below the gradient's threshold", HasColor(met, ROW_A))
+			shadowAmount = 100
+			met = Lookup(true, false)["$insanity"]
+			check(label .. ": and the gradient row's color at it, over the Overcap text color", HasColor(met, ROW_G))
+			check(label .. ": while Casting text keeps its own color at the cap", HasColor(Lookup(true, false)["$casting"], cacheText.casting.color))
+			conditions.driverG = false
+			desktop.UnitPower, desktop.UnitPowerMax = shadowPower, shadowPowerMax
+			madness.IsUsable = nil
+			TRB.Data.character.inCombat, cacheText.overThreshold.enabled, cacheText.overcap.enabled = savedCombat, savedEnabled, savedOvercap
+			Lookup(false, false)
+		end
+
+		-- The other live specializations in combat with an ability usable, where the resource and Casting text both take
+		-- Over Threshold text: a gradient row on Current carries over and wins at the overcap threshold.
+		local liveCache = TRB.Flavor.id == "mainline" and entry.compositeKey ~= "priest_shadow" and TRB.Data.specCache[entry.compositeKey] or nil
+		local liveSettings = liveCache ~= nil and liveCache.settings or nil
+		local liveText = liveSettings ~= nil and liveSettings.colors ~= nil and liveSettings.colors.text or nil
+		local liveThresholds = liveSettings ~= nil and liveSettings.thresholds ~= nil and liveSettings.thresholds.thresholdDictionary or nil
+		if liveText ~= nil and liveText.overThreshold ~= nil and liveText.overcap ~= nil and liveThresholds ~= nil then
+			local savedCombat, savedEnabled, savedOvercap = TRB.Data.character.inCombat, liveText.overThreshold.enabled, liveText.overcap.enabled
+			local savedSpells, livePower, livePowerMax = TRB.Data.cache.thresholdSpells, desktop.UnitPower, desktop.UnitPowerMax
+			TRB.Data.character.inCombat = true
+			liveText.overThreshold.enabled = true
+			liveText.overcap.enabled = true
+			liveThresholds.driverUsable = { enabled = true }
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", primaryResourceType = true, baseline = true, IsUsable = function() return true end } }
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return 100 end
+			-- Reached only where the stand-in ability counts as usable.
+			if HasColor(Lookup(false, false)["$resource"], liveText.overThreshold.color) or HasColor(Lookup(false, false)["$resource"], liveText.overcap.color) then
+				-- With no step published, the row steps at the overcap threshold.
+				local savedStep = resolved.gradientStepsKey == TRB.Data.character.compositeKey and resolved.gradientSteps.driverG or nil
+				Color:SetGradientStep("driverG", nil)
+				conditions.driverG = true
+				check(label .. ": in combat with an ability usable, a gradient row on Current colors the resource at the overcap threshold", HasColor(Lookup(false, false)["$resource"], ROW_G))
+				conditions.driverG = false
+				Color:SetGradientStep("driverG", savedStep)
+			end
+			TRB.Data.character.inCombat, liveText.overThreshold.enabled, liveText.overcap.enabled = savedCombat, savedEnabled, savedOvercap
+			TRB.Data.cache.thresholdSpells, desktop.UnitPower, desktop.UnitPowerMax = savedSpells, livePower, livePowerMax
+			liveThresholds.driverUsable = nil
+			Lookup(false, false)
+		end
+
+		-- A live Druid in Cat Form outside Feral: Feral's Overcap row and Overcap text color drive the Energy bar and $energy.
+		if TRB.Flavor.id == "mainline" and isDruid and entry.compositeKey ~= "druid_feral" and form ~= nil then
+			local feral = TRB.Data.settings.druid.feral
+			local primary = TRB.Frames.barGroups ~= nil and TRB.Frames.barGroups.primary or nil
+			local node = primary ~= nil and primary:GetNode(1) or nil
+			local attributes = TRB.Data.snapshotData.attributes
+			local savedCombat, savedEnabled, savedDisplay = TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId
+			local catPower, catPowerMax, catForm = desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID
+			desktop.GetShapeshiftFormID = function() return 1 end
+			TRB.Data.character.currentShapeshiftFormId = 1
+			TRB.Data.character.currentShapeshiftForm = "cat"
+			TRB.Data.character.inCombat = true
+			feral.colors.text.overcap.enabled = true
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return 100 end
+			local borderCurves = 0
+			if node ~= nil then
+				local setBorderColorCurve = node.SetBorderColorCurve
+				node.SetBorderColorCurve = function(self, ...)
+					borderCurves = borderCurves + 1
+					return setBorderColorCurve(self, ...)
+				end
+				-- The bars' visibility is not what this checks, so the draw runs as though they show.
+				local hideResourceBar, wasTracking = TRB.Functions.Bar.HideResourceBar, attributes.isTracking
+				TRB.Functions.Bar.HideResourceBar = function() attributes.isTracking = true end
+				try("draw", function() triggerUpdates(TRB.Functions.Class) end)
+				TRB.Functions.Bar.HideResourceBar, attributes.isTracking = hideResourceBar, wasTracking
+				node.SetBorderColorCurve = nil
+			end
+			check(label .. ": in Cat Form, Feral's Overcap row colors the Energy bar's border", borderCurves > 0)
+			check(label .. ": and Feral's Overcap text color paints $energy at the cap", HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat = false
+			check(label .. ": but not out of combat", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat = true
+			attributes.druidDisplaySpecId = entry.specId
+			check(label .. ": or out of Cat Form", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId = savedCombat, savedEnabled, savedDisplay
+			desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID = catPower, catPowerMax, catForm
+			TRB.Data.character.currentShapeshiftFormId = form[1]
+			TRB.Data.character.currentShapeshiftForm = form[2]
+			try("draw", function() triggerUpdates(TRB.Functions.Class) end)
+			Lookup(false, false)
+		end
+
 		-- Over Threshold and Overcap color the resource in combat, on a specialization whose resource has them.
 		local specSettings = TRB.Data.settings[entry.className][entry.specName]
 		local textColors = specSettings.colors.text
@@ -451,9 +619,9 @@ function hooks.afterEvents(ctx)
 			value = At(0, true, true)
 			check(label .. ": a met row on Over Threshold paints the resource while an ability is usable", Has(value, ROW_A))
 			if maxResource > 0 and TRB.Flavor.id == "forever" then
-				-- A gradient row on Over Threshold text, which is what the resource paints with here, through the real lookup.
+				-- A gradient row on Current text carries over to Over Threshold text, which the resource paints with here.
 				local gradientTargets = shared.indicatorColors.driverG.targets
-				shared.indicatorColors.driverG.targets = { text = { overThreshold = true } }
+				shared.indicatorColors.driverG.targets = { text = { current = true } }
 				conditions.driverG = true
 				local powerMax = desktop.UnitPowerMax
 				desktop.UnitPowerMax = function() return maxResource end

@@ -498,8 +498,7 @@ local function RefreshLookupData_Elemental()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and _earthShockUsable then
-				currentMaelstromColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-				castingMaelstromColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				currentMaelstromColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 			end
 		end
 
@@ -534,7 +533,7 @@ local function RefreshLookupData_Elemental()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentMaelstromColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentMaelstrom = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingMaelstrom = textColorResult:WrapTextInColorCode(string.format("%.0f", snapshotData.casting.resourceFinal))
+				castingMaelstrom = Color:WrapText(castingMaelstromColor, string.format("%.0f", snapshotData.casting.resourceFinal))
 			else
 				currentMaelstrom = Color:WrapText(currentMaelstromColor, resourceFormatted)
 				castingMaelstrom = Color:WrapText(castingMaelstromColor, string.format("%.0f", snapshotData.casting.resourceFinal))

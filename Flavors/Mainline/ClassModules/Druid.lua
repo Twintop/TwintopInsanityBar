@@ -811,8 +811,7 @@ local function RefreshLookupData_Balance()
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled and (_starsurgeUsable or _starfallUsable) then
-				currentAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-				castingAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+				currentAstralPowerColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 			end
 		end
 
@@ -838,7 +837,7 @@ local function RefreshLookupData_Balance()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentAstralPowerColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentAstralPower = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingAstralPower = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
+				castingAstralPower = Color:WrapText(castingAstralPowerColor, string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
 				currentAstralPower = Color:WrapText(currentAstralPowerColor, resourceFormatted)
 				castingAstralPower = Color:WrapText(castingAstralPowerColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
@@ -982,8 +981,7 @@ local function RefreshLookupData_Feral()
 				end
 
 				if _overThreshold then
-					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
-					castingEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -1015,7 +1013,7 @@ local function RefreshLookupData_Feral()
 				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
 				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
 				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = textColorResult:WrapTextInColorCode(string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
+				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor")))
 			else
 				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
 				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(snapshotData.casting.resourceFinal, resourcePrecision, "floor"))
@@ -1126,7 +1124,7 @@ local function RefreshLookupData_Guardian()
 				end
 
 				if _overThreshold then
-					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color)
+					currentRageColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
 				end
 			end
 		end
@@ -1285,6 +1283,38 @@ end
 
 ---Unified RefreshLookupData that populates ALL Druid resource variables regardless of active spec
 ---This enables cross-form bar text variables to work
+---The Overcap text color of a form's own specialization, while that form's resource is the one shown in combat.
+---@param formSpecId integer
+---@param formSettings table # That specialization's raw settings
+---@return string? color
+local function GetFormOvercapTextColor(formSpecId, formSettings)
+	local overcap = formSettings.colors.text.overcap
+	if overcap == nil or not overcap.enabled or not TRB.Data.character.inCombat
+		or TRB.Data.snapshotData.attributes.druidDisplaySpecId ~= formSpecId
+		or (formSpecId == 2 and TRB.Data.character.isStealthed == true) then
+		return nil
+	end
+	return overcap.color
+end
+
+---A form resource's text for another specialization: its color, stepping to overcapColor at the form's overcap threshold.
+---@param formSettings table
+---@param color string
+---@param overcapColor string?
+---@param value any
+---@param powerType Enum.PowerType
+---@param maxResource number
+---@return string
+local function FormatFormResourceText(formSettings, color, overcapColor, value, powerType, maxResource)
+	if overcapColor ~= nil then
+		local curve = Color:BuildResourceThresholdCurve(formSettings, color, overcapColor, formSettings.overcap, maxResource)
+		if curve ~= nil then
+			return UnitPowerPercent("player", powerType, true, curve):WrapTextInColorCode(value)
+		end
+	end
+	return string.format("|c%s%s|r", color, value)
+end
+
 local function RefreshLookupData_Unified()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentForm = TRB.Data.character.currentShapeshiftForm
@@ -1359,14 +1389,22 @@ local function RefreshLookupData_Unified()
 		end
 
 		-- FCS: Energy ($energy). The spec's own resource is left to its spec function, which adds the overcap and threshold colors.
-		if specId ~= 2 and lookupChanged(prevState, "u$energy", energy, energyColor, true) then
-			lookup["$energy"] = string.format("|c%s%s|r", energyColor, energy)
+		if specId ~= 2 then
+			local feralSettings = TRB.Data.settings.druid.feral
+			local energyOvercapColor = GetFormOvercapTextColor(2, feralSettings)
+			if lookupChanged(prevState, "u$energy", energy, energyOvercapColor or energyColor, true) then
+				lookup["$energy"] = FormatFormResourceText(feralSettings, energyColor, energyOvercapColor, energy, Enum.PowerType.Energy, TRB.Data.character.maxEnergy / ENERGY_RESOURCE_FACTOR)
+			end
 		end
 		lookup["$energyMax"] = TRB.Data.character.maxEnergy / ENERGY_RESOURCE_FACTOR
 
 		-- FCS: Rage ($rage)
-		if specId ~= 3 and lookupChanged(prevState, "u$rage", rage, rageColor, true) then
-			lookup["$rage"] = string.format("|c%s%s|r", rageColor, rage)
+		if specId ~= 3 then
+			local guardianSettings = TRB.Data.settings.druid.guardian
+			local rageOvercapColor = GetFormOvercapTextColor(3, guardianSettings)
+			if lookupChanged(prevState, "u$rage", rage, rageOvercapColor or rageColor, true) then
+				lookup["$rage"] = FormatFormResourceText(guardianSettings, rageColor, rageOvercapColor, rage, Enum.PowerType.Rage, TRB.Data.character.maxRage / RAGE_RESOURCE_FACTOR)
+			end
 		end
 		lookup["$rageMax"] = TRB.Data.character.maxRage / RAGE_RESOURCE_FACTOR
 
@@ -2132,6 +2170,53 @@ local function ConstructComboPointsGeneric(formSpecCacheSettings, barGroups, sna
 	end
 end
 
+-- The bar key each specialization's Overcap row targets its own resource bar under.
+local formOvercapBarKeys = { [1] = "astralPowerBar", [2] = "energyBar", [3] = "rageBar" }
+local formOvercapConditions = { borderOvercap = true }
+local formOvercapTargets = {}
+
+---Applies the Overcap row of a form's own specialization to the primary bar, while another specialization shows that
+---form's resource. Returns each color it was given, or nil for one it applied as a curve.
+---@param primaryNode TRB.Classes.BarNode
+---@param formSpecSettings table # The form's specialization's raw settings
+---@param displaySpecId integer
+---@param displayResourceType Enum.PowerType
+---@param curveMaxResource number # The form resource's real maximum
+---@param barColor any
+---@param borderColor string?
+---@param backgroundColor string?
+---@return any barColor, string? borderColor, string? backgroundColor
+local function ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, borderColor, backgroundColor)
+	local barKey = formOvercapBarKeys[displaySpecId]
+	local formShared = formSpecSettings ~= nil and formSpecSettings.colors ~= nil and formSpecSettings.colors.shared or nil
+	if barKey == nil or formShared == nil or (displaySpecId == 2 and TRB.Data.character.isStealthed == true) then
+		return barColor, borderColor, backgroundColor
+	end
+	local targets = Color:ResolveGradientTargets(formShared, formOvercapConditions, barKey, formOvercapTargets, "borderOvercap")
+	if targets.border ~= nil and borderColor ~= nil then
+		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, borderColor, targets.border.color, formSpecSettings.overcap, curveMaxResource)
+		if curve ~= nil then
+			primaryNode:SetBorderColorCurve(UnitPowerPercent("player", displayResourceType, true, curve), Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
+			borderColor = nil
+		end
+	end
+	if targets.bar ~= nil and barColor ~= nil then
+		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, barColor, targets.bar.color, formSpecSettings.overcap, curveMaxResource)
+		if curve ~= nil then
+			primaryNode:SetColorCurve(UnitPowerPercent("player", displayResourceType, true, curve))
+			barColor = nil
+		end
+	end
+	if targets.background ~= nil and backgroundColor ~= nil then
+		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, backgroundColor, targets.background.color, formSpecSettings.overcap, curveMaxResource)
+		if curve ~= nil then
+			primaryNode:SetBackgroundColorCurve(UnitPowerPercent("player", displayResourceType, true, curve))
+			backgroundColor = nil
+		end
+	end
+	return barColor, borderColor, backgroundColor
+end
+
 local function UpdateResourceBar()
 	local currentTime = GetTime()
 	local refreshText = false
@@ -2349,6 +2434,10 @@ local function UpdateResourceBar()
 					astralPowerBarColors.background = nil
 				end
 
+				if displaySpecId ~= TRB.Data.character.specId then
+					astralPowerBarColors.bar, astralPowerBarColors.border, astralPowerBarColors.background = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, astralPowerBarColors.bar, astralPowerBarColors.border, astralPowerBarColors.background)
+				end
+
 				-- Read final colors from the color map (after flat indicator overrides)
 				barColor = astralPowerBarColors.bar
 				barBorderColor = astralPowerBarColors.border
@@ -2476,7 +2565,10 @@ local function UpdateResourceBar()
 					barColor = formSpecSettings.colors.bar.base
 					barBorderColor = formSpecSettings.colors.bar.border.color
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
-					primaryNode:SetBorderColor(barBorderColor)
+					barColor, barBorderColor, barBackgroundColor = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, barBorderColor, barBackgroundColor)
+					if barBorderColor then
+						primaryNode:SetBorderColor(barBorderColor)
+					end
 				else
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized, displayResourceType)
 					thresholdState:Refresh(specCacheSettings)
@@ -2787,7 +2879,7 @@ local function UpdateResourceBar()
 
 				if displaySpecId ~= TRB.Data.character.specId then
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
-					primaryNode:SetBorderColor(barBorderColor)
+					rageBarColors.bar, rageBarColors.border, rageBarColors.background = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, rageBarColors.bar, rageBarColors.border, rageBarColors.background)
 				else
 					thresholdBar:Set(primaryNode, maxPrimaryBarResource, displayResourceType)
 					thresholdState:Refresh(specCacheSettings)
@@ -2919,6 +3011,7 @@ local function UpdateResourceBar()
 				if displaySpecId ~= TRB.Data.character.specId then
 					barColor = formSpecSettings.colors.bar.base
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
+					barColor, barBorderColor = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, barBorderColor, nil)
 				else
 					-- Read final colors
 					barColor = manaBarColors.bar
