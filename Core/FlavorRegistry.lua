@@ -65,7 +65,9 @@ local addonName, TRB = ...
 ---@field public nameKey string # Localization key of the flavor's display name
 ---@field public classNamespace string # Key under TRB.Classes holding the flavor's class modules, since flavors share class names
 ---@field public savedVariablesName string # Global declared by the TOC's SavedVariables line
----@field public legacySavedVariablesNames string[]? # Globals older builds saved under; the TOC keeps declaring them so the client loads them for AdoptLegacySavedVariables
+---@field public legacySavedVariablesNames string[]? # Globals older builds saved under; the TOC keeps declaring them so the client loads them for ResolveSavedVariables
+---@field public stampsSave boolean? # The save carries this flavor's id, and an unstamped save is another flavor's (default false: an unstamped save is this flavor's)
+---@field public acceptedSaveFlavors string[]? # Other flavors whose stamped saves this flavor loads, such as a realm's previous era
 ---@field public gcdSpellId integer # Dummy spell whose cooldown is the global cooldown
 ---@field public manaVisibilityMax number # The mana pool Mana Value visibility thresholds scale against, and their slider's maximum
 ---@field public unavailableVisibilityConditions table<string, boolean>? # Bar visibility condition keys the client can never satisfy (no flying, say); dropped from the options and the defaults
@@ -104,6 +106,10 @@ local addonName, TRB = ...
 assert(type(TRB.Flavor) == "table", "TwintopInsanityBar: no flavor manifest loaded before Core. Check the TOC.")
 assert(type(TRB.Flavor.id) == "string" and TRB.Flavor.id ~= "", "TwintopInsanityBar: flavor manifest has no id.")
 assert(type(TRB.Flavor.savedVariablesName) == "string", "TwintopInsanityBar: flavor manifest has no savedVariablesName.")
+assert(TRB.Flavor.legacySavedVariablesNames == nil or type(TRB.Flavor.legacySavedVariablesNames) == "table", "TwintopInsanityBar: flavor manifest's legacySavedVariablesNames must be a list.")
+for _, legacyName in ipairs(TRB.Flavor.legacySavedVariablesNames or {}) do
+	assert(type(legacyName) == "string" and legacyName ~= TRB.Flavor.savedVariablesName, "TwintopInsanityBar: flavor manifest's legacySavedVariablesNames must name globals other than savedVariablesName.")
+end
 assert(type(TRB.Flavor.classNamespace) == "string" and TRB.Flavor.classNamespace ~= "", "TwintopInsanityBar: flavor manifest has no classNamespace.")
 assert(type(TRB.Flavor.classes) == "table", "TwintopInsanityBar: flavor manifest has no classes.")
 assert(type(TRB.Flavor.gcdSpellId) == "number", "TwintopInsanityBar: flavor manifest has no gcdSpellId.")
@@ -134,23 +140,54 @@ function TRB.Flavor.SetSavedVariables(value)
 	_G[TRB.Flavor.savedVariablesName] = value
 end
 
----Moves a save held under a legacy global to savedVariablesName unless that already has one, then clears the legacy global.
-function TRB.Flavor.AdoptLegacySavedVariables()
-	local legacyNames = TRB.Flavor.legacySavedVariablesNames
-	if legacyNames == nil then
-		return
+---Whether this flavor loads a save with the given stamp.
+---@param stamp any # The save's `flavor` value
+---@return boolean
+local function IsOwnSaveStamp(stamp)
+	if stamp == nil then
+		return not TRB.Flavor.stampsSave
+	elseif stamp == TRB.Flavor.id then
+		return true
 	end
 
-	for _, legacyName in ipairs(legacyNames) do
+	for _, flavorId in ipairs(TRB.Flavor.acceptedSaveFlavors or {}) do
+		if stamp == flavorId then
+			return true
+		end
+	end
+	return false
+end
+
+---Leaves savedVariablesName holding the save this flavor loads: drops an empty save or another flavor's, falls back to a legacy global, and strips the stamp before migrations see it.
+function TRB.Flavor.ResolveSavedVariables()
+	local saved = TRB.Flavor.GetSavedVariables()
+	if saved ~= nil and (next(saved) == nil or not IsOwnSaveStamp(saved.flavor)) then
+		saved = nil
+	end
+
+	for _, legacyName in ipairs(TRB.Flavor.legacySavedVariablesNames or {}) do
 		local legacy = _G[legacyName]
 		if legacy ~= nil then
-			if TRB.Flavor.GetSavedVariables() == nil then
-				TRB.Flavor.SetSavedVariables(legacy)
-			end
+			saved = saved or legacy
 			-- Nil the global, never wipe() the table: the adopted save is that same table.
 			_G[legacyName] = nil
 		end
 	end
+
+	-- Live's older migrations call pairs() on every top-level value, so a string stamp must never reach them.
+	if saved ~= nil then
+		saved.flavor = nil
+	end
+	TRB.Flavor.SetSavedVariables(saved)
+end
+
+---Hands the settings to the client to save, stamped with this flavor's id when the flavor stamps its saves.
+---@param settings table
+function TRB.Flavor.WriteSavedVariables(settings)
+	if TRB.Flavor.stampsSave then
+		settings.flavor = TRB.Flavor.id
+	end
+	TRB.Flavor.SetSavedVariables(settings)
 end
 
 TRB.Classes = TRB.Classes or {}
