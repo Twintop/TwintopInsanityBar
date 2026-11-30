@@ -22,6 +22,7 @@ TRB.Flavor.newsContent = [====[
 ## Druid
 
 - [#1028](#1028) Fix Color Indicators on the health bar, cast bars, and combo points stopping while the resource bar is set to Never Show, and in other forms as Feral or Restoration.
+- [#1053](#1053) Overcap now applies in Cat Form and Bear Form outside Feral and Guardian: the Energy or Rage bar takes that form's own specialization's Overcap Color Indicator and overcap threshold, and `$energy` and `$rage` take its overcap text color.
 
 ### Feral
 

@@ -59,6 +59,8 @@ function hooks.afterEvents(ctx)
 	end
 
 	TRB.Functions.Bar.UpdateHealthBar = function() end
+	---@type fun(self: table)
+	local triggerUpdates = TRB.Functions.Class.TriggerResourceBarUpdates
 	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
 	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
 	for i = 1, 20 do
@@ -539,6 +541,50 @@ function hooks.afterEvents(ctx)
 			TRB.Data.character.inCombat, liveText.overThreshold.enabled, liveText.overcap.enabled = savedCombat, savedEnabled, savedOvercap
 			TRB.Data.cache.thresholdSpells, desktop.UnitPower, desktop.UnitPowerMax = savedSpells, livePower, livePowerMax
 			liveThresholds.driverUsable = nil
+			Lookup(false, false)
+		end
+
+		-- A live Druid in Cat Form outside Feral: Feral's Overcap row and Overcap text color drive the Energy bar and $energy.
+		if TRB.Flavor.id == "mainline" and isDruid and entry.compositeKey ~= "druid_feral" and form ~= nil then
+			local feral = TRB.Data.settings.druid.feral
+			local primary = TRB.Frames.barGroups ~= nil and TRB.Frames.barGroups.primary or nil
+			local node = primary ~= nil and primary:GetNode(1) or nil
+			local attributes = TRB.Data.snapshotData.attributes
+			local savedCombat, savedEnabled, savedDisplay = TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId
+			local catPower, catPowerMax, catForm = desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID
+			desktop.GetShapeshiftFormID = function() return 1 end
+			TRB.Data.character.currentShapeshiftFormId = 1
+			TRB.Data.character.currentShapeshiftForm = "cat"
+			TRB.Data.character.inCombat = true
+			feral.colors.text.overcap.enabled = true
+			desktop.UnitPowerMax = function() return 100 end
+			desktop.UnitPower = function() return 100 end
+			local borderCurves = 0
+			if node ~= nil then
+				local setBorderColorCurve = node.SetBorderColorCurve
+				node.SetBorderColorCurve = function(self, ...)
+					borderCurves = borderCurves + 1
+					return setBorderColorCurve(self, ...)
+				end
+				-- The bars' visibility is not what this checks, so the draw runs as though they show.
+				local hideResourceBar, wasTracking = TRB.Functions.Bar.HideResourceBar, attributes.isTracking
+				TRB.Functions.Bar.HideResourceBar = function() attributes.isTracking = true end
+				try("draw", function() triggerUpdates(TRB.Functions.Class) end)
+				TRB.Functions.Bar.HideResourceBar, attributes.isTracking = hideResourceBar, wasTracking
+				node.SetBorderColorCurve = nil
+			end
+			check(label .. ": in Cat Form, Feral's Overcap row colors the Energy bar's border", borderCurves > 0)
+			check(label .. ": and Feral's Overcap text color paints $energy at the cap", HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat = false
+			check(label .. ": but not out of combat", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat = true
+			attributes.druidDisplaySpecId = entry.specId
+			check(label .. ": or out of Cat Form", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId = savedCombat, savedEnabled, savedDisplay
+			desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID = catPower, catPowerMax, catForm
+			TRB.Data.character.currentShapeshiftFormId = form[1]
+			TRB.Data.character.currentShapeshiftForm = form[2]
+			try("draw", function() triggerUpdates(TRB.Functions.Class) end)
 			Lookup(false, false)
 		end
 
