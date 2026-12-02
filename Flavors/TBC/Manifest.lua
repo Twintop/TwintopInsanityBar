@@ -113,6 +113,9 @@ TRB.Flavor = {
 	-- Shared with the other Classic eras so a realm's move to the next era carries the settings across.
 	savedVariablesName = "TwintopInsanityBarSettings",
 	legacySavedVariablesNames = { "TwintopInsanityBarTBCSettings" },
+	-- Live shares the name, so the save says which flavor wrote it; a Classic save arrives when a realm moves on to this era.
+	stampsSave = true,
+	acceptedSaveFlavors = { "classic" },
 	-- Retail's 61304 does not exist on this client.
 	gcdSpellId = 29515,
 	-- Mana Value visibility thresholds' scale: the deepest level 70 mana pools.
