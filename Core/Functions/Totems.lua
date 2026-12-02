@@ -117,8 +117,7 @@ local function ReadSlot(slot)
 		elseif not issecretvalue(startTime) and not issecretvalue(totalDuration) and type(totalDuration) == "number" and totalDuration > 0 then
 			widget:SetCooldown(startTime, totalDuration)
 		end
-		-- A pet can be extended just after its duration ran out. An object with no time left loads hidden.
-		-- A widget holding a secret time can answer with a secret, which reads as not ended.
+		-- An object with no time left (a pet extended as it ran out) loads hidden; a secret answer reads as not ended.
 		local shown = widget:IsShown()
 		record.ended = not issecretvalue(shown) and not shown
 	end
