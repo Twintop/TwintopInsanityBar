@@ -8,6 +8,14 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 12.1.7.1-release (2026-12-02)
+## General
+### Totems
+
+- [#1055](#1055) Fix a Lua error on the Totems bar when a totem or guardian is summoned or replaced.
+
+---
+
 # 12.1.7.0-release (2026-11-30)
 ## General
 ### Bar Text

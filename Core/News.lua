@@ -4,13 +4,6 @@ local _, TRB = ...
 -- first. Titles name the Live, Forever, Classic, and TBC releases; the tab keeps only the running flavor's.
 TRB.Details.coreNewsContent = [====[
 
-# Live 12.1.7.1-release / Forever 1.60.1.23-release / Classic 1.15.9.8-release / TBC 2.5.6.6-release (2026-12-02)
-## Totems
-
-- [#1055](#1055) Fix a Lua error when a totem or guardian is summoned or changes.
-
----
-
 # Live 12.1.7.0-release / Forever 1.60.1.22-release / Classic 1.15.9.7-release / TBC 2.5.6.5-release (2026-11-30)
 ## General
 
