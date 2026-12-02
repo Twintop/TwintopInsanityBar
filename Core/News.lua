@@ -9,6 +9,7 @@ TRB.Details.coreNewsContent = [====[
 
 - [#1057](#1057) Improve threshold line update performance, primarily for specializations with many lines.
 - [#1058](#1058) Improve threshold line update performance, primarily with When Threshold Icons Overlap set to Stagger into rows or Show highest priority only.
+- [#1059](#1059) Improve threshold line update performance, primarily for lines that aren't changing.
 
 ---
 

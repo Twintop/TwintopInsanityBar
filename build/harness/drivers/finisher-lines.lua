@@ -165,6 +165,8 @@ function hooks.afterEvents(ctx)
 				for key in pairs(drawn) do
 					drawn[key] = nil
 				end
+				-- A line whose inputs held would skip its draw, and the color is read from the draw.
+				TRB.Data.cache.values.threshold = {}
 				state:Refresh(settings)
 				state.snapshotData = cache.snapshotData
 				cache.snapshotData.attributes.resource2 = comboPoints
