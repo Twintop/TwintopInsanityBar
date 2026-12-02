@@ -1337,6 +1337,8 @@ end
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
 TRB.Classes.BarGroup = {}
 TRB.Classes.BarGroup.__index = TRB.Classes.BarGroup
+-- Bumped whenever a group shows or hides, so bar text sorts its anchors by visible group only then.
+TRB.Classes.BarGroup.visibilityVersion = 0
 
 ---Creates a new BarGroup
 ---@param parent Frame # The parent frame
@@ -1689,13 +1691,19 @@ end
 ---Shows the group container. Alpha is managed by the visibility/fade system, not here.
 function TRB.Classes.BarGroup:Show()
 	self.containerFrame:Show()
-	self.isVisible = true
+	if not self.isVisible then
+		self.isVisible = true
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 end
 
 ---Hides the group container (fully hidden, alpha irrelevant)
 function TRB.Classes.BarGroup:Hide()
 	self.containerFrame:Hide()
-	self.isVisible = false
+	if self.isVisible then
+		self.isVisible = false
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 	self.hideVersion = self.hideVersion + 1
 end
 

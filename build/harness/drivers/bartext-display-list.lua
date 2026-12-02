@@ -229,6 +229,115 @@ function hooks.afterEvents(ctx)
 	Pass(false)
 	check("a width limit follows the bar's width while no bar renders", frame.font.trbConstrainWidth == 150, frame.font.trbConstrainWidth)
 
+	-- A bar that shows after a pass sorted it out as hidden is found again, however it comes to show.
+	resourceD.constrainToParent = nil
+	Rebuild()
+	ShowGroup("castbar", true)
+	Combat(false)
+	ShowGroup("castbar", false)
+	Pass()
+	Combat(true)
+	check("an entry on a bar hidden across passes holds its text", Reads(2, "b", false) and Reads(1, "a", true), Text(2))
+	ShowGroup("castbar", true)
+	Pass()
+	check("and draws once its bar shows", Reads(2, "b", true), Text(2))
+	ShowGroup("castbar", false)
+	Combat(false)
+	ShowGroup("castbar", true)
+	ShowGroup("castbar", false)
+	Combat(true)
+	check("a bar shown and hidden again between passes leaves its entry alone", Reads(2, "b", true) and Reads(1, "a", true), Text(2))
+	Combat(false)
+	check("still hidden, it holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	-- Another table of bar groups, holding a showing bar that nothing showed since the sort.
+	local replaced = {}
+	for key, value in pairs(barGroups) do
+		replaced[key] = value
+	end
+	local castbarGroup = barGroups.castbar
+	castbarGroup.containerFrame:Show()
+	castbarGroup.isVisible = true
+	castbarGroup:GetNode(1):Show()
+	TRB.Frames.barGroups = replaced
+	Pass()
+	check("a replaced table of bars draws the entries on its showing bars", Reads(2, "b", false), Text(2))
+	TRB.Frames.barGroups = barGroups
+	Pass()
+
+	-- The strata reaches text on a hidden bar too.
+	local strata = TRB.Data.settings.core.strata
+	local strataBefore = strata.level
+	ShowGroup("castbar", false)
+	Pass()
+	strata.level = strataBefore == "HIGH" and "DIALOG" or "HIGH"
+	Pass()
+	check("a changed strata raises text on a hidden bar", TRB.Frames.textFrames[2]:GetFrameStrata() == strata.level, TRB.Frames.textFrames[2]:GetFrameStrata())
+	check("and text on a showing one", TRB.Frames.textFrames[1]:GetFrameStrata() == strata.level, TRB.Frames.textFrames[1]:GetFrameStrata())
+	strata.level = strataBefore
+	Pass()
+	ShowGroup("castbar", true)
+	Pass()
+
+	-- Text colors are read from settings again only around the options window, which edits them in place.
+	---@param index integer
+	---@param color string
+	local function Colored(index, color)
+		return string.find(Text(index), "|c" .. color, 1, true) ~= nil
+	end
+	---@param optionsFrame Frame
+	local function Open(optionsFrame)
+		optionsFrame:Show()
+		local onShow = optionsFrame:GetScript("OnShow")
+		if onShow ~= nil then
+			onShow(optionsFrame)
+		end
+	end
+	local optionsBefore = TRB.Frames.optionsFrame
+	local optionsFrame = CreateFrame("Frame")
+	optionsFrame:Hide()
+	TRB.Frames.optionsFrame = optionsFrame
+	screenA.useDefaultFontColor = false
+	screenA.color = { color = "FF010101" }
+	castbarB.useDefaultFontColor = false
+	castbarB.color = { color = "FF020202" }
+	Combat(true)
+	check("an entry draws in its own color", Colored(1, "FF010101") and Colored(2, "FF020202"), Text(1))
+	Open(optionsFrame)
+	Pass()
+	screenA.color.color = "FF030303"
+	Pass()
+	check("a color edited while the options are open is drawn on the next pass", Colored(1, "FF030303"), Text(1))
+	screenA.color = { color = "FF040404" }
+	optionsFrame:Hide()
+	Pass()
+	check("a color edited as the options close is drawn", Colored(1, "FF040404"), Text(1))
+	Open(optionsFrame)
+	screenA.useDefaultFontColor = true
+	displayText.default = { color = { color = "FF050505" } }
+	optionsFrame:Hide()
+	Pass()
+	check("the default color chosen with no pass while the options were open is drawn", Colored(1, "FF050505"), Text(1))
+	screenA.useDefaultFontColor = false
+	ShowGroup("castbar", false)
+	Pass()
+	Open(optionsFrame)
+	castbarB.color.color = "FF060606"
+	optionsFrame:Hide()
+	Pass()
+	Pass()
+	ShowGroup("castbar", true)
+	Pass()
+	check("a color edited while its bar was hidden is drawn when the bar shows", Colored(2, "FF060606"), Text(2))
+	-- An options window first seen after it was used.
+	local laterFrame = CreateFrame("Frame")
+	laterFrame:Show()
+	screenA.color.color = "FF070707"
+	laterFrame:Hide()
+	TRB.Frames.optionsFrame = laterFrame
+	Pass()
+	check("a color edited in an options window the pass had not seen is drawn", Colored(1, "FF070707"), Text(1))
+	TRB.Frames.optionsFrame = optionsBefore
+
 	print(string.format("DRIVER bartext-display-list: %d failures", errors))
 	return errors
 end

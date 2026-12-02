@@ -3753,6 +3753,7 @@ end
 ---@field public frameCache table
 ---@field public sourceText string? # The entry's text as last resolved
 ---@field public text string? # What sourceText renders, with a custom bar's own variables named
+---@field public colorCode string? # Its "|c" color prefix as last resolved from settings
 
 ---An anchor with the enabled entries on it.
 ---@class TRB.Classes.BarTextDisplayAnchor
@@ -3773,6 +3774,18 @@ local displayConstrained = {}
 local displayListSource = nil
 local displayListCount = 0
 local displayListFrameCaches = nil
+-- The anchors whose bar group wasn't hidden when they were last sorted; a full pass walks only these.
+---@type TRB.Classes.BarTextDisplayAnchor[]
+local activeAnchors = {}
+-- What the sort was made against; a change in any sorts the anchors again.
+local activeAnchorsValid = false
+local activeAnchorsVersion = nil
+local activeAnchorsBarGroups = nil
+local activeAnchorsStrata = nil
+-- The options window edits text colors in place, so records resolve theirs again while and after it is open.
+local colorOptionsFrame = nil
+local colorOptionsWereOpen = false
+local recordColorsStale = false
 
 ---Groups a drawn list's enabled entries by anchor for the passes that follow.
 ---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
@@ -3810,6 +3823,7 @@ local function BuildDisplayList(barTextList, frameCaches)
 	displayListCount = entries
 	displayListFrameCaches = frameCaches
 	displayListValid = true
+	activeAnchorsValid = false
 end
 
 ---The strata bar text draws in. Edit Mode raises every bar stack to DIALOG, which would bury text left below it.
@@ -3928,8 +3942,46 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 		local defaultColorType = type(defaultColor)
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 		local processBarText = refreshText or visibilityRefresh
-		for a = 1, #displayAnchors do
-			local anchor = displayAnchors[a]
+
+		local optionsFrame = TRB.Frames.optionsFrame
+		if optionsFrame ~= colorOptionsFrame then
+			colorOptionsFrame = optionsFrame
+			recordColorsStale = true
+			if optionsFrame ~= nil then
+				optionsFrame:HookScript("OnShow", function()
+					recordColorsStale = true
+				end)
+			end
+		end
+		if recordColorsStale or colorOptionsWereOpen then
+			recordColorsStale = false
+			for a = 1, #displayAnchors do
+				local records = displayAnchors[a].records
+				for r = 1, #records do
+					records[r].colorCode = nil
+				end
+			end
+		end
+		colorOptionsWereOpen = optionsFrame ~= nil and optionsFrame:IsShown() == true
+
+		-- A pass that draws every anchor walks only those on a group that wasn't hidden at the last sort.
+		local anchors = displayAnchors
+		local sortAnchors = false
+		if processBarText then
+			local visibilityVersion = TRB.Classes.BarGroup.visibilityVersion
+			if activeAnchorsValid and activeAnchorsVersion == visibilityVersion and activeAnchorsBarGroups == barGroups and activeAnchorsStrata == strataLevel then
+				anchors = activeAnchors
+			else
+				sortAnchors = true
+				wipe(activeAnchors)
+				activeAnchorsVersion = visibilityVersion
+				activeAnchorsBarGroups = barGroups
+				activeAnchorsStrata = strataLevel
+				activeAnchorsValid = true
+			end
+		end
+		for a = 1, #anchors do
+			local anchor = anchors[a]
 			-- Screen-bound text is always processed; other text only when refreshText is true. Text on a
 			-- fading self-driven bar is skipped regardless, which holds its last value on screen.
 			local anchorState = nil
@@ -3941,6 +3993,9 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 					anchorState = ANCHOR_STATE_HIDDEN
 				else
 					anchorState = ResolveAnchorState(anchor.plan, anchor.name)
+					if sortAnchors then
+						activeAnchors[#activeAnchors + 1] = anchor
+					end
 				end
 			end
 			if anchorState ~= nil and anchorState ~= ANCHOR_STATE_FADING then
@@ -3960,22 +4015,26 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 						local i = record.index
 						local e = record.entry
 						local frameCache = record.frameCache
-						local color = e.color and e.color.color
-
-						if e.useDefaultFontColor then
-							if defaultColorType == "table" then
-								color = defaultColor.color
-							elseif defaultColorType == "string" then
-								color = defaultColor
-							end
-						end
-
-						color = color or "FFFFFFFF"
-
-						local colorCode = colorCodes[color]
+						local colorCode = record.colorCode
 						if colorCode == nil then
-							colorCode = "|c" .. color
-							colorCodes[color] = colorCode
+							local color = e.color and e.color.color
+
+							if e.useDefaultFontColor then
+								if defaultColorType == "table" then
+									color = defaultColor.color
+								elseif defaultColorType == "string" then
+									color = defaultColor
+								end
+							end
+
+							color = color or "FFFFFFFF"
+
+							colorCode = colorCodes[color]
+							if colorCode == nil then
+								colorCode = "|c" .. color
+								colorCodes[color] = colorCode
+							end
+							record.colorCode = colorCode
 						end
 						local entryState = barTextEntryStates[i]
 						if entryState == nil then
