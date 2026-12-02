@@ -3008,6 +3008,162 @@ local customThresholdFrameKeys = {}
 -- Stamps each UpdateCustomThresholdLines run, so lines on one target share its resolve.
 local customThresholdPass = 0
 
+-- A line's own no-target choice as a number; anything else follows the shared setting.
+local noTargetModes = { show = 1, hideCombat = 2, hideAlways = 3 }
+
+---@param dictEntry table?
+---@return integer # 0 for the shared setting
+local function GetNoTargetMode(dictEntry)
+	local lineBehavior = dictEntry ~= nil and dictEntry.behavior or nil
+	return lineBehavior ~= nil and noTargetModes[lineBehavior.noTarget] or 0
+end
+
+---@param mode integer # From GetNoTargetMode
+---@param inCombat boolean
+---@param sharedHides boolean # Whether the shared setting hides right now
+---@return boolean
+local function HidesInNoTargetMode(mode, inCombat, sharedHides)
+	if mode == 1 then
+		return false
+	elseif mode == 2 then
+		return inCombat
+	elseif mode == 3 then
+		return true
+	end
+	return sharedHides
+end
+
+---@param behavior table?
+---@param inCombat boolean
+---@return boolean
+local function SharedHidesWithoutTarget(behavior, inCombat)
+	local shared = behavior ~= nil and behavior.hideNoTarget or nil
+	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
+end
+
+-- Bumped whenever a line's stored settings may be out of date, so every plan built before it is rebuilt.
+local planEpoch = 0
+local planOptionsFrame = nil
+local planOptionsWereOpen = false
+
+-- What a pass reads once from settings and state for every line it draws.
+local displayPass = {}
+
+---Starts a display pass for one settings table. The options window edits settings in place, so plans don't outlive it.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@return table
+function TRB.Functions.Threshold:BeginDisplayPass(settings)
+	local optionsFrame = TRB.Frames.optionsFrame
+	if optionsFrame ~= planOptionsFrame then
+		planOptionsFrame = optionsFrame
+		planEpoch = planEpoch + 1
+		if optionsFrame ~= nil then
+			optionsFrame:HookScript("OnShow", function()
+				planEpoch = planEpoch + 1
+			end)
+		end
+	end
+	local optionsOpen = optionsFrame ~= nil and optionsFrame:IsShown() == true
+	if optionsOpen or planOptionsWereOpen then
+		planEpoch = planEpoch + 1
+	end
+	planOptionsWereOpen = optionsOpen
+
+	local pass = displayPass
+	local inCombat = TRB.Data.character.inCombat
+	pass.settings = settings
+	pass.epoch = planEpoch
+	pass.frameLevels = TRB.Data.constants.frameLevels
+	pass.dictionary = settings.thresholds.thresholdDictionary
+	pass.inCombat = inCombat
+	pass.sharedHidesNoTarget = SharedHidesWithoutTarget(settings.thresholds.behavior, inCombat)
+	pass.showsOutOfRange = inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
+	pass.lineWidth = settings.thresholds.properties.width
+	pass.overlapBorder = settings.thresholds.properties.overlapBorder
+	pass.desaturated = settings.thresholds.icons.desaturated
+	return pass
+end
+
+---Resolves the answers a line reads from its own settings alone, kept in its display cache until that is wiped.
+---@param cache table
+---@param pass table
+---@param dictEntry table
+---@param thresholdOverrides table?
+---@return table
+local function BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
+	local plan = cache.plan
+	if plan == nil then
+		plan = {}
+		cache.plan = plan
+	end
+	plan.epoch = pass.epoch
+	plan.dictEntry = dictEntry
+	plan.overrides = thresholdOverrides
+
+	plan.noTarget = GetNoTargetMode(dictEntry)
+
+	local colorOverrides = nil
+	if thresholdOverrides ~= nil then
+		colorOverrides = thresholdOverrides.colors
+	end
+	plan.hasColors = colorOverrides ~= nil
+	plan.isStatic = false
+	plan.staticColor = nil
+	plan.mayHide = false
+	plan.unusableHidden, plan.unusableColor = false, nil
+	plan.overHidden, plan.overColor = false, nil
+	plan.underHidden, plan.underColor = false, nil
+	plan.oorMode = "shared"
+	plan.oorOverride = nil
+	if colorOverrides ~= nil then
+		local isStatic = colorOverrides.colorMode == "static"
+		plan.isStatic = isStatic
+		if isStatic then
+			local staticColor = colorOverrides.staticColor
+			if staticColor ~= nil and staticColor.color ~= nil then
+				plan.staticColor = staticColor.color
+			end
+		end
+		local unusableMode = GetMode(colorOverrides.unusable)
+		local overMode = GetMode(colorOverrides.over)
+		local underMode = GetMode(colorOverrides.under)
+		plan.mayHide = not isStatic and (underMode == "hidden" or overMode == "hidden")
+		plan.unusableHidden = unusableMode == "hidden"
+		plan.unusableColor = unusableMode == "override" and colorOverrides.unusable and colorOverrides.unusable.color or nil
+		plan.overHidden = overMode == "hidden"
+		plan.overColor = overMode == "override" and colorOverrides.over and colorOverrides.over.color or nil
+		plan.underHidden = underMode == "hidden"
+		plan.underColor = underMode == "override" and colorOverrides.under and colorOverrides.under.color or nil
+		local outOfRangeOverride = colorOverrides.outOfRange
+		if outOfRangeOverride ~= nil then
+			plan.oorMode = GetOorMode(outOfRangeOverride)
+			plan.oorOverride = outOfRangeOverride
+		end
+	end
+
+	plan.lineWidth = nil
+	plan.hasOverlapBorder = false
+	plan.overlapBorder = nil
+	plan.hasDesaturated = false
+	plan.desaturated = nil
+	if thresholdOverrides ~= nil then
+		local lineOverride = thresholdOverrides.line
+		if lineOverride and lineOverride.enabled then
+			plan.lineWidth = lineOverride.width or nil
+			if lineOverride.overlapBorder ~= nil then
+				plan.hasOverlapBorder = true
+				plan.overlapBorder = lineOverride.overlapBorder
+			end
+		end
+		local iconOverride = thresholdOverrides.icon
+		if iconOverride and iconOverride.enabled and iconOverride.desaturated ~= nil then
+			plan.hasDesaturated = true
+			plan.desaturated = iconOverride.desaturated
+		end
+	end
+	return plan
+end
+
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@param barGroups table<string, TRB.Classes.BarGroup>?
 function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
@@ -3019,6 +3175,7 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 		return
 	end
 	local layoutActive = IsIconLayoutActive(settings)
+	local passBegun = false
 
 	for guid, customThreshold in pairs(settings.thresholds.customThresholds) do
 		local rawGuid = customThreshold.guid or guid
@@ -3173,6 +3330,10 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 					end
 				end
 
+				if not passBegun then
+					passBegun = true
+					TRB.Functions.Threshold:BeginDisplayPass(settings)
+				end
 				local showThreshold = TRB.Functions.Threshold:AdjustThresholdDisplay(
 					spellShim,
 					frameKey,
@@ -3351,17 +3512,7 @@ end
 ---@param inCombat boolean
 ---@return boolean
 function TRB.Functions.Threshold:HidesWithoutTarget(behavior, dictEntry, inCombat)
-	local lineBehavior = dictEntry ~= nil and dictEntry.behavior or nil
-	local mode = lineBehavior ~= nil and lineBehavior.noTarget or nil
-	if mode == "show" then
-		return false
-	elseif mode == "hideCombat" then
-		return inCombat
-	elseif mode == "hideAlways" then
-		return true
-	end
-	local shared = behavior ~= nil and behavior.hideNoTarget or nil
-	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
+	return HidesInNoTargetMode(GetNoTargetMode(dictEntry), inCombat, SharedHidesWithoutTarget(behavior, inCombat))
 end
 
 ---Whether any of a spec's threshold lines can hide while its ability has no valid target, which needs range checks.
@@ -3562,7 +3713,8 @@ local function ApplyCooldownGateAlpha(threshold, durationObject, curve)
 	threshold.trbGateAlpha = true
 end
 
----Adjusts the display level, color, and cooldown status of a threshold and its icon.
+---Adjusts the display level, color, and cooldown status of a threshold and its icon. Call BeginDisplayPass first, once
+---per pass, or the line draws with the last pass's shared settings and combat state.
 ---@param spell TRB.Classes.SpellThreshold
 ---@param key string
 ---@param threshold TRB.Classes.ThresholdFrame
@@ -3596,10 +3748,20 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		cache.color = nil
 	end
 
-	local dictEntry = spell.settingKey and settings.thresholds.thresholdDictionary[spell.settingKey]
+	local pass = displayPass
+	if pass.settings ~= settings then
+		pass = self:BeginDisplayPass(settings)
+	end
+	local dictEntry = spell.settingKey and pass.dictionary[spell.settingKey]
 	if dictEntry and dictEntry.enabled and showThreshold then
+		local plan = cache.plan
+		if plan == nil or plan.epoch ~= pass.epoch or plan.dictEntry ~= dictEntry or plan.overrides ~= thresholdOverrides then
+			plan = BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
+		end
+		local frameLevels = pass.frameLevels
+
 		-- No valid target hides the line before any other rule, in every color mode.
-		if self:HidesWithoutTarget(settings.thresholds.behavior, dictEntry, TRB.Data.character.inCombat) and spell:HasNoValidTarget() then
+		if HidesInNoTargetMode(plan.noTarget, pass.inCombat, pass.sharedHidesNoTarget) and spell:HasNoValidTarget() then
 			self:Hide(key, threshold)
 			return false
 		end
@@ -3624,42 +3786,36 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		end
 		local frameLevel = currentFrameLevel
 		local outOfRange = not spell:GetIsSpellInRange()
-		local colorOverrides = thresholdOverrides and thresholdOverrides.colors
 		-- A curve hides a side Lua can't read, so the icon may be invisible; the overlap layout leaves it out.
-		cache.curveMayHide = curveManagesColor and colorOverrides ~= nil and colorOverrides.colorMode ~= "static"
-			and (GetMode(colorOverrides.under) == "hidden" or GetMode(colorOverrides.over) == "hidden")
+		cache.curveMayHide = curveManagesColor and plan.mayHide
 
 		-- Per-threshold color overrides: each color type has a mode (shared/override/hidden)
 		-- Static color mode: always show with a fixed color, bypass all dynamic color logic
-		local isStaticColorMode = colorOverrides ~= nil and colorOverrides.colorMode == "static"
-		if colorOverrides ~= nil and isStaticColorMode then
-			local staticColor = colorOverrides.staticColor
-			if staticColor ~= nil and staticColor.color ~= nil then
-				thresholdColor = staticColor.color
+		local isStaticColorMode = plan.isStatic
+		if isStaticColorMode then
+			if plan.staticColor ~= nil then
+				thresholdColor = plan.staticColor
 			end
-		elseif colorOverrides ~= nil and not curveManagesColor then
+		elseif plan.hasColors and not curveManagesColor then
 			local hideThreshold = false
 
-			if frameLevel == TRB.Data.constants.frameLevels.thresholdUnusable then
-				local mode = GetMode(colorOverrides.unusable)
-				if mode == "hidden" then
+			if frameLevel == frameLevels.thresholdUnusable then
+				if plan.unusableHidden then
 					hideThreshold = true
-				elseif mode == "override" and colorOverrides.unusable and colorOverrides.unusable.color then
-					thresholdColor = colorOverrides.unusable.color
+				elseif plan.unusableColor then
+					thresholdColor = plan.unusableColor
 				end
-			elseif frameLevel >= TRB.Data.constants.frameLevels.thresholdOver then
-				local mode = GetMode(colorOverrides.over)
-				if mode == "hidden" then
+			elseif frameLevel >= frameLevels.thresholdOver then
+				if plan.overHidden then
 					hideThreshold = true
-				elseif mode == "override" and colorOverrides.over and colorOverrides.over.color then
-					thresholdColor = colorOverrides.over.color
+				elseif plan.overColor then
+					thresholdColor = plan.overColor
 				end
 			else
-				local mode = GetMode(colorOverrides.under)
-				if mode == "hidden" then
+				if plan.underHidden then
 					hideThreshold = true
-				elseif mode == "override" and colorOverrides.under and colorOverrides.under.color then
-					thresholdColor = colorOverrides.under.color
+				elseif plan.underColor then
+					thresholdColor = plan.underColor
 				end
 			end
 
@@ -3674,13 +3830,10 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 
 		-- Check if we're out of range
 		-- Per-threshold out-of-range overrides take precedence over global settings
-		local oorMode = "shared"
-		local outOfRangeOverride = colorOverrides and colorOverrides.outOfRange
-		if outOfRangeOverride ~= nil then
-			oorMode = GetOorMode(outOfRangeOverride)
-		end
+		local oorMode = plan.oorMode
+		local outOfRangeOverride = plan.oorOverride
 
-		if TRB.Data.character.inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) then
+		if pass.showsOutOfRange then
 			if oorMode == "hidden" then
 				if outOfRange and threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
@@ -3689,14 +3842,14 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 			elseif oorMode == "override" then
 				if outOfRange then
 					thresholdColor = (outOfRangeOverride and outOfRangeOverride.color) or settings.colors.threshold.outOfRange.color
-					frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
+					frameLevel = frameLevels.thresholdOutOfRange
 				end
 			else
 				-- "shared": use global OOR settings
 				if settings.colors.threshold.outOfRange.show then
 					if outOfRange and settings.colors.threshold.outOfRange.enabled then
 						thresholdColor = settings.colors.threshold.outOfRange.color
-						frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
+						frameLevel = frameLevels.thresholdOutOfRange
 					end
 				else
 					if outOfRange and threshold then
@@ -3710,7 +3863,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		end
 		
 		-- Check if the threshold is unusable 
-		if frameLevel == TRB.Data.constants.frameLevels.thresholdUnusable then
+		if frameLevel == frameLevels.thresholdUnusable then
 			if not TRB.Functions.Threshold:ShouldShowUnusableThresholds(settings) then
 				if threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
@@ -3729,18 +3882,15 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 			TRB.Functions.Threshold:SetThresholdIcon(spell, key, threshold, settings, thresholdOverrides, barSettings, fillDirection, cache)
 
 			-- Per-threshold line width override (thickness of the line)
-			local lineThickness = settings.thresholds.properties.width
-			if thresholdOverrides and thresholdOverrides.line and thresholdOverrides.line.enabled and thresholdOverrides.line.width then
-				lineThickness = thresholdOverrides.line.width
-			end
+			local lineThickness = plan.lineWidth or pass.lineWidth
 			if cache.lineThickness ~= lineThickness then
 				cache.lineThickness = lineThickness
 			end
 
 			-- Per-threshold overlap border override (cross-section dimension)
-			local effectiveOverlapBorder = settings.thresholds.properties.overlapBorder
-			if thresholdOverrides and thresholdOverrides.line and thresholdOverrides.line.enabled and thresholdOverrides.line.overlapBorder ~= nil then
-				effectiveOverlapBorder = thresholdOverrides.line.overlapBorder
+			local effectiveOverlapBorder = pass.overlapBorder
+			if plan.hasOverlapBorder then
+				effectiveOverlapBorder = plan.overlapBorder
 			end
 			if cache.overlapBorder ~= effectiveOverlapBorder then
 				cache.overlapBorder = effectiveOverlapBorder
@@ -3755,7 +3905,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 			end
 
 			if not spell.hasCooldown then
-				frameLevel = frameLevel - TRB.Data.constants.frameLevels.thresholdOffsetNoCooldown
+				frameLevel = frameLevel - frameLevels.thresholdOffsetNoCooldown
 			end
 			
 			TRB.Functions.Threshold:Show(key, threshold)
@@ -3768,9 +3918,9 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 			-- Only check this first one as if one is different then all will be different
 			if cache.frameLevel ~= frameLevel then
 				local effectiveLevel = frameLevel - pairOffset
-				local thresholdFrameLevel = effectiveLevel - TRB.Data.constants.frameLevels.thresholdOffsetLine
-				local thresholdIconLevel = effectiveLevel - TRB.Data.constants.frameLevels.thresholdOffsetIcon
-				local thresholdIconCooldownLevel = effectiveLevel - TRB.Data.constants.frameLevels.thresholdOffsetCooldown
+				local thresholdFrameLevel = effectiveLevel - frameLevels.thresholdOffsetLine
+				local thresholdIconLevel = effectiveLevel - frameLevels.thresholdOffsetIcon
+				local thresholdIconCooldownLevel = effectiveLevel - frameLevels.thresholdOffsetCooldown
 
 				-- The overlap layout raises its icons above every line, in rank order.
 				local iconLayoutLevel = cache.iconLayoutLevel
@@ -3788,16 +3938,16 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 				cache.color = thresholdColor
 			end
 
-			if currentFrameLevel >= TRB.Data.constants.frameLevels.thresholdOver then
+			if currentFrameLevel >= frameLevels.thresholdOver then
 				thresholdUsable = true
 			end
 			
 			-- Only apply desaturation if thresholdColor is provided (nil means desaturation is handled externally via curve)
 			if thresholdColor ~= nil then
 				-- Determine effective desaturated: per-threshold override > global
-				local effectiveDesaturated = settings.thresholds.icons.desaturated
-				if thresholdOverrides and thresholdOverrides.icon and thresholdOverrides.icon.enabled and thresholdOverrides.icon.desaturated ~= nil then
-					effectiveDesaturated = thresholdOverrides.icon.desaturated
+				local effectiveDesaturated = pass.desaturated
+				if plan.hasDesaturated then
+					effectiveDesaturated = plan.desaturated
 				end
 
 				if effectiveDesaturated == true then
@@ -3912,6 +4062,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 	local layoutActive = IsIconLayoutActive(settings)
 	local pairOffsets = thresholdIconPairOffsets[settings]
 	local behavior = settings.thresholds.behavior
+	local passBegun = false
 
 	local index = 0
 	for _, spell in ipairs(data.thresholdSpells) do
@@ -3999,6 +4150,10 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 					spell:RefreshStaleUsable()
 				end
 
+				if not passBegun then
+					passBegun = true
+					self:BeginDisplayPass(settings)
+				end
 				local isDrawn = self:AdjustThresholdDisplay(spell, spell.settingKey, frame, line.show, line.frameLevel, line.pairOffset, line.color, line.snapshot, settings, dictEntry, bar.barSettings, nil, cache)
 				self:RepositionThreshold(settings, spell.settingKey, frame, line.show and isDrawn, nodeFrame, line.resourceAmount, bar.maxResource, nil, bar.barSettings, node.width, node.height, cache)
 				if layoutActive then
