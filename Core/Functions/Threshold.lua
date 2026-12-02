@@ -776,20 +776,22 @@ local function SolveIconLayout(layout, iconSettings)
 		end
 
 		local entryLeft, entryRight, entryBottom, entryTop = entry.left, entry.right, entry.bottom, entry.top
+		-- The last row tried, which is the row it lands on when placed.
+		local shiftX, shiftY = 0, 0
+		local left, paddedRight, bottom, paddedTop = 0, 0, 0, 0
 		for row = 0, maxRows - 1 do
 			local shift = row * pitch * direction
-			local shiftX = isVertical and shift or 0
-			local shiftY = isVertical and 0 or shift
-			entry.shiftX = shiftX
-			entry.shiftY = shiftY
-			local left = entryLeft + shiftX
-			local paddedRight = entryRight + shiftX + padding
-			local bottom = entryBottom + shiftY
-			local paddedTop = entryTop + shiftY + padding
+			shiftX = isVertical and shift or 0
+			shiftY = isVertical and 0 or shift
+			left = entryLeft + shiftX
+			paddedRight = entryRight + shiftX + padding
+			bottom = entryBottom + shiftY
+			paddedTop = entryTop + shiftY + padding
 			local collides = false
 			for j = 1, placedCount do
 				local other = placed[j]
-				if left < other.paddedRight and other.shiftedLeft < paddedRight and bottom < other.paddedTop and other.shiftedBottom < paddedTop then
+				if left < other.paddedRight and other.shiftedLeft < paddedRight
+					and bottom < other.paddedTop and other.shiftedBottom < paddedTop then
 					collides = true
 					break
 				end
@@ -799,6 +801,8 @@ local function SolveIconLayout(layout, iconSettings)
 				break
 			end
 		end
+		entry.shiftX = shiftX
+		entry.shiftY = shiftY
 
 		if not entry.placed and entry.icon ~= nil and entry.icon.neverHide == true then
 			-- Overlaps on the last row instead of hiding.
@@ -806,14 +810,13 @@ local function SolveIconLayout(layout, iconSettings)
 		end
 
 		if entry.placed then
-			-- Its shifted bounds, as later icons test against them.
-			entry.shiftedLeft = entryLeft + entry.shiftX
-			entry.paddedRight = entryRight + entry.shiftX + padding
-			entry.shiftedBottom = entryBottom + entry.shiftY
-			entry.paddedTop = entryTop + entry.shiftY + padding
+			entry.shiftedLeft = left
+			entry.paddedRight = paddedRight
+			entry.shiftedBottom = bottom
+			entry.paddedTop = paddedTop
 			placedCount = placedCount + 1
 			placed[placedCount] = entry
-			ApplyIconLayoutResult(entry, entry.shiftX, entry.shiftY, false)
+			ApplyIconLayoutResult(entry, shiftX, shiftY, false)
 		else
 			ApplyIconLayoutResult(entry, 0, 0, true)
 		end
