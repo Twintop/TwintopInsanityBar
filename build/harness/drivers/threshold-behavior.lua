@@ -299,6 +299,7 @@ function hooks.afterEvents(ctx)
 		TRB.Data.character.inCombat = saved[4]
 		SetShared(saved[5], saved[6])
 		dictEntry.behavior = saved[7]
+		LineEdited()
 		TRB.Data.cache.values.rangeInfo = {}
 		TRB.Functions.Character:InvalidateSpellRanges()
 	else

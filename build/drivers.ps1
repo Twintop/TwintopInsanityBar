@@ -62,8 +62,9 @@
 	indicator-timer-bars checks the Timer Bars as Color Indicator targets: which bars a class's rows list and under which
 	title, a met row's colors resolving per bar, and the GCD bar painting them in place of its own; it runs once per class.
 	threshold-line-plans checks that a threshold line, which keeps what it reads from its own settings, follows a redraw,
-	an edit with the options window open or opened and closed, and a replaced entry, and reads shared settings on every
-	pass; it runs once per flavor.
+	an edit with the options window open or opened and closed, a replaced entry, and a line rebuilt on another frame, keeps
+	drawing from before an edit with the window closed until then, and reads shared settings on every pass; it runs once
+	per flavor.
 	See build\harness\README.md.
 
 .PARAMETER Lua

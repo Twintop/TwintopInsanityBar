@@ -187,6 +187,19 @@ function hooks.afterEvents(ctx)
 	check("Its kept no-target choice follows combat on every pass", Draw(levels.thresholdUnder) == false)
 	TRB.Data.character.inCombat = false
 	check("and draws again out of combat", Draw(levels.thresholdUnder) == true)
+
+	entry.colors.under.color = "FF999999"
+	entry.line.width = 8
+	entry.behavior.noTarget = "hideAlways"
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("With the window closed and no redraw, a line keeps its Under color, width, and no-target choice",
+		drawn == true and cache.color == "FF888888" and cache.lineThickness == 4, tostring(drawn) .. " " .. tostring(cache.color) .. " " .. tostring(cache.lineThickness))
+	LineEdited()
+	check("and a redraw picks up the no-target choice", Draw(levels.thresholdUnder) == false)
+	entry.behavior.noTarget = "hideCombat"
+	LineEdited()
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("and the Under color and width", cache.color == "FF999999" and cache.lineThickness == 8, tostring(cache.color) .. " " .. tostring(cache.lineThickness))
 	world.noTarget = false
 
 	thresholds.icons.desaturated = true
@@ -201,9 +214,12 @@ function hooks.afterEvents(ctx)
 	check("A line's own icon desaturation replaces the shared one", cache.desaturated == true, cache.desaturated)
 	entry.icon.desaturated = false
 	thresholds.icons.desaturated = true
-	wipe(TRB.Data.cache.values.threshold)
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("A wiped display cache picks up an edit too", cache.desaturated == false, cache.desaturated)
+	check("With the window closed and no redraw, a line keeps its own icon desaturation", cache.desaturated == true, cache.desaturated)
+	frame = CreateFrame("Frame", nil, UIParent)
+	Threshold:ResetThresholdLine(frame, settings, true)
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("A line rebuilt on another frame picks up the edit", cache.desaturated == false, cache.desaturated)
 
 	return errors
 end
