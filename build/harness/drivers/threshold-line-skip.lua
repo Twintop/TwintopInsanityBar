@@ -106,8 +106,10 @@ function hooks.afterEvents(ctx)
 	local frame = nodeThresholds[1]
 	check("and the line stays shown", frame ~= nil and frame:IsShown() == true)
 
-	Redraws("A hidden rule result", function() world.show = false end)
-	check("and hides it", frame:IsShown() == false)
+	world.show = false
+	check("A hidden rule result hides the line on the next pass", Pass() == 1 and frame:IsShown() == false)
+	-- A hidden line's draw is short, so it isn't skipped.
+	check("and it stays hidden", Pass() >= 0 and frame:IsShown() == false)
 	Redraws("A shown rule result", function() world.show = true end)
 	check("and shows it", frame:IsShown() == true)
 	Redraws("A new color", function() world.color = "FFFF0000" end)
@@ -190,6 +192,19 @@ function hooks.afterEvents(ctx)
 	cooldown.onCooldown = false
 	cooldown.version = cooldown.version + 1
 	check("Once it ends, one more pass draws, then none", Pass() == 1 and Pass() == 0)
+	Redraws("A recharge flag set with no other change", function() cooldown.isActive = true end)
+	Redraws("That flag clearing", function() cooldown.isActive = false end)
+	-- A cooldown that starts and ends without its version moving looks, afterward, like it never ran.
+	cooldown.onCooldown = true
+	check("A cooldown that starts with no version change still draws on every pass", Pass() == 1 and Pass() == 1)
+	local unusableColor = TRB.Data.cache.values.threshold[KEY].color
+	world.color = "FF0000FF"
+	Pass()
+	world.color = "FFFF0000"
+	cooldown.onCooldown = false
+	check("and when it ends the same way, the line still redraws once", Pass() == 1 and Pass() == 0)
+	check("back in the color its rule gives", TRB.Data.cache.values.threshold[KEY].color == "FFFF0000" and unusableColor ~= nil,
+		TRB.Data.cache.values.threshold[KEY].color)
 
 	Threshold.AdjustThresholdDisplay = innerAdjust
 	state.snapshotData.snapshots[spell.id] = nil
