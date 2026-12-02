@@ -3008,6 +3008,39 @@ local customThresholdFrameKeys = {}
 -- Stamps each UpdateCustomThresholdLines run, so lines on one target share its resolve.
 local customThresholdPass = 0
 
+-- A line's own no-target choice as a number; anything else follows the shared setting.
+local noTargetModes = { show = 1, hideCombat = 2, hideAlways = 3 }
+
+---@param dictEntry table?
+---@return integer # 0 for the shared setting
+local function GetNoTargetMode(dictEntry)
+	local lineBehavior = dictEntry ~= nil and dictEntry.behavior or nil
+	return lineBehavior ~= nil and noTargetModes[lineBehavior.noTarget] or 0
+end
+
+---@param mode integer # From GetNoTargetMode
+---@param inCombat boolean
+---@param sharedHides boolean # Whether the shared setting hides right now
+---@return boolean
+local function HidesInNoTargetMode(mode, inCombat, sharedHides)
+	if mode == 1 then
+		return false
+	elseif mode == 2 then
+		return inCombat
+	elseif mode == 3 then
+		return true
+	end
+	return sharedHides
+end
+
+---@param behavior table?
+---@param inCombat boolean
+---@return boolean
+local function SharedHidesWithoutTarget(behavior, inCombat)
+	local shared = behavior ~= nil and behavior.hideNoTarget or nil
+	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
+end
+
 -- Bumped whenever a line's stored settings may be out of date, so every plan built before it is rebuilt.
 local planEpoch = 0
 local planOptionsFrame = nil
@@ -3019,7 +3052,7 @@ local displayPass = {}
 ---Starts a display pass for one settings table. The options window edits settings in place, so plans don't outlive it.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@return table
-local function BeginDisplayPass(settings)
+function TRB.Functions.Threshold:BeginDisplayPass(settings)
 	local optionsFrame = TRB.Frames.optionsFrame
 	if optionsFrame ~= planOptionsFrame then
 		planOptionsFrame = optionsFrame
@@ -3038,22 +3071,18 @@ local function BeginDisplayPass(settings)
 
 	local pass = displayPass
 	local inCombat = TRB.Data.character.inCombat
-	local behavior = settings.thresholds.behavior
-	local hideNoTarget = behavior ~= nil and behavior.hideNoTarget or nil
 	pass.settings = settings
 	pass.epoch = planEpoch
 	pass.frameLevels = TRB.Data.constants.frameLevels
 	pass.dictionary = settings.thresholds.thresholdDictionary
 	pass.inCombat = inCombat
-	pass.sharedHidesNoTarget = hideNoTarget ~= nil and hideNoTarget.enabled == true and (inCombat or hideNoTarget.outOfCombat == true)
+	pass.sharedHidesNoTarget = SharedHidesWithoutTarget(settings.thresholds.behavior, inCombat)
 	pass.showsOutOfRange = inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
 	pass.lineWidth = settings.thresholds.properties.width
 	pass.overlapBorder = settings.thresholds.properties.overlapBorder
 	pass.desaturated = settings.thresholds.icons.desaturated
 	return pass
 end
-
-local noTargetModes = { show = 1, hideCombat = 2, hideAlways = 3 }
 
 ---Resolves the answers a line reads from its own settings alone, kept in its display cache until that is wiped.
 ---@param cache table
@@ -3071,8 +3100,7 @@ local function BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
 	plan.dictEntry = dictEntry
 	plan.overrides = thresholdOverrides
 
-	local lineBehavior = dictEntry.behavior or nil
-	plan.noTarget = lineBehavior ~= nil and noTargetModes[lineBehavior.noTarget] or 0
+	plan.noTarget = GetNoTargetMode(dictEntry)
 
 	local colorOverrides = nil
 	if thresholdOverrides ~= nil then
@@ -3147,7 +3175,7 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 		return
 	end
 	local layoutActive = IsIconLayoutActive(settings)
-	BeginDisplayPass(settings)
+	local passBegun = false
 
 	for guid, customThreshold in pairs(settings.thresholds.customThresholds) do
 		local rawGuid = customThreshold.guid or guid
@@ -3302,6 +3330,10 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 					end
 				end
 
+				if not passBegun then
+					passBegun = true
+					TRB.Functions.Threshold:BeginDisplayPass(settings)
+				end
 				local showThreshold = TRB.Functions.Threshold:AdjustThresholdDisplay(
 					spellShim,
 					frameKey,
@@ -3480,17 +3512,7 @@ end
 ---@param inCombat boolean
 ---@return boolean
 function TRB.Functions.Threshold:HidesWithoutTarget(behavior, dictEntry, inCombat)
-	local lineBehavior = dictEntry ~= nil and dictEntry.behavior or nil
-	local mode = lineBehavior ~= nil and lineBehavior.noTarget or nil
-	if mode == "show" then
-		return false
-	elseif mode == "hideCombat" then
-		return inCombat
-	elseif mode == "hideAlways" then
-		return true
-	end
-	local shared = behavior ~= nil and behavior.hideNoTarget or nil
-	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
+	return HidesInNoTargetMode(GetNoTargetMode(dictEntry), inCombat, SharedHidesWithoutTarget(behavior, inCombat))
 end
 
 ---Whether any of a spec's threshold lines can hide while its ability has no valid target, which needs range checks.
@@ -3691,7 +3713,8 @@ local function ApplyCooldownGateAlpha(threshold, durationObject, curve)
 	threshold.trbGateAlpha = true
 end
 
----Adjusts the display level, color, and cooldown status of a threshold and its icon.
+---Adjusts the display level, color, and cooldown status of a threshold and its icon. Call BeginDisplayPass first, once
+---per pass, or the line draws with the last pass's shared settings and combat state.
 ---@param spell TRB.Classes.SpellThreshold
 ---@param key string
 ---@param threshold TRB.Classes.ThresholdFrame
@@ -3727,7 +3750,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 
 	local pass = displayPass
 	if pass.settings ~= settings then
-		pass = BeginDisplayPass(settings)
+		pass = self:BeginDisplayPass(settings)
 	end
 	local dictEntry = spell.settingKey and pass.dictionary[spell.settingKey]
 	if dictEntry and dictEntry.enabled and showThreshold then
@@ -3738,8 +3761,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		local frameLevels = pass.frameLevels
 
 		-- No valid target hides the line before any other rule, in every color mode.
-		local noTarget = plan.noTarget
-		if (noTarget == 3 or (noTarget == 2 and pass.inCombat) or (noTarget == 0 and pass.sharedHidesNoTarget)) and spell:HasNoValidTarget() then
+		if HidesInNoTargetMode(plan.noTarget, pass.inCombat, pass.sharedHidesNoTarget) and spell:HasNoValidTarget() then
 			self:Hide(key, threshold)
 			return false
 		end
@@ -4040,7 +4062,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 	local layoutActive = IsIconLayoutActive(settings)
 	local pairOffsets = thresholdIconPairOffsets[settings]
 	local behavior = settings.thresholds.behavior
-	BeginDisplayPass(settings)
+	local passBegun = false
 
 	local index = 0
 	for _, spell in ipairs(data.thresholdSpells) do
@@ -4128,6 +4150,10 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 					spell:RefreshStaleUsable()
 				end
 
+				if not passBegun then
+					passBegun = true
+					TRB.Functions.Threshold:BeginDisplayPass(settings)
+				end
 				local isDrawn = self:AdjustThresholdDisplay(spell, spell.settingKey, frame, line.show, line.frameLevel, line.pairOffset, line.color, line.snapshot, settings, dictEntry, bar.barSettings, nil, cache)
 				self:RepositionThreshold(settings, spell.settingKey, frame, line.show and isDrawn, nodeFrame, line.resourceAmount, bar.maxResource, nil, bar.barSettings, node.width, node.height, cache)
 				if layoutActive then

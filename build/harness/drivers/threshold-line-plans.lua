@@ -57,12 +57,17 @@ function hooks.afterEvents(ctx)
 	thresholds.thresholdDictionary[KEY] = NewEntry("FF111111")
 
 	---Draws the line as a pass does: the shared settings first, then the line.
+	---@param level integer? # The line's state; Over when nil
 	---@return boolean drawn
 	---@return table cache
-	local function Draw()
-		Threshold:UpdateCustomThresholdLines(settings, {})
-		local drawn = Threshold:AdjustThresholdDisplay(spell, KEY, frame, true, levels.thresholdOver, 0, SHARED, nil, settings, thresholds.thresholdDictionary[KEY])
+	local function Draw(level)
+		Threshold:BeginDisplayPass(settings)
+		local drawn = Threshold:AdjustThresholdDisplay(spell, KEY, frame, true, level or levels.thresholdOver, 0, SHARED, nil, settings, thresholds.thresholdDictionary[KEY])
 		return drawn, TRB.Data.cache.values.threshold[KEY] or {}
+	end
+	-- The options redraw after a line's own settings change, which resets what the lines kept.
+	local function LineEdited()
+		TRB.Data.cache.values.threshold = {}
 	end
 
 	local drawn, cache = Draw()
@@ -162,6 +167,43 @@ function hooks.afterEvents(ctx)
 	drawn, cache = Draw()
 	check("and the shared ones return when its own are turned off", cache.lineThickness == 6 and cache.overlapBorder == thresholds.properties.overlapBorder,
 		tostring(cache.lineThickness) .. " " .. tostring(cache.overlapBorder))
+
+	-- From here the options window is closed, so each line draws from what it kept.
+	optionsFrame:Hide()
+	Draw()
+	entry.colors = { colorMode = "dynamic", under = { mode = "override", color = "FF888888" }, over = { mode = "hidden" } }
+	entry.behavior.noTarget = "hideCombat"
+	entry.line = { enabled = true, width = 4 }
+	LineEdited()
+	world.noTarget = true
+	local firstDrawn, firstCache = Draw(levels.thresholdUnder)
+	local firstColor, firstWidth = firstCache.color, firstCache.lineThickness
+	local secondDrawn, secondCache = Draw(levels.thresholdUnder)
+	check("A line draws its Under color and width from what it kept, pass after pass",
+		firstDrawn == true and secondDrawn == true and firstColor == "FF888888" and secondCache.color == "FF888888" and firstWidth == 4 and secondCache.lineThickness == 4,
+		tostring(firstColor) .. " " .. tostring(secondCache.color))
+	check("Its hidden Over state hides it from what it kept", Draw() == false and Draw() == false)
+	TRB.Data.character.inCombat = true
+	check("Its kept no-target choice follows combat on every pass", Draw(levels.thresholdUnder) == false)
+	TRB.Data.character.inCombat = false
+	check("and draws again out of combat", Draw(levels.thresholdUnder) == true)
+	world.noTarget = false
+
+	thresholds.icons.desaturated = true
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("The shared icon desaturation is read on every pass", cache.desaturated == true, cache.desaturated)
+	thresholds.icons.desaturated = false
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("and turning it off shows on the next pass", cache.desaturated == false, cache.desaturated)
+	entry.icon = { enabled = true, desaturated = true }
+	LineEdited()
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("A line's own icon desaturation replaces the shared one", cache.desaturated == true, cache.desaturated)
+	entry.icon.desaturated = false
+	thresholds.icons.desaturated = true
+	wipe(TRB.Data.cache.values.threshold)
+	drawn, cache = Draw(levels.thresholdUnder)
+	check("A wiped display cache picks up an edit too", cache.desaturated == false, cache.desaturated)
 
 	return errors
 end

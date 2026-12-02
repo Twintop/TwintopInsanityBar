@@ -256,6 +256,10 @@ function hooks.afterEvents(ctx)
 		local function SetShared(enabled, outOfCombat)
 			shared.enabled, shared.outOfCombat = enabled, outOfCombat
 		end
+		-- The options redraw after a line's own settings change, which resets what the lines kept.
+		local function LineEdited()
+			TRB.Data.cache.values.threshold = {}
+		end
 
 		SetShared(false, false)
 		dictEntry.behavior = nil
@@ -267,14 +271,18 @@ function hooks.afterEvents(ctx)
 		SetShared(true, true)
 		check(key .. ": also out of combat hides it there too", not Drawn(nil, false))
 		dictEntry.colors = { colorMode = "static", staticColor = { color = "FFFF0000" } }
+		LineEdited()
 		check(key .. ": a Static color line hides too", not Drawn(nil, true))
 		dictEntry.colors = saved[8]
 		dictEntry.behavior = { noTarget = "show" }
+		LineEdited()
 		check(key .. ": Show wins over the shared setting", Drawn(nil, true) and Drawn(nil, false))
 		SetShared(false, false)
 		dictEntry.behavior = { noTarget = "hideCombat" }
+		LineEdited()
 		check(key .. ": Hide in Combat hides it in combat only, with the shared setting off", not Drawn(nil, true) and Drawn(nil, false))
 		dictEntry.behavior = { noTarget = "hideAlways" }
+		LineEdited()
 		check(key .. ": Hide Always hides it out of combat too", not Drawn(nil, true) and not Drawn(nil, false))
 		targetSpell.rangeCheck = false
 		check(key .. ": a line without range checks never hides", Drawn(nil, true))
@@ -619,6 +627,7 @@ function hooks.afterEvents(ctx)
 		settings.thresholds.icons.showCooldown = true
 		dictEntry.enabled = true
 		local function DrawSwipe(step)
+			TRB.Functions.Threshold:BeginDisplayPass(settings)
 			local ok, err = pcall(TRB.Functions.Threshold.AdjustThresholdDisplay, TRB.Functions.Threshold, chargeSpell, chargeSpell.settingKey, lineFrame, true,
 				TRB.Data.constants.frameLevels.thresholdOver, 0, settings.colors.threshold.over.color, snapshots[chargeSpell.id], settings, dictEntry)
 			if not ok then
