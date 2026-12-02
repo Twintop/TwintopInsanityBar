@@ -449,6 +449,7 @@ local iconLayouts = {}
 -- Layouts awaiting a solve, so a tick with no changes checks one count.
 local dirtyIconLayouts = {}
 local iconLayoutOrderScratch = {}
+local iconLayoutPlacedScratch = {}
 
 ---@param layout table
 local function MarkIconLayoutDirty(layout)
@@ -547,52 +548,6 @@ local iconPriorityTiers = {
 ---@return integer
 local function GetIconPriorityTier(iconSettings)
 	return iconSettings ~= nil and iconPriorityTiers[iconSettings.priority] or iconPriorityTiers.normal
-end
-
----True when entry `a` claims the row nearest the bar ahead of entry `b`: usable state first, then icon priority, then lower cost.
----@param a table
----@param b table
----@return boolean
-local function IconRanksAbove(a, b)
-	local aLevel = a.cache.stateLevel or 0
-	local bLevel = b.cache.stateLevel or 0
-	if aLevel ~= bLevel then
-		return aLevel > bLevel
-	end
-
-	local aTier = GetIconPriorityTier(a.icon)
-	local bTier = GetIconPriorityTier(b.icon)
-	if aTier ~= bTier then
-		return aTier < bTier
-	end
-
-	local aValue = a.cache.value or 0
-	local bValue = b.cache.value or 0
-	if aValue ~= bValue then
-		return aValue < bValue
-	end
-	return a.key < b.key
-end
-
----@param entry table
----@param count integer # Entries before this one in rank order
----@param order table[]
----@param spacing number # Minimum gap between icons
----@return boolean
-local function IconCollides(entry, count, order, spacing)
-	local left = entry.left + entry.shiftX
-	local right = entry.right + entry.shiftX
-	local bottom = entry.bottom + entry.shiftY
-	local top = entry.top + entry.shiftY
-	for i = 1, count do
-		local other = order[i]
-		if other.placed
-			and left < other.right + other.shiftX + spacing and other.left + other.shiftX < right + spacing
-			and bottom < other.top + other.shiftY + spacing and other.bottom + other.shiftY < top + spacing then
-			return true
-		end
-	end
-	return false
 end
 
 ---Stretches a line's texture past its end to meet its icon, so the line's color reaches the icon too.
@@ -731,6 +686,7 @@ local function ReleaseIconLayout(threshold)
 end
 
 ---Places one parent's icons in rank order, each on the nearest row away from the bar that clears every icon placed before it.
+---An icon claims the row nearest the bar by usable state first, then icon priority, then lower cost.
 ---@param layout table
 ---@param iconSettings TRB.Classes.Settings.ThresholdIcons
 local function SolveIconLayout(layout, iconSettings)
@@ -742,7 +698,9 @@ local function SolveIconLayout(layout, iconSettings)
 	-- Stacked rows sit exactly `spacing` apart, so the test needs slack against rounding in fractional bounds.
 	local padding = spacing - 0.01
 	local order = iconLayoutOrderScratch
+	local placed = iconLayoutPlacedScratch
 	local count = 0
+	local normalTier = iconPriorityTiers.normal
 
 	local entries = layout.entries
 	for i = #entries, 1, -1 do
@@ -757,7 +715,8 @@ local function SolveIconLayout(layout, iconSettings)
 		local cache = GetThresholdCache(entry.key)
 		entry.cache = cache
 		entry.placed = false
-		local excluded = entry.icon ~= nil and entry.icon.excludeFromLayout == true
+		local icon = entry.icon
+		local excluded = icon ~= nil and icon.excludeFromLayout == true
 		if cache.layoutDrawn and cache.iconWidth ~= nil and not excluded then
 			local left, right, bottom, top = GetIconBounds(cache)
 			local insetX = math.floor(cache.iconWidth * allowance / 2 + 0.5)
@@ -768,9 +727,30 @@ local function SolveIconLayout(layout, iconSettings)
 			entry.right = right - insetX
 			entry.bottom = bottom + insetY
 			entry.top = top - insetY
+			local level = cache.stateLevel or 0
+			local tier = icon ~= nil and iconPriorityTiers[icon.priority] or normalTier
+			local value = cache.value or 0
+			local key = entry.key
+			entry.rankLevel = level
+			entry.rankTier = tier
+			entry.rankValue = value
 			local position = count + 1
-			while position > 1 and IconRanksAbove(entry, order[position - 1]) do
-				order[position] = order[position - 1]
+			while position > 1 do
+				local other = order[position - 1]
+				local above
+				if level ~= other.rankLevel then
+					above = level > other.rankLevel
+				elseif tier ~= other.rankTier then
+					above = tier < other.rankTier
+				elseif value ~= other.rankValue then
+					above = value < other.rankValue
+				else
+					above = key < other.key
+				end
+				if not above then
+					break
+				end
+				order[position] = other
 				position = position - 1
 			end
 			order[position] = entry
@@ -781,6 +761,7 @@ local function SolveIconLayout(layout, iconSettings)
 		end
 	end
 
+	local placedCount = 0
 	for i = 1, count do
 		local entry = order[i]
 		local cache = entry.cache
@@ -794,15 +775,34 @@ local function SolveIconLayout(layout, iconSettings)
 			direction = isVertical and 1 or -1
 		end
 
+		local entryLeft, entryRight, entryBottom, entryTop = entry.left, entry.right, entry.bottom, entry.top
+		-- The last row tried, which is the row it lands on when placed.
+		local shiftX, shiftY = 0, 0
+		local left, paddedRight, bottom, paddedTop = 0, 0, 0, 0
 		for row = 0, maxRows - 1 do
 			local shift = row * pitch * direction
-			entry.shiftX = isVertical and shift or 0
-			entry.shiftY = isVertical and 0 or shift
-			if not IconCollides(entry, i - 1, order, padding) then
+			shiftX = isVertical and shift or 0
+			shiftY = isVertical and 0 or shift
+			left = entryLeft + shiftX
+			paddedRight = entryRight + shiftX + padding
+			bottom = entryBottom + shiftY
+			paddedTop = entryTop + shiftY + padding
+			local collides = false
+			for j = 1, placedCount do
+				local other = placed[j]
+				if left < other.paddedRight and other.shiftedLeft < paddedRight
+					and bottom < other.paddedTop and other.shiftedBottom < paddedTop then
+					collides = true
+					break
+				end
+			end
+			if not collides then
 				entry.placed = true
 				break
 			end
 		end
+		entry.shiftX = shiftX
+		entry.shiftY = shiftY
 
 		if not entry.placed and entry.icon ~= nil and entry.icon.neverHide == true then
 			-- Overlaps on the last row instead of hiding.
@@ -810,7 +810,13 @@ local function SolveIconLayout(layout, iconSettings)
 		end
 
 		if entry.placed then
-			ApplyIconLayoutResult(entry, entry.shiftX, entry.shiftY, false)
+			entry.shiftedLeft = left
+			entry.paddedRight = paddedRight
+			entry.shiftedBottom = bottom
+			entry.paddedTop = paddedTop
+			placedCount = placedCount + 1
+			placed[placedCount] = entry
+			ApplyIconLayoutResult(entry, shiftX, shiftY, false)
 		else
 			ApplyIconLayoutResult(entry, 0, 0, true)
 		end
@@ -819,6 +825,9 @@ local function SolveIconLayout(layout, iconSettings)
 
 	for i = 1, count do
 		order[i] = nil
+	end
+	for i = 1, placedCount do
+		placed[i] = nil
 	end
 end
 
