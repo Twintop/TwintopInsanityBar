@@ -7,7 +7,7 @@ TRB.Details.coreNewsContent = [====[
 # Live 12.1.7.2-release / Forever 1.60.1.24-release / Classic 1.15.9.9-release / TBC 2.5.6.7-release (2026-12-02)
 ## General
 
-- Improve threshold line update performance, primarily for specializations with many lines.
+- [#1057](#1057) Improve threshold line update performance, primarily for specializations with many lines.
 
 ---
 
