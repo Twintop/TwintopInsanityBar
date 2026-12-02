@@ -4,6 +4,13 @@ local _, TRB = ...
 -- first. Titles name the Live, Forever, Classic, and TBC releases; the tab keeps only the running flavor's.
 TRB.Details.coreNewsContent = [====[
 
+# Live 12.1.7.2-release / Forever 1.60.1.24-release / Classic 1.15.9.9-release / TBC 2.5.6.7-release (2026-12-02)
+## General
+
+- Improve threshold line update performance, primarily for specializations with many lines.
+
+---
+
 # Live 12.1.7.0-release / Forever 1.60.1.22-release / Classic 1.15.9.7-release / TBC 2.5.6.5-release (2026-11-30)
 ## General
 
