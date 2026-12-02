@@ -8,6 +8,13 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.60.1.23-release (2026-12-02)
+## Shaman
+
+- [#1055](#1055) Fix a Lua error on the Totems bar when a totem is placed or replaced.
+
+---
+
 # 1.60.1.22-release (2026-11-30)
 ## General
 ### Color Indicators
