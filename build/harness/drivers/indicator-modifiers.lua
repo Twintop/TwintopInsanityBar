@@ -426,6 +426,68 @@ function hooks.afterEvents(ctx)
 		try("release node", function() Glow:ReleaseNode(node) end)
 		check("releasing the node stops its gradient glows", Host("overcap") == nil and Host("copy_1") == nil and frame.trbGlows == nil)
 
+		-- A node's indicator step: it runs the glow pass only for a glow claimed on the bar or still on the frame.
+		local Bar = TRB.Functions.Bar
+		local stepFrame = desktop.CreateFrame("StatusBar")
+		local stepNode = { frame = stepFrame, GetFrame = function(self) return self.frame end }
+		local applyIndicatorGlow = Glow.ApplyIndicatorGlow
+		local glowPasses = 0
+		local glowFunctions = Glow --[[@as table]]
+		glowFunctions.ApplyIndicatorGlow = function(...)
+			glowPasses = glowPasses + 1
+			return applyIndicatorGlow(...)
+		end
+		---@param conditionMap table<string, boolean?>
+		---@param barKey string?
+		---@return integer # How many glow passes the step ran
+		local function Step(conditionMap, barKey)
+			try("resolve for the step", function() Color:ApplyIndicatorColors(glowShared, conditionMap, { testBar = {} }) end)
+			glowPasses = 0
+			try("apply the step", function() Bar:ApplyNodeIndicators(stepNode, barKey) end)
+			return glowPasses
+		end
+		---Whether a gradient row's glow runs on the step's frame.
+		local function StepHost(rowKey)
+			local host = stepFrame.trbGradientGlowHosts and stepFrame.trbGradientGlowHosts[rowKey]
+			return host ~= nil and host.trbGlows ~= nil and next(host.trbGlows) ~= nil
+		end
+		check("a bar no row claims a glow on runs no glow pass", Step({ flat = true, overcap = true }, "manaBar") == 0 and stepFrame.trbGlows == nil)
+		check("and neither does a node with no bar", Step({ flat = true, overcap = true }, nil) == 0 and stepFrame.trbGlows == nil)
+		check("a flat row's glow claimed on the bar runs on the node", Step({ flat = true }, "healthBar") == 1
+			and stepFrame.trbGlows ~= nil and stepFrame.trbGlows.glowC ~= nil)
+		check("and stops once no row claims it", Step({ flat = false }, "healthBar") == 1 and stepFrame.trbGlows == nil)
+		check("then runs no glow pass", Step({ flat = false }, "healthBar") == 0)
+		-- Glows resolved for another specialization are no claim, and stop one that runs.
+		check("a claimed glow runs again", Step({ flat = true }, "healthBar") == 1 and stepFrame.trbGlows ~= nil)
+		local resolvedIndicators = TRB.Data.resolvedIndicators
+		local resolvedFor = resolvedIndicators.compositeKey
+		resolvedIndicators.compositeKey = "another_spec"
+		glowPasses = 0
+		try("apply the step for another specialization", function() Bar:ApplyNodeIndicators(stepNode, "healthBar") end)
+		check("a glow resolved for another specialization stops", glowPasses == 1 and stepFrame.trbGlows == nil)
+		glowPasses = 0
+		try("apply the step for another specialization again", function() Bar:ApplyNodeIndicators(stepNode, "healthBar") end)
+		check("and is no claim on the next pass", glowPasses == 0 and stepFrame.trbGlows == nil)
+		resolvedIndicators.compositeKey = resolvedFor
+		check("a gradient row's glow claimed on the bar runs on the node", Step({ flat = false, overcap = true }, "healthBar") == 1 and StepHost("overcap"))
+		check("and stops once the row is unmet", Step({ flat = false, overcap = false }, "healthBar") == 1 and not StepHost("overcap"))
+		resolvedIndicators.compositeKey = "another_spec"
+		-- An End Cap gradient resolved for another specialization is not drawn either.
+		local endCapColor, endCapResult = "unset", "unset"
+		local endCapNode = { frame = desktop.CreateFrame("StatusBar"), endCapConfig = { color = "FF010203" }, GetFrame = function(self) return self.frame end,
+			ApplyEndCapIndicator = function(_, color, result) endCapColor, endCapResult = color, result end }
+		resolvedIndicators.gradients.healthBar = resolvedIndicators.gradients.healthBar or {}
+		local savedEndCapGradient = resolvedIndicators.gradients.healthBar.endCap
+		resolvedIndicators.gradients.healthBar.endCap = glowShared.indicatorColors.overcap
+		try("apply an End Cap for another specialization", function() Bar:ApplyNodeIndicators(endCapNode, "healthBar") end)
+		check("an End Cap gradient resolved for another specialization is not drawn", endCapResult == nil and endCapColor ~= "unset")
+		resolvedIndicators.compositeKey = resolvedFor
+		try("apply an End Cap", function() Bar:ApplyNodeIndicators(endCapNode, "healthBar") end)
+		check("and is drawn for its own", endCapResult ~= nil and endCapResult ~= "unset")
+		resolvedIndicators.gradients.healthBar.endCap = savedEndCapGradient
+		glowFunctions.ApplyIndicatorGlow = applyIndicatorGlow
+		try("release the step's node", function() Glow:ReleaseNode(stepNode) end)
+
 		character.inCombat = wasInCombat
 		Color:SetGradientStep("overcap", nil)
 		desktop.UnitPower, desktop.UnitPowerMax = unitPower, unitPowerMax
