@@ -554,8 +554,10 @@ function M.install(opts)
 	G.UnitOnTaxi = retFalse
 	G.UnitIsAFK = retFalse
 	G.UnitPower = function(u, p) return 0 end
-	-- Point resources by Enum.PowerType: combo points, runes, soul shards, Holy Power, chi, Arcane Charges, Essence. A spec draws a node per point.
-	local pointResourceMaximums = { [4] = 5, [5] = 6, [7] = 5, [9] = 5, [12] = 5, [16] = 4, [19] = 5 }
+	-- A specialization draws a node per point, so point resources get their real maximums.
+	local powerType = G.Enum.PowerType
+	local pointResourceMaximums = { [powerType.ComboPoints] = 5, [powerType.Runes] = 6, [powerType.SoulShards] = 5, [powerType.HolyPower] = 5,
+		[powerType.Chi] = 5, [powerType.ArcaneCharges] = 4, [powerType.Essence] = 5 }
 	G.UnitPowerMax = function(u, p) return pointResourceMaximums[p] or 100 end
 	G.UnitPowerType = function() return 0, "MANA" end
 	-- The fraction of max, or the given curve evaluated at it, as the client returns.
