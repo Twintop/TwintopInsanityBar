@@ -735,18 +735,6 @@ local ANCHOR_STATE_FADING = 1
 local ANCHOR_STATE_HIDDEN = 2
 local ANCHOR_STATE_SHOWN = 3
 
----@param plan TRB.Classes.BarTextAnchorPlan
----@param relativeToFrame string
----@return integer # One of the ANCHOR_STATE_ values
-local function ResolveAnchorState(plan, relativeToFrame)
-	-- Only cast bar and Other Bars anchors can be fading.
-	local isFading = plan.isFading
-	if isFading ~= nil and isFading() then
-		return ANCHOR_STATE_FADING
-	end
-	return IsAnchorShown(plan, relativeToFrame) and ANCHOR_STATE_SHOWN or ANCHOR_STATE_HIDDEN
-end
-
 ---@param frame Frame?
 ---@param barGroup TRB.Classes.BarGroup?
 ---@return boolean
@@ -3761,6 +3749,7 @@ end
 ---@field public plan TRB.Classes.BarTextAnchorPlan
 ---@field public groupKey string? # The bar group the anchor rides, when its plan names one
 ---@field public isScreen boolean
+---@field public isClass boolean # Whether only the class module can resolve the anchor
 ---@field public records TRB.Classes.BarTextDisplayRecord[]
 ---@field public unwritten boolean # Its entries were marked unwritten since it last showed
 ---@field public level string? # The strata its entries' frames were last raised to
@@ -3800,7 +3789,10 @@ local function BuildDisplayList(barTextList, frameCaches)
 			local anchor = byName[name]
 			if anchor == nil then
 				local plan = anchorPlans[name] or GetAnchorPlan(name)
-				anchor = { name = name, plan = plan, groupKey = plan.groupKey, isScreen = name == "UIParent", records = {}, unwritten = false }
+				anchor = {
+					name = name, plan = plan, groupKey = plan.groupKey, isScreen = name == "UIParent", isClass = plan.kind == ANCHOR_CLASS,
+					records = {}, unwritten = false,
+				}
 				byName[name] = anchor
 				displayAnchors[#displayAnchors + 1] = anchor
 			end
@@ -3940,6 +3932,8 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 		local defaultColorType = type(defaultColor)
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 		local processBarText = refreshText or visibilityRefresh
+		local character = TRB.Data.character
+		local classId, specId = character.classId, character.specId
 
 		local editEpoch = TRB.Functions.Settings:GetEditEpoch()
 		if recordColorsEpoch ~= editEpoch then
@@ -3981,7 +3975,22 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 					-- Every bar group kind resolves hidden while its group is missing or hidden.
 					anchorState = ANCHOR_STATE_HIDDEN
 				else
-					anchorState = ResolveAnchorState(anchor.plan, anchor.name)
+					local plan = anchor.plan
+					-- Only cast bar and Other Bars anchors can be fading.
+					local isFading = plan.isFading
+					if isFading ~= nil and isFading() then
+						anchorState = ANCHOR_STATE_FADING
+					elseif anchor.isScreen then
+						anchorState = ANCHOR_STATE_SHOWN
+					else
+						local _, isEnabled, isVisible
+						if anchor.isClass then
+							_, isEnabled, isVisible = TRB.Functions.Class:GetBarTextFrame(anchor.name)
+						else
+							_, isEnabled, isVisible = ResolveAnchorPlan(plan, anchor.name, classId, specId)
+						end
+						anchorState = (isEnabled and isVisible) and ANCHOR_STATE_SHOWN or ANCHOR_STATE_HIDDEN
+					end
 					if sortAnchors then
 						activeAnchors[#activeAnchors + 1] = anchor
 					end

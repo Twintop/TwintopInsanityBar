@@ -251,6 +251,49 @@ function hooks.afterEvents(ctx)
 	Combat(false)
 	check("still hidden, it holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
 
+	-- A showing bar hides the text on a node of its own that is hidden.
+	ShowGroup("castbar", true)
+	Combat(true)
+	barGroups.castbar:GetNode(1):Hide()
+	Combat(false)
+	check("an entry on a hidden node of a showing bar holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	barGroups.castbar:GetNode(1):Show()
+	Pass()
+	check("and draws once the node shows", Reads(2, "b", false), Text(2))
+	-- An anchor the class reports as not enabled is hidden, whatever it reports of its visibility.
+	local resolveEnabledAnchor = TRB.Functions.Class.GetBarTextFrame
+	local classFunctions = TRB.Functions.Class --[[@as table]]
+	classFunctions.GetBarTextFrame = function()
+		return nil, false, true
+	end
+	Combat(true)
+	classFunctions.GetBarTextFrame = resolveEnabledAnchor
+	check("an entry on an anchor that is not enabled holds its text", Reads(4, "d", false) and Reads(1, "a", true), Text(4))
+	Pass()
+	check("and draws once the anchor is enabled", Reads(4, "d", true), Text(4))
+	-- A bar's container is an anchor only for a specialization that offers it.
+	local Character = TRB.Functions.Character
+	local getSpecBarGroupConfig, getResourceTypeDefinition = Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition
+	local classId, specId = TRB.Data.character.classId, TRB.Data.character.specId
+	Character.GetSpecBarGroupConfig = function(_, forClassId, forSpecId)
+		if forClassId == classId and forSpecId == specId then
+			return { primary = { maxNodes = 2, resourceType = "driverContainer" } }
+		end
+		return nil
+	end
+	Character.GetResourceTypeDefinition = function(_, resourceType)
+		return resourceType == "driverContainer" and { containerLabel = "Container" } or nil
+	end
+	resourceD.position.relativeToFrame = "Container::primary"
+	Rebuild()
+	Combat(false)
+	check("an entry on a container the specialization offers draws", Reads(4, "d", false), Text(4))
+	Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition = getSpecBarGroupConfig, getResourceTypeDefinition
+	resourceD.position.relativeToFrame = "Resource"
+	Rebuild()
+	ShowGroup("castbar", false)
+	Combat(false)
+
 	-- A pass that fails partway through sorting the anchors leaves no partial sort behind.
 	ShowGroup("castbar", true)
 	Combat(true)
