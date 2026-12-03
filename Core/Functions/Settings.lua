@@ -4560,3 +4560,30 @@ function TRB.Functions.Settings:GlobalLoadDefaultBarTextSettings(includeResource
 
 	return TRB.Functions.Settings:ApplySharedFontDefaultsToBarTextEntries(textSettings)
 end
+
+-- Moves whenever settings may have been edited in place, so what a render path kept from them is read again.
+local editEpoch = 0
+local editOptionsFrame = nil
+local editWasOpen = false
+
+---A number that differs from an earlier call's when the options window or its color picker, which outlives the
+---window, was open at any point since. Both edit settings in place.
+---@return integer
+function TRB.Functions.Settings:GetEditEpoch()
+	local optionsFrame = TRB.Frames.optionsFrame
+	if optionsFrame ~= editOptionsFrame then
+		editOptionsFrame = optionsFrame
+		editEpoch = editEpoch + 1
+		if optionsFrame ~= nil then
+			optionsFrame:HookScript("OnShow", function()
+				editEpoch = editEpoch + 1
+			end)
+		end
+	end
+	local isOpen = (optionsFrame ~= nil and optionsFrame:IsShown() == true) or (ColorPickerFrame ~= nil and ColorPickerFrame:IsShown() == true)
+	if isOpen or editWasOpen then
+		editEpoch = editEpoch + 1
+	end
+	editWasOpen = isOpen
+	return editEpoch
+end

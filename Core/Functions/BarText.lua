@@ -3782,10 +3782,8 @@ local activeAnchorsValid = false
 local activeAnchorsVersion = nil
 local activeAnchorsBarGroups = nil
 local activeAnchorsStrata = nil
--- The options window edits text colors in place, so records resolve theirs again while and after it is open.
-local colorOptionsFrame = nil
-local colorOptionsWereOpen = false
-local recordColorsStale = false
+-- The settings edit epoch the records' colors were resolved in; text colors are edited in place.
+local recordColorsEpoch = nil
 
 ---Groups a drawn list's enabled entries by anchor for the passes that follow.
 ---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
@@ -3943,18 +3941,9 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 		local processBarText = refreshText or visibilityRefresh
 
-		local optionsFrame = TRB.Frames.optionsFrame
-		if optionsFrame ~= colorOptionsFrame then
-			colorOptionsFrame = optionsFrame
-			recordColorsStale = true
-			if optionsFrame ~= nil then
-				optionsFrame:HookScript("OnShow", function()
-					recordColorsStale = true
-				end)
-			end
-		end
-		if recordColorsStale or colorOptionsWereOpen then
-			recordColorsStale = false
+		local editEpoch = TRB.Functions.Settings:GetEditEpoch()
+		if recordColorsEpoch ~= editEpoch then
+			recordColorsEpoch = editEpoch
 			for a = 1, #displayAnchors do
 				local records = displayAnchors[a].records
 				for r = 1, #records do
@@ -3962,7 +3951,6 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 				end
 			end
 		end
-		colorOptionsWereOpen = optionsFrame ~= nil and optionsFrame:IsShown() == true
 
 		-- A pass that draws every anchor walks only those on a group that wasn't hidden at the last sort.
 		local anchors = displayAnchors
@@ -3977,7 +3965,8 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 				activeAnchorsVersion = visibilityVersion
 				activeAnchorsBarGroups = barGroups
 				activeAnchorsStrata = strataLevel
-				activeAnchorsValid = true
+				-- Until the walk below finishes, the list is partial.
+				activeAnchorsValid = false
 			end
 		end
 		for a = 1, #anchors do
@@ -4114,6 +4103,9 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 					end
 				end
 			end
+		end
+		if sortAnchors then
+			activeAnchorsValid = true
 		end
 	end
 

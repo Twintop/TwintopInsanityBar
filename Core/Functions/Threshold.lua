@@ -3050,11 +3050,6 @@ local function SharedHidesWithoutTarget(behavior, inCombat)
 	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
 end
 
--- Bumped whenever a line's stored settings may be out of date, so every plan built before it is rebuilt.
-local planEpoch = 0
-local planOptionsFrame = nil
-local planOptionsWereOpen = false
-
 -- What a pass reads once for every line it draws, by settings table: a form draws with another specialization's.
 local displayPasses = {}
 local displayPass = {}
@@ -3074,26 +3069,10 @@ local function PassValueChanged(values, index, value)
 	return false
 end
 
----Starts a display pass for one settings table. The options window edits settings in place, so plans don't outlive it.
+---Starts a display pass for one settings table. Settings are edited in place, so plans don't outlive an edit epoch.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@return table
 function TRB.Functions.Threshold:BeginDisplayPass(settings)
-	local optionsFrame = TRB.Frames.optionsFrame
-	if optionsFrame ~= planOptionsFrame then
-		planOptionsFrame = optionsFrame
-		planEpoch = planEpoch + 1
-		if optionsFrame ~= nil then
-			optionsFrame:HookScript("OnShow", function()
-				planEpoch = planEpoch + 1
-			end)
-		end
-	end
-	local optionsOpen = optionsFrame ~= nil and optionsFrame:IsShown() == true
-	if optionsOpen or planOptionsWereOpen then
-		planEpoch = planEpoch + 1
-	end
-	planOptionsWereOpen = optionsOpen
-
 	local pass = displayPasses[settings]
 	if pass == nil then
 		pass = { settings = settings, values = {}, version = 0 }
@@ -3101,7 +3080,7 @@ function TRB.Functions.Threshold:BeginDisplayPass(settings)
 	end
 	displayPass = pass
 	local inCombat = TRB.Data.character.inCombat
-	pass.epoch = planEpoch
+	pass.epoch = TRB.Functions.Settings:GetEditEpoch()
 	pass.frameLevels = TRB.Data.constants.frameLevels
 	pass.dictionary = settings.thresholds.thresholdDictionary
 	pass.inCombat = inCombat

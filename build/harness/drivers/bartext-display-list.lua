@@ -242,13 +242,30 @@ function hooks.afterEvents(ctx)
 	Pass()
 	check("and draws once its bar shows", Reads(2, "b", true), Text(2))
 	ShowGroup("castbar", false)
-	Combat(false)
+	Pass()
 	ShowGroup("castbar", true)
 	ShowGroup("castbar", false)
+	Combat(false)
+	check("a bar shown and hidden again between passes leaves its entry alone", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
 	Combat(true)
-	check("a bar shown and hidden again between passes leaves its entry alone", Reads(2, "b", true) and Reads(1, "a", true), Text(2))
 	Combat(false)
 	check("still hidden, it holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+
+	-- A pass that fails partway through sorting the anchors leaves no partial sort behind.
+	ShowGroup("castbar", true)
+	Combat(true)
+	local resolveClassAnchor = TRB.Functions.Class.GetBarTextFrame
+	TRB.Functions.Class.GetBarTextFrame = function()
+		error("anchor unavailable")
+	end
+	ShowGroup("castbar", false)
+	ShowGroup("castbar", true)
+	local passed = pcall(Combat, false)
+	TRB.Functions.Class.GetBarTextFrame = resolveClassAnchor
+	check("a pass can fail while it sorts the anchors", passed == false)
+	Combat(false)
+	check("the pass after a failed sort draws every showing entry", Reads(1, "a", false) and Reads(2, "b", false) and Reads(3, "c", false) and Reads(4, "d", false),
+		Text(1) .. " | " .. Text(2) .. " | " .. Text(4))
 	-- Another table of bar groups, holding a showing bar that nothing showed since the sort.
 	local replaced = {}
 	for key, value in pairs(barGroups) do
@@ -336,6 +353,20 @@ function hooks.afterEvents(ctx)
 	TRB.Frames.optionsFrame = laterFrame
 	Pass()
 	check("a color edited in an options window the pass had not seen is drawn", Colored(1, "FF070707"), Text(1))
+	-- The color picker outlives the options window it was opened from.
+	local picker = desktop.ColorPickerFrame
+	Open(laterFrame)
+	picker:Show()
+	laterFrame:Hide()
+	Pass()
+	Pass()
+	screenA.color.color = "FF080808"
+	Pass()
+	check("a color picked after the options window closed is drawn", Colored(1, "FF080808"), Text(1))
+	screenA.color.color = "FF090909"
+	picker:Hide()
+	Pass()
+	check("a color restored as the picker closes is drawn", Colored(1, "FF090909"), Text(1))
 	TRB.Frames.optionsFrame = optionsBefore
 
 	print(string.format("DRIVER bartext-display-list: %d failures", errors))
