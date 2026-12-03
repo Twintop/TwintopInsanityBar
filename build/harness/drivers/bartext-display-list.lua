@@ -271,23 +271,36 @@ function hooks.afterEvents(ctx)
 	check("an entry on an anchor that is not enabled holds its text", Reads(4, "d", false) and Reads(1, "a", true), Text(4))
 	Pass()
 	check("and draws once the anchor is enabled", Reads(4, "d", true), Text(4))
-	-- A bar's container is an anchor only for a specialization that offers it.
+	-- A bar's container is an anchor only for a specialization that offers it. Each answer is kept, so the two use two bars.
+	resourceD.position.relativeToFrame = "Container::castbar"
+	Rebuild()
+	Combat(false)
+	check("an entry on a container the specialization does not offer is not drawn", not Reads(4, "d", false) and Reads(1, "a", false), Text(4))
 	local Character = TRB.Functions.Character
 	local getSpecBarGroupConfig, getResourceTypeDefinition = Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition
 	local classId, specId = TRB.Data.character.classId, TRB.Data.character.specId
-	Character.GetSpecBarGroupConfig = function(_, forClassId, forSpecId)
-		if forClassId == classId and forSpecId == specId then
-			return { primary = { maxNodes = 2, resourceType = "driverContainer" } }
+	Character.GetSpecBarGroupConfig = function(self, forClassId, forSpecId)
+		local config = getSpecBarGroupConfig(self, forClassId, forSpecId)
+		if forClassId ~= classId or forSpecId ~= specId then
+			return config
 		end
-		return nil
+		local offered = {}
+		for key, value in pairs(config or {}) do
+			offered[key] = value
+		end
+		offered.primary = { maxNodes = 2, resourceType = "driverContainer" }
+		return offered
 	end
-	Character.GetResourceTypeDefinition = function(_, resourceType)
-		return resourceType == "driverContainer" and { containerLabel = "Container" } or nil
+	Character.GetResourceTypeDefinition = function(self, resourceType)
+		if resourceType == "driverContainer" then
+			return { containerLabel = "Container" }
+		end
+		return getResourceTypeDefinition(self, resourceType)
 	end
 	resourceD.position.relativeToFrame = "Container::primary"
 	Rebuild()
-	Combat(false)
-	check("an entry on a container the specialization offers draws", Reads(4, "d", false), Text(4))
+	Combat(true)
+	check("an entry on a container the specialization offers draws", Reads(4, "d", true), Text(4))
 	Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition = getSpecBarGroupConfig, getResourceTypeDefinition
 	resourceD.position.relativeToFrame = "Resource"
 	Rebuild()
