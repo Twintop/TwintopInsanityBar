@@ -114,6 +114,21 @@ function hooks.afterEvents(ctx)
 	check("A rebuilt options window drops what the lines kept", cache.color == "FF666666", cache.color)
 	optionsFrame = TRB.Frames.optionsFrame
 
+	-- The color picker outlives the options window it was opened from.
+	local picker = desktop.ColorPickerFrame
+	optionsFrame:Show()
+	picker:Show()
+	optionsFrame:Hide()
+	Draw()
+	Draw()
+	thresholds.thresholdDictionary[KEY].colors.over.color = "FF777777"
+	drawn, cache = Draw()
+	check("A color picked after the options window closed shows on the next pass", cache.color == "FF777777", cache.color)
+	thresholds.thresholdDictionary[KEY].colors.over.color = "FF888888"
+	picker:Hide()
+	drawn, cache = Draw()
+	check("A color restored as the picker closes shows on the next pass", cache.color == "FF888888", cache.color)
+
 	local entry = thresholds.thresholdDictionary[KEY]
 	thresholds.properties.width = 2
 	Draw()

@@ -229,6 +229,202 @@ function hooks.afterEvents(ctx)
 	Pass(false)
 	check("a width limit follows the bar's width while no bar renders", frame.font.trbConstrainWidth == 150, frame.font.trbConstrainWidth)
 
+	-- A bar that shows after a pass sorted it out as hidden is found again, however it comes to show.
+	resourceD.constrainToParent = nil
+	Rebuild()
+	ShowGroup("castbar", true)
+	Combat(false)
+	ShowGroup("castbar", false)
+	Pass()
+	Combat(true)
+	check("an entry on a bar hidden across passes holds its text", Reads(2, "b", false) and Reads(1, "a", true), Text(2))
+	ShowGroup("castbar", true)
+	Pass()
+	check("and draws once its bar shows", Reads(2, "b", true), Text(2))
+	ShowGroup("castbar", false)
+	Pass()
+	ShowGroup("castbar", true)
+	ShowGroup("castbar", false)
+	Combat(false)
+	check("a bar shown and hidden again between passes leaves its entry alone", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	Combat(true)
+	Combat(false)
+	check("still hidden, it holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+
+	-- A showing bar hides the text on a node of its own that is hidden.
+	ShowGroup("castbar", true)
+	Combat(true)
+	barGroups.castbar:GetNode(1):Hide()
+	Combat(false)
+	check("an entry on a hidden node of a showing bar holds its text", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	barGroups.castbar:GetNode(1):Show()
+	Pass()
+	check("and draws once the node shows", Reads(2, "b", false), Text(2))
+	-- An anchor the class reports as not enabled is hidden, whatever it reports of its visibility.
+	local resolveEnabledAnchor = TRB.Functions.Class.GetBarTextFrame
+	local classFunctions = TRB.Functions.Class --[[@as table]]
+	classFunctions.GetBarTextFrame = function()
+		return nil, false, true
+	end
+	Combat(true)
+	classFunctions.GetBarTextFrame = resolveEnabledAnchor
+	check("an entry on an anchor that is not enabled holds its text", Reads(4, "d", false) and Reads(1, "a", true), Text(4))
+	Pass()
+	check("and draws once the anchor is enabled", Reads(4, "d", true), Text(4))
+	-- A bar's container is an anchor only for a specialization that offers it. Each answer is kept, so the two use two bars.
+	resourceD.position.relativeToFrame = "Container::castbar"
+	Rebuild()
+	Combat(false)
+	check("an entry on a container the specialization does not offer is not drawn", not Reads(4, "d", false) and Reads(1, "a", false), Text(4))
+	local Character = TRB.Functions.Character
+	local getSpecBarGroupConfig, getResourceTypeDefinition = Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition
+	local classId, specId = TRB.Data.character.classId, TRB.Data.character.specId
+	Character.GetSpecBarGroupConfig = function(self, forClassId, forSpecId)
+		local config = getSpecBarGroupConfig(self, forClassId, forSpecId)
+		if forClassId ~= classId or forSpecId ~= specId then
+			return config
+		end
+		local offered = {}
+		for key, value in pairs(config or {}) do
+			offered[key] = value
+		end
+		offered.primary = { maxNodes = 2, resourceType = "driverContainer" }
+		return offered
+	end
+	Character.GetResourceTypeDefinition = function(self, resourceType)
+		if resourceType == "driverContainer" then
+			return { containerLabel = "Container" }
+		end
+		return getResourceTypeDefinition(self, resourceType)
+	end
+	resourceD.position.relativeToFrame = "Container::primary"
+	Rebuild()
+	Combat(true)
+	check("an entry on a container the specialization offers draws", Reads(4, "d", true), Text(4))
+	Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition = getSpecBarGroupConfig, getResourceTypeDefinition
+	resourceD.position.relativeToFrame = "Resource"
+	Rebuild()
+	ShowGroup("castbar", false)
+	Combat(false)
+
+	-- A pass that fails partway through sorting the anchors leaves no partial sort behind.
+	ShowGroup("castbar", true)
+	Combat(true)
+	local resolveClassAnchor = TRB.Functions.Class.GetBarTextFrame
+	TRB.Functions.Class.GetBarTextFrame = function()
+		error("anchor unavailable")
+	end
+	ShowGroup("castbar", false)
+	ShowGroup("castbar", true)
+	local passed = pcall(Combat, false)
+	TRB.Functions.Class.GetBarTextFrame = resolveClassAnchor
+	check("a pass can fail while it sorts the anchors", passed == false)
+	Combat(false)
+	check("the pass after a failed sort draws every showing entry", Reads(1, "a", false) and Reads(2, "b", false) and Reads(3, "c", false) and Reads(4, "d", false),
+		Text(1) .. " | " .. Text(2) .. " | " .. Text(4))
+	-- Another table of bar groups, holding a showing bar that nothing showed since the sort.
+	local replaced = {}
+	for key, value in pairs(barGroups) do
+		replaced[key] = value
+	end
+	local castbarGroup = barGroups.castbar
+	castbarGroup.containerFrame:Show()
+	castbarGroup.isVisible = true
+	castbarGroup:GetNode(1):Show()
+	TRB.Frames.barGroups = replaced
+	Pass()
+	check("a replaced table of bars draws the entries on its showing bars", Reads(2, "b", false), Text(2))
+	TRB.Frames.barGroups = barGroups
+	Pass()
+
+	-- The strata reaches text on a hidden bar too.
+	local strata = TRB.Data.settings.core.strata
+	local strataBefore = strata.level
+	ShowGroup("castbar", false)
+	Pass()
+	strata.level = strataBefore == "HIGH" and "DIALOG" or "HIGH"
+	Pass()
+	check("a changed strata raises text on a hidden bar", TRB.Frames.textFrames[2]:GetFrameStrata() == strata.level, TRB.Frames.textFrames[2]:GetFrameStrata())
+	check("and text on a showing one", TRB.Frames.textFrames[1]:GetFrameStrata() == strata.level, TRB.Frames.textFrames[1]:GetFrameStrata())
+	strata.level = strataBefore
+	Pass()
+	ShowGroup("castbar", true)
+	Pass()
+
+	-- Text colors are read from settings again only around the options window, which edits them in place.
+	---@param index integer
+	---@param color string
+	local function Colored(index, color)
+		return string.find(Text(index), "|c" .. color, 1, true) ~= nil
+	end
+	---@param optionsFrame Frame
+	local function Open(optionsFrame)
+		optionsFrame:Show()
+		local onShow = optionsFrame:GetScript("OnShow")
+		if onShow ~= nil then
+			onShow(optionsFrame)
+		end
+	end
+	local optionsBefore = TRB.Frames.optionsFrame
+	local optionsFrame = CreateFrame("Frame")
+	optionsFrame:Hide()
+	TRB.Frames.optionsFrame = optionsFrame
+	screenA.useDefaultFontColor = false
+	screenA.color = { color = "FF010101" }
+	castbarB.useDefaultFontColor = false
+	castbarB.color = { color = "FF020202" }
+	Combat(true)
+	check("an entry draws in its own color", Colored(1, "FF010101") and Colored(2, "FF020202"), Text(1))
+	Open(optionsFrame)
+	Pass()
+	screenA.color.color = "FF030303"
+	Pass()
+	check("a color edited while the options are open is drawn on the next pass", Colored(1, "FF030303"), Text(1))
+	screenA.color = { color = "FF040404" }
+	optionsFrame:Hide()
+	Pass()
+	check("a color edited as the options close is drawn", Colored(1, "FF040404"), Text(1))
+	Open(optionsFrame)
+	screenA.useDefaultFontColor = true
+	displayText.default = { color = { color = "FF050505" } }
+	optionsFrame:Hide()
+	Pass()
+	check("the default color chosen with no pass while the options were open is drawn", Colored(1, "FF050505"), Text(1))
+	screenA.useDefaultFontColor = false
+	ShowGroup("castbar", false)
+	Pass()
+	Open(optionsFrame)
+	castbarB.color.color = "FF060606"
+	optionsFrame:Hide()
+	Pass()
+	Pass()
+	ShowGroup("castbar", true)
+	Pass()
+	check("a color edited while its bar was hidden is drawn when the bar shows", Colored(2, "FF060606"), Text(2))
+	-- An options window first seen after it was used.
+	local laterFrame = CreateFrame("Frame")
+	laterFrame:Show()
+	screenA.color.color = "FF070707"
+	laterFrame:Hide()
+	TRB.Frames.optionsFrame = laterFrame
+	Pass()
+	check("a color edited in an options window the pass had not seen is drawn", Colored(1, "FF070707"), Text(1))
+	-- The color picker outlives the options window it was opened from.
+	local picker = desktop.ColorPickerFrame
+	Open(laterFrame)
+	picker:Show()
+	laterFrame:Hide()
+	Pass()
+	Pass()
+	screenA.color.color = "FF080808"
+	Pass()
+	check("a color picked after the options window closed is drawn", Colored(1, "FF080808"), Text(1))
+	screenA.color.color = "FF090909"
+	picker:Hide()
+	Pass()
+	check("a color restored as the picker closes is drawn", Colored(1, "FF090909"), Text(1))
+	TRB.Frames.optionsFrame = optionsBefore
+
 	print(string.format("DRIVER bartext-display-list: %d failures", errors))
 	return errors
 end

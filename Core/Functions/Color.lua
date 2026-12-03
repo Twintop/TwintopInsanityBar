@@ -1423,8 +1423,26 @@ local textPaints = {}
 -- The gradient row on each text color in the last pass, to tell when the set changes.
 local previousTextGradients = {}
 
+-- What the last full pass resolved from; while it holds, a pass only writes the caller's own bar colors back.
+local passRecord = {
+	valid = false,
+	-- The settings edit epoch it was made in; rows are edited in place.
+	---@type integer?
+	epoch = nil,
+	-- Per gradientOrder and nodeOrder index, whether that row was on.
+	gradientOn = {}, gradientCount = 0,
+	flatOn = {}, flatCount = 0,
+	-- barKey, element, value triples written into the caller's color map, in order.
+	writes = {}, writeCount = 0,
+	-- barKey, element pairs flagged in the caller's overrides.
+	flags = {}, flagCount = 0,
+	-- barKey, whether the caller's color map held it (nil when no row asked), whether its overrides did.
+	callerKeys = {}, callerKeyCount = 0,
+}
+local passCallerKeysSeen = {}
+
 ---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
----TRB.Data.resolvedIndicators; earlier nodeOrder entries win, and every call recomputes the shared bars.
+---TRB.Data.resolvedIndicators; earlier nodeOrder entries win. A pass where no row turned on or off resolves nothing again.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
 ---@param barColorMap table<string, table>? # barKey -> { bar =, border =, background = }, seeded with the spec's unindicated colors; nil when the spec colors its own bars
@@ -1432,6 +1450,103 @@ local previousTextGradients = {}
 ---@param unavailable table<string, boolean>? # Optional: built-in keys whose spell isn't learned; they and their copies stay off, Not Active included
 function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, overrides, unavailable)
 	local resolved = TRB.Data.resolvedIndicators
+	local character = TRB.Data.character
+	local classSettings = TRB.Data.settings[character.className]
+	local specSettings = classSettings and classSettings[character.specName] or nil
+
+	local indicatorColors = sharedColors and sharedColors.indicatorColors
+	local nodeOrder = sharedColors and sharedColors.nodeOrder
+	local gradientOrder = sharedColors and sharedColors.gradientOrder
+
+	self:ApplyCustomIndicatorConditions(sharedColors, conditionMap)
+
+	-- Which rows are on decides everything resolved below, so a pass where none flipped has nothing to resolve.
+	local record = passRecord
+	local editEpoch = TRB.Functions.Settings:GetEditEpoch()
+	local unchanged = record.valid and record.epoch == editEpoch and record.indicatorColors == indicatorColors and record.nodeOrder == nodeOrder
+		and record.gradientOrder == gradientOrder and record.barColorMap == barColorMap and record.overrides == overrides
+		and record.compositeKey == character.compositeKey and record.specSettings == specSettings
+	local gradientCount = (indicatorColors and gradientOrder) and #gradientOrder or 0
+	local gradientOn = record.gradientOn
+	-- A count above zero means the tables it came from exist.
+	---@cast indicatorColors table
+	---@cast gradientOrder table
+	---@cast nodeOrder table
+	if record.gradientCount ~= gradientCount then
+		record.gradientCount = gradientCount
+		unchanged = false
+	end
+	for i = 1, gradientCount do
+		local key = gradientOrder[i]
+		local indicator = indicatorColors[key]
+		local on = (indicator and indicator.enabled and indicator.isGradient and indicator.targets and IsGradientMet(conditionMap, indicator.copyOf or key, indicator)) and true or false
+		if gradientOn[i] ~= on then
+			gradientOn[i] = on
+			unchanged = false
+		end
+	end
+	local flatCount = (indicatorColors and nodeOrder) and #nodeOrder or 0
+	local flatOn = record.flatOn
+	if record.flatCount ~= flatCount then
+		record.flatCount = flatCount
+		unchanged = false
+	end
+	for i = 1, flatCount do
+		local key = nodeOrder[i]
+		local indicator = indicatorColors[key]
+		local on = (indicator and indicator.enabled and indicator.targets and IsIndicatorMet(conditionMap, key, indicator, unavailable)) and true or false
+		if flatOn[i] ~= on then
+			flatOn[i] = on
+			unchanged = false
+		end
+	end
+	if unchanged then
+		-- The caller seeds its color map and overrides the same way on every pass.
+		local callerKeys = record.callerKeys
+		for k = 1, record.callerKeyCount, 3 do
+			local barKey = callerKeys[k]
+			local inMap = callerKeys[k + 1]
+			if (inMap ~= nil and (barColorMap ~= nil and barColorMap[barKey] ~= nil) ~= inMap)
+				or ((overrides ~= nil and overrides[barKey] ~= nil) ~= callerKeys[k + 2]) then
+				unchanged = false
+				break
+			end
+		end
+	end
+	if unchanged then
+		-- A recorded write or flag means the caller passed that table.
+		---@cast barColorMap table
+		---@cast overrides table
+		local writes = record.writes
+		for w = 1, record.writeCount, 3 do
+			barColorMap[writes[w]][writes[w + 1]] = writes[w + 2]
+		end
+		local flags = record.flags
+		for f = 1, record.flagCount, 2 do
+			overrides[flags[f]][flags[f + 1]] = true
+		end
+		if barColorMap ~= nil then
+			local barEndCaps = resolved.barEndCaps
+			for barKey, colors in pairs(barColorMap) do
+				barEndCaps[barKey] = colors.endCap
+			end
+		end
+		-- A gradient's text color follows the resource, so bar text repaints on every pass while one is met.
+		if textGradientActive then
+			TRB.Functions.BarText:MarkLookupDirty()
+		end
+		return
+	end
+	record.valid = false
+	record.epoch = editEpoch
+	record.indicatorColors, record.nodeOrder, record.gradientOrder = indicatorColors, nodeOrder, gradientOrder
+	record.barColorMap, record.overrides = barColorMap, overrides
+	record.compositeKey, record.specSettings = character.compositeKey, specSettings
+	local writes, writeCount = record.writes, 0
+	local flags, flagCount = record.flags, 0
+	local callerKeys, callerKeyCount = record.callerKeys, 0
+	wipe(passCallerKeysSeen)
+
 	local castbar = resolved.castbar
 	local petCastbar = resolved.petCastbar
 	if sharedBarsWritten then
@@ -1461,16 +1576,8 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		textWritten = false
 	end
 
-	local character = TRB.Data.character
 	resolved.compositeKey = character.compositeKey
-	local classSettings = TRB.Data.settings[character.className]
-	resolved.specSettings = classSettings and classSettings[character.specName] or nil
-
-	local indicatorColors = sharedColors and sharedColors.indicatorColors
-	local nodeOrder = sharedColors and sharedColors.nodeOrder
-	local gradientOrder = sharedColors and sharedColors.gradientOrder
-
-	self:ApplyCustomIndicatorConditions(sharedColors, conditionMap)
+	resolved.specSettings = specSettings
 
 	-- Same per-element selection ResolveGradientTargets makes for a spec's own bars, for every bar at once.
 	local gradients = resolved.gradients
@@ -1489,10 +1596,10 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		gradientGlowsWritten = false
 	end
 	if indicatorColors and gradientOrder then
-		for i = 1, #gradientOrder do
-			local key = gradientOrder[i]
-			local indicator = indicatorColors[key]
-			if indicator and indicator.enabled and indicator.isGradient and indicator.targets and IsGradientMet(conditionMap, indicator.copyOf or key, indicator) then
+		for i = 1, gradientCount do
+			if gradientOn[i] then
+				local key = gradientOrder[i]
+				local indicator = indicatorColors[key]
 				gradientKeys[indicator] = indicator.copyOf or key
 				gradientsWritten = true
 				for barKey, elements in pairs(indicator.targets) do
@@ -1567,10 +1674,9 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	end
 
 	if indicatorColors and nodeOrder then
-		for i = #nodeOrder, 1, -1 do
-			local key = nodeOrder[i]
-			local indicator = indicatorColors[key]
-			if indicator and indicator.enabled and indicator.targets and IsIndicatorMet(conditionMap, key, indicator, unavailable) then
+		for i = flatCount, 1, -1 do
+			if flatOn[i] then
+				local indicator = indicatorColors[nodeOrder[i]]
 				for barKey, elements in pairs(indicator.targets) do
 					-- Glows resolve for every bar, not just the ones in this caller's color map: the nodes
 					-- they land on are found from the bar's own render path, well after this runs.
@@ -1587,6 +1693,8 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 
 					local targetColors
 					local isText = barKey == TEXT_TARGET_KEY
+					---@type boolean?
+					local inMap = nil
 					if isText then
 						targetColors = text
 						textWritten = true
@@ -1598,14 +1706,32 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 						userBarsWritten = true
 					else
 						targetColors = barColorMap and barColorMap[barKey]
+						inMap = targetColors ~= nil
+					end
+					local targetFlags = overrides and overrides[barKey]
+					if passCallerKeysSeen[barKey] == nil then
+						callerKeys[callerKeyCount + 1] = barKey
+						callerKeys[callerKeyCount + 2] = inMap
+						callerKeys[callerKeyCount + 3] = targetFlags ~= nil
+						passCallerKeysSeen[barKey] = true
+						callerKeyCount = callerKeyCount + 3
 					end
 					if targetColors then
-						local targetFlags = overrides and overrides[barKey]
 						for elemKey, isTargeted in pairs(elements) do
 							if isTargeted and not nonColorElements[elemKey] then
-								targetColors[elemKey] = (not isText and fillElements[elemKey]) and indicator or indicator.color
+								local value = (not isText and fillElements[elemKey]) and indicator or indicator.color
+								targetColors[elemKey] = value
+								if inMap then
+									writes[writeCount + 1] = barKey
+									writes[writeCount + 2] = elemKey
+									writes[writeCount + 3] = value
+									writeCount = writeCount + 3
+								end
 								if targetFlags then
 									targetFlags[elemKey] = true
+									flags[flagCount + 1] = barKey
+									flags[flagCount + 2] = elemKey
+									flagCount = flagCount + 2
 								end
 							end
 						end
@@ -1669,6 +1795,8 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	if changed then
 		resolved.version = resolved.version + 1
 	end
+	record.writeCount, record.flagCount, record.callerKeyCount = writeCount, flagCount, callerKeyCount
+	record.valid = true
 end
 
 ---Where a resolved gradient steps, as a fraction of the resource: the step its spec published, else the overcap threshold.
@@ -1849,6 +1977,7 @@ function TRB.Functions.Color:ClearResolvedText()
 	textWritten = false
 	previousTextWritten = false
 	textGradientActive = false
+	passRecord.valid = false
 	TRB.Functions.BarText:InvalidateLookupMemoization()
 end
 
@@ -1874,11 +2003,17 @@ function TRB.Functions.Color:GetResolvedIndicators(barKey)
 	return resolved[barKey] or resolved.userBars[barKey]
 end
 
+---Makes the next pass resolve again, for a row edited in place outside the options window.
+function TRB.Functions.Color:InvalidateIndicatorPass()
+	passRecord.valid = false
+end
+
 ---Names the custom bars Color Indicators can target right now: the displayed spec's.
 ---@param barKeys string[]
 function TRB.Functions.Color:SetUserBarTargets(barKeys)
 	local userBars = TRB.Data.resolvedIndicators.userBars
 	wipe(userBars)
+	passRecord.valid = false
 	for i = 1, #barKeys do
 		userBars[barKeys[i]] = {}
 	end

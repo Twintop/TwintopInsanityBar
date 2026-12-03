@@ -296,6 +296,8 @@ function M.install(opts)
 	G.GameTooltip.NumLines = retZero
 	G.SettingsTooltip = G.GameTooltip
 	G.ColorPickerFrame = newFrame("Frame", "ColorPickerFrame")
+	-- Hidden until a swatch opens it, as in game.
+	G.ColorPickerFrame:Hide()
 	G.ColorPickerFrame.GetColorRGB = function() return 1, 1, 1 end
 	G.ColorPickerFrame.GetColorAlpha = function() return 1 end
 	G.ColorPickerFrame.SetupColorPickerAndShow = noop

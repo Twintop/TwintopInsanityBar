@@ -222,7 +222,8 @@ function hooks.afterEvents(ctx)
 	Tick()
 	check("a met row paints its fill, border, and background", drv.fills[node] == ROW and drv.borders[node] == ROW and drv.backgrounds[node] == ROW)
 	check("while the end cap is still told the bar's own border color, which it follows the border by", drv.endCapBorders[node] == colors.border.color)
-	shared.indicatorColors.driverRow.targets.gcd = { border = true }
+	-- New row tables: rows are edited in place only while the options window is open.
+	shared.indicatorColors = { driverRow = { enabled = true, color = ROW, targets = { gcd = { border = true } } } }
 	Resolve(true)
 	Tick()
 	check("a row on the border alone leaves the fill and background their own", drv.fills[node] == colors.bar.color and drv.borders[node] == ROW
