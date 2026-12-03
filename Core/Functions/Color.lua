@@ -1423,8 +1423,7 @@ local textPaints = {}
 -- The gradient row on each text color in the last pass, to tell when the set changes.
 local previousTextGradients = {}
 
--- What the last full pass resolved from: while it all still holds, the resolved tables stand, and a pass only writes
--- the caller's own bar colors back.
+-- What the last full pass resolved from; while it holds, a pass only writes the caller's own bar colors back.
 local passRecord = {
 	valid = false,
 	-- The settings edit epoch it was made in; rows are edited in place.
@@ -1443,7 +1442,7 @@ local passRecord = {
 local passCallerKeysSeen = {}
 
 ---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
----TRB.Data.resolvedIndicators; earlier nodeOrder entries win, and every call recomputes the shared bars.
+---TRB.Data.resolvedIndicators; earlier nodeOrder entries win. A pass where no row turned on or off resolves nothing again.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
 ---@param barColorMap table<string, table>? # barKey -> { bar =, border =, background = }, seeded with the spec's unindicated colors; nil when the spec colors its own bars
@@ -2002,6 +2001,11 @@ function TRB.Functions.Color:GetResolvedIndicators(barKey)
 		return nil
 	end
 	return resolved[barKey] or resolved.userBars[barKey]
+end
+
+---Makes the next pass resolve again, for a row edited in place outside the options window.
+function TRB.Functions.Color:InvalidateIndicatorPass()
+	passRecord.valid = false
 end
 
 ---Names the custom bars Color Indicators can target right now: the displayed spec's.

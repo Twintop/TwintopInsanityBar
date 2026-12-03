@@ -4569,6 +4569,10 @@ function TRB.Functions.Threshold:SyncIndicatorColors(className, specName)
 			colorModeMismatches[condition] = (self:IsLineStatic(spec, condition.settingKey) ~= (condition.state == ConditionState.STATIC)) or nil
 			local color = self:GetConditionStateColor(className, specName, condition.settingKey, condition.state)
 			if color ~= nil then
+				if indicator.color ~= color then
+					-- This can run with the options window closed.
+					TRB.Functions.Color:InvalidateIndicatorPass()
+				end
 				indicator.color = color
 				indicator.color2 = color
 			end

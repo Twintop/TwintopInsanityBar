@@ -1,5 +1,4 @@
--- Checks that a Color Indicator pass resolves again whenever anything it resolves from changed, and that a pass where
--- nothing did still hands the caller its bar colors (settings in harness/README.md).
+-- Checks when a Color Indicator pass resolves again, and what a pass that does not still hands its caller (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -115,6 +114,7 @@ function hooks.afterEvents(ctx)
 	Resolves("a row turning off", function() conditions.a = false end)
 	check("and the next row down takes over", ownColors.border == ROW_B and ownColors.bar == BASE and resolved.healthBar.border == nil and resolved.text.current == nil,
 		ownColors.border)
+	check("and the elements only it claimed are claimed no longer", ownFlags.bar == nil and ownFlags.endCap == nil and ownFlags.border == true)
 	Resolves("a row turning on", function() conditions.a = true end)
 	Resolves("a gradient row turning on", function() conditions.g = true end)
 	check("and its gradient is resolved", resolved.gradients.own ~= nil and resolved.gradients.own.background == rows.g)
@@ -164,6 +164,7 @@ function hooks.afterEvents(ctx)
 	character.compositeKey = compositeKey
 	local classSettings = TRB.Data.settings[character.className]
 	local specSettings = classSettings ~= nil and classSettings[character.specName] or nil
+	check("the specialization has settings to replace", classSettings ~= nil and specSettings ~= nil)
 	if classSettings ~= nil and specSettings ~= nil then
 		Resolves("replaced specialization settings", function()
 			local copy = {}
@@ -189,6 +190,33 @@ function hooks.afterEvents(ctx)
 	check("claimed elements missing a bar they had resolve again", ok and full == true, full)
 	seedOwnFlags = true
 	check("and with that bar back", Apply() == true and ownFlags.border == true)
+
+	-- A caller with no color map of its own, between two passes of one that has.
+	Apply()
+	local okBare = pcall(function() Color:ApplyIndicatorColors(shared, conditionMap, nil, nil, unavailable) end)
+	check("a caller with no color map resolves again", okBare and resolved.healthBar.background ~= PROBE and resolved.healthBar.border == ROW_A)
+	resolved.healthBar.background = PROBE
+	okBare = pcall(function() Color:ApplyIndicatorColors(shared, conditionMap, nil, nil, unavailable) end)
+	check("and rests on its next pass", okBare and resolved.healthBar.background == PROBE and resolved.healthBar.border == ROW_A)
+	check("and the caller with one resolves again after it", Apply() == true and ownColors.border == ROW_A, ownColors.border)
+
+	-- A pass that fails partway leaves nothing to rest on.
+	Apply()
+	shared.nodeOrder = { "c", "a", "b", "z" }
+	rows.c.targets = 5
+	check("a pass that errors partway", pcall(Apply) == false)
+	rows.c.targets = { own = { background = true } }
+	Apply()
+	check("is followed by one that resolves again", ownColors.background == ROW_C, ownColors.background)
+	shared.nodeOrder = { "a", "b", "z" }
+	Apply()
+	Resolves("a row edited in place by code that says so", function()
+		rows.a.color = ROW_C
+		Color:InvalidateIndicatorPass()
+	end)
+	check("and its color is read", ownColors.border == ROW_C, ownColors.border)
+	rows.a.color = ROW_A
+	Color:InvalidateIndicatorPass()
 
 	-- Settings edited in place.
 	Apply()
