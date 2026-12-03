@@ -457,6 +457,8 @@ function hooks.afterEvents(ctx)
 			and stepFrame.trbGlows ~= nil and stepFrame.trbGlows.glowC ~= nil)
 		check("and stops once no row claims it", Step({ flat = false }, "healthBar") == 1 and stepFrame.trbGlows == nil)
 		check("then runs no glow pass", Step({ flat = false }, "healthBar") == 0)
+		Step({ flat = true }, "healthBar")
+		check("a glowing node left with no bar sheds its glow", Step({ flat = true }, nil) == 1 and stepFrame.trbGlows == nil)
 		-- Glows resolved for another specialization are no claim, and stop one that runs.
 		check("a claimed glow runs again", Step({ flat = true }, "healthBar") == 1 and stepFrame.trbGlows ~= nil)
 		local resolvedIndicators = TRB.Data.resolvedIndicators

@@ -2328,8 +2328,8 @@ end
 
 ---Applies the per-node Color Indicator effects: Border Glow, and the end cap color (flat or gradient),
 ---which outranks the cap's useBorderColor follow. Call once per node each frame, after ApplyIndicatorColors.
----@param node TRB.Classes.BarNode
----@param barKey string # The indicator target key for this bar (e.g. "insanityBar", "runesBar")
+---@param node TRB.Classes.BarNode?
+---@param barKey string? # The indicator target key for this bar (e.g. "insanityBar", "runesBar")
 ---@param endCapElement string? # A bar with an End Cap per segment: this node's End Cap target element
 ---@param endCapColor string? # With endCapElement: the flat color the bar resolved for that element
 function TRB.Functions.Bar:ApplyNodeIndicators(node, barKey, endCapElement, endCapColor)

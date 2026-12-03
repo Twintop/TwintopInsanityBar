@@ -13,7 +13,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1060](#1060) Improve bar text update performance, primarily for text on hidden bars.
 - [#1061](#1061) Improve Color Indicator update performance while no indicator is changing.
 - [#1063](#1063) Improve bar text update performance for text on showing bars.
-- [#1065](#1065) Improve bar update performance for bars with no Border Glow.
+- [#1065](#1065) Improve resource bar update performance while no Border Glow is active.
 
 ---
 
