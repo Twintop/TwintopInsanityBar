@@ -53,6 +53,8 @@ end
 
 function hooks.afterEvents(ctx)
 	local TRB = ctx.TRB
+	-- This driver edits rows in place, which the game does only while the options window or its color picker is open.
+	desktop.ColorPickerFrame:Show()
 	local stubs = ctx.stubs
 	local errors = 0
 	local function check(label, ok)
