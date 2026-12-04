@@ -250,6 +250,12 @@ end
 ---@type table<string, string>
 local engineTimerTexts = {}
 
+-- Anchor key -> the engine countdown style last built for it, false for none.
+---@type table<string, TRB.AuraEngineTextStyle|false>
+local engineTimerStyles = {}
+local engineTimerStyleVersion = 0
+local engineTimerStyleFields = { "point", "x", "y", "justifyH", "font", "fallbackFont", "size", "flags", "color", "shadowColor", "shadowX", "shadowY" }
+
 ---Whether the aura engine draws this entry's countdown. 12.2 hides a Cooldown Manager buff's remaining time from
 ---addon code in combat, so an entry that is exactly a bar's default timer is handed to the engine there.
 ---@param entry TRB.Classes.Settings.DisplayTextEntry
@@ -4282,12 +4288,6 @@ local function ResolveEntryFont(displayText, e, fallbackFontFace, defaultFontFac
 	return fontFace, fontSize, fontOutline, fontShadow
 end
 
--- Anchor key -> the engine countdown style last built for it, false for none.
----@type table<string, TRB.AuraEngineTextStyle|false>
-local engineTimerStyles = {}
-local engineTimerStyleVersion = 0
-local engineTimerStyleFields = { "point", "x", "y", "justifyH", "font", "fallbackFont", "size", "flags", "color", "shadowColor", "shadowX", "shadowY" }
-
 ---Builds the engine countdown style from the first entry on an anchor that the engine draws.
 ---@param displayText TRB.Classes.Settings.DisplayText
 ---@param anchorKey string
@@ -4308,7 +4308,7 @@ local function BuildEngineTimerStyle(displayText, anchorKey)
 					color = defaultColor
 				end
 			end
-			local hasShadow = fontShadow ~= nil and fontShadow.enabled
+			local shadow = fontShadow ~= nil and fontShadow.enabled and fontShadow or nil
 			return {
 				version = 0,
 				source = e,
@@ -4321,9 +4321,9 @@ local function BuildEngineTimerStyle(displayText, anchorKey)
 				size = fontSize,
 				flags = fontOutline,
 				color = color or "FFFFFFFF",
-				shadowColor = hasShadow and (fontShadow.color or "FF000000") or nil,
-				shadowX = hasShadow and (fontShadow.xOffset or 1) or nil,
-				shadowY = hasShadow and (fontShadow.yOffset or -1) or nil,
+				shadowColor = shadow and (shadow.color or "FF000000") or nil,
+				shadowX = shadow and (shadow.xOffset or 1) or nil,
+				shadowY = shadow and (shadow.yOffset or -1) or nil,
 			}
 		end
 	end
@@ -4351,13 +4351,14 @@ function TRB.Functions.BarText:GetEngineTimerStyle(displayText, anchorKey)
 	if style == nil or (style and (style.source == nil or not IsEngineDrawnEntry(style.source))) then
 		local built = BuildEngineTimerStyle(displayText, anchorKey)
 		if built ~= nil then
-			local same = style ~= nil and style ~= false
-			if same then
+			local same = false
+			if style then
+				same = true
 				for _, field in ipairs(engineTimerStyleFields) do
 					same = same and style[field] == built[field]
 				end
 			end
-			if same then
+			if style and same then
 				style.source = built.source
 				built = style
 			else

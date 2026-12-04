@@ -381,6 +381,8 @@ local function FillSpecializationCache()
 	specCache.priest_shadow.snapshotData.snapshots[spells.mindDevourer.id] = TRB.Classes.Snapshot:New(spells.mindDevourer)
 	---@type TRB.Classes.Snapshot
 	specCache.priest_shadow.snapshotData.snapshots[spells.mindFlayInsanity.id] = TRB.Classes.Snapshot:New(spells.mindFlayInsanity)
+	-- Empowered Surges grants stacks at random, so they are counted in Lua from SPELL_UPDATE_USES instead.
+	specCache.priest_shadow.snapshotData.snapshots[spells.mindFlayInsanity.id].buff:InitializeProcCharges()
 	---@type TRB.Classes.Snapshot
 	specCache.priest_shadow.snapshotData.snapshots[spells.screamsOfTheVoid.id] = TRB.Classes.Snapshot:New(spells.screamsOfTheVoid)
 	---@type TRB.Classes.Snapshot
@@ -1684,6 +1686,137 @@ local function RefreshVoidform(currentTime)
 	end
 end
 
+-- DIAGNOSTIC (12.2): /trb chargelog tallies what the proc trackers see and decide.
+---@param label string
+---@param a any?
+---@param b any?
+---@param c any?
+local function LogProc(label, a, b, c)
+	local log = TRB.Data.countedChargeLog
+	if log == nil then return end
+	local key = label
+	if a ~= nil then key = key .. " " .. tostring(a) end
+	if b ~= nil then key = key .. " " .. tostring(b) end
+	if c ~= nil then key = key .. " " .. tostring(c) end
+	log[key] = (log[key] or 0) + 1
+end
+
+---Is this Flash Heal or a spell that takes its button? Surge of Light counts, glows, and is spent on whichever holds it.
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
+---@param spellId integer?
+---@return boolean
+local function IsFlashHealSpell(spells, spellId)
+	return spellId ~= nil and (spellId == spells.flashHeal.id
+		or (spells.shadowMend ~= nil and spellId == spells.shadowMend.id)
+		or (spells.benediction ~= nil and spellId == spells.benediction.id))
+end
+
+---Does this cast burn a Surge of Light charge when one is up?
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
+---@param spellId integer
+---@return boolean
+local function SpendsSurgeOfLight(spells, spellId)
+	return IsFlashHealSpell(spells, spellId)
+		or (spells.prayerOfHealing ~= nil and spellId == spells.prayerOfHealing.id and talents:IsTalentActive(spells.spiritwell))
+end
+
+---How many times Power Surge repeats a Halo.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells
+---@return integer
+local function GetPowerSurgePulses(spells)
+	if not talents:IsTalentActive(spells.powerSurge) then
+		return 0
+	end
+
+	local pulses = math.floor(spells.powerSurge.duration / spells.powerSurge.tickRate)
+	if talents:IsTalentActive(spells.energyConservation) then
+		pulses = pulses + spells.energyConservation.ticks
+	end
+	return pulses
+end
+
+---Everything creating a Halo grants in Holy. Apotheosis creates the first as it starts, and Power Surge repeats it.
+---@param currentTime number # When Apotheosis was cast
+local function CreateHalos_Holy(currentTime)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	local snapshots = TRB.Data.snapshotData.snapshots
+	if not talents:IsTalentActive(spells.halo) then
+		return
+	end
+
+	local function HaloTick()
+		if talents:IsTalentActive(spells.sustainedPotency) then
+			if snapshots[spells.apotheosis.id].buff.isActive then
+				snapshots[spells.apotheosis.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
+			else
+				snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
+			end
+		end
+
+		if talents:IsTalentActive(spells.voiceOfHarmony) then
+			local targetSpell = spells.holyWordSanctify
+			if talents:IsTalentActive(spells.ultimateSerenity) then
+				targetSpell = spells.holyWordSerenity
+			end
+
+			local cooldown = snapshots[targetSpell.id].cooldown
+			if cooldown.onCooldown then
+				cooldown:ReduceCooldown(CalculateHolyWordCooldown(spells.halo.holyWordReduction))
+			end
+		end
+	end
+
+	HaloTick()
+
+	-- Death wipes the tracked buffs; pending pulses must not re-arm them.
+	local deathCountAtCast = Character:GetDeathCount()
+	for pulse = 1, GetPowerSurgePulses(spells) do
+		C_Timer.After(spells.powerSurge.tickRate * pulse, function()
+			if Character:GetDeathCount() == deathCountAtCast then
+				HaloTick()
+			end
+		end)
+	end
+end
+
+---Everything creating a Halo grants in Shadow. Voidform creates the first as it starts, and Power Surge repeats it.
+---@param currentTime number # When Voidform was cast
+local function CreateHalos_Shadow(currentTime)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	local snapshots = TRB.Data.snapshotData.snapshots
+	if not talents:IsTalentActive(spells.halo) then
+		return
+	end
+
+	-- Manifested Power's Mind Flay: Insanity is not granted here: it arrives as its own SPELL_UPDATE_USES.
+	local function HaloTick()
+		if talents:IsTalentActive(spells.sustainedPotency) then
+			RefreshVoidform(GetTime())
+			if snapshots[spells.voidform.id].buff.isActive then
+				snapshots[spells.voidform.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
+			else
+				snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
+			end
+		end
+
+		if talents:IsTalentActive(spells.resonantEnergy) then
+			snapshots[spells.resonantEnergy.id].buff:AddStackOrInitializeCustom(spells.resonantEnergy.duration, currentTime, true)
+		end
+	end
+
+	HaloTick()
+
+	-- Death wipes the tracked buffs; pending pulses must not re-arm them.
+	local deathCountAtCast = Character:GetDeathCount()
+	for pulse = 1, GetPowerSurgePulses(spells) do
+		C_Timer.After(spells.powerSurge.tickRate * pulse, function()
+			if Character:GetDeathCount() == deathCountAtCast then
+				HaloTick()
+			end
+		end)
+	end
+end
+
 ---Handles UNIT_SPELLCAST_ events for the class
 ---@param event trbSpellCastType
 ---@param spellId integer
@@ -1705,12 +1838,13 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 
 	if (TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2) and event == "UNIT_SPELLCAST_SUCCEEDED" then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]]
-		if spells.flashHeal ~= nil and spellId == spells.flashHeal.id then
+		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
+		if spells.flashHeal ~= nil and SpendsSurgeOfLight(spells, spellId) then
 			local snapshot = spells.surgeOfLight and snapshotData.snapshots
 				and snapshotData.snapshots[spells.surgeOfLight.id]
 			if snapshot ~= nil then
 				snapshot.buff:ArmProcSpend(currentTime)
+				LogProc("surge cast", spellId, snapshot.buff.procSpendArmed == currentTime and "arms a spend" or "finds no charge to spend")
 			end
 		end
 	end
@@ -1783,64 +1917,7 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 			UpdateCastingResourceFinal_Holy()
 		elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
 		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.halo.id then
-				if talents:IsTalentActive(spells.manifestedPower) then
-					--TODO: Clean this up into something more automated
-					if talents:IsTalentActive(spells.powerSurge) then
-						local function SustainedPotencyStack()
-							if talents:IsTalentActive(spells.sustainedPotency) then
-								if snapshots[spells.apotheosis.id].buff.isActive then
-									snapshots[spells.apotheosis.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
-								else
-									snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
-								end
-							end
-
-							if talents:IsTalentActive(spells.voiceOfHarmony) then
-								local targetSpell = spells.holyWordSanctify
-								local cooldown = snapshots[targetSpell.id].cooldown
-
-								if talents:IsTalentActive(spells.ultimateSerenity) then
-									targetSpell = spells.holyWordSerenity
-									cooldown = snapshots[targetSpell.id].cooldown
-								end
-
-								if cooldown.onCooldown then
-									local cdrAmount = CalculateHolyWordCooldown(spells.halo.holyWordReduction)
-									cooldown:ReduceCooldown(cdrAmount)
-								end
-							end
-						end
-
-						SustainedPotencyStack()
-
-						-- Death wipes the tracked buffs; pending pulses must not re-arm them.
-						local deathCountAtCast = Character:GetDeathCount()
-						C_Timer.After(0, function()
-							C_Timer.After(spells.powerSurge.tickRate, function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								SustainedPotencyStack()
-							end)
-							C_Timer.After((spells.powerSurge.tickRate * 2), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								SustainedPotencyStack()
-							end)
-							if talents:IsTalentActive(spells.energyConservation) then
-								C_Timer.After((spells.powerSurge.tickRate * 3), function()
-									if Character:GetDeathCount() ~= deathCountAtCast then
-										return
-									end
-									SustainedPotencyStack()
-								end)
-							end
-						end)
-					end
-				end
-			elseif spellId == spells.apotheosis.id then
+			if spellId == spells.apotheosis.id then
 				local duration = spells.apotheosis.duration + snapshots[spells.sustainedPotency.id].buff.applications * spells.sustainedPotency.attributes.durationMod
 
 				if talents:IsTalentActive(spells.eternalSanctity) then
@@ -1861,6 +1938,8 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 					hwCooldown:GetRemainingTime(currentTime)
 					hwCooldown:GainCharge(hwCooldown.remaining, CalculateHolyWordDuration(hwSpell))
 				end
+
+				CreateHalos_Holy(currentTime)
 			elseif spellId == spells.holyWordSerenity.id then
 				snapshots[spells.holyWordSerenity.id].cooldown:SpendCharge(CalculateHolyWordDuration(spells.holyWordSerenity))
 			elseif spellId == spells.holyWordSanctify.id then
@@ -1944,9 +2023,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				if talents:IsTalentActive(spells.lightweaver) then
 					snapshots[spells.lightweaver.id].buff:RemoveStack()
 				end
-			elseif spellId == spells.halo.id and talents:IsTalentActive(spells.voiceOfHarmony) and not talents:IsTalentActive(spells.powerSurge) then
-				-- If Power Surge is talented, Halo CDR gets handled above.
-				cdrSpell = spells.halo
 			elseif spellId == spells.prayerOfMending.id and talents:IsTalentActive(spells.voiceOfHarmony) then
 				cdrSpell = spells.prayerOfMending
 			end
@@ -1992,6 +2068,10 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 			elseif spellId == spells.voidform.id then
 				casting.startTime = currentTime
 				casting.resourceRaw = spells.voidform.resource
+				-- Voidform creates a Halo as it starts, which generates Insanity of its own.
+				if talents:IsTalentActive(spells.halo) then
+					casting.resourceRaw = casting.resourceRaw + spells.halo.resource
+				end
 				casting.spellId = spells.voidform.id
 				casting.icon = spells.voidform.icon
 			elseif spellId == spells.mindgames.id then
@@ -1999,11 +2079,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				casting.resourceRaw = spells.mindgames.resource
 				casting.spellId = spells.mindgames.id
 				casting.icon = spells.mindgames.icon
-			elseif spellId == spells.halo.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.halo.resource
-				casting.spellId = spells.halo.id
-				casting.icon = spells.halo.icon
 			elseif spellId == spells.voidBlast.id then
 				casting.startTime = currentTime
 				if talents:IsTalentActive(spells.voidInfusion) then
@@ -2036,7 +2111,8 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				casting.resourceRaw = spells.mindFlayInsanity.resource
 				casting.icon = spells.mindFlayInsanity.icon
 
-				snapshots[spells.mindFlayInsanity.id].buff:RemoveStack()
+				snapshots[spells.mindFlayInsanity.id].buff:ArmProcSpend(currentTime)
+				LogProc("mfi channel", snapshots[spells.mindFlayInsanity.id].buff.procSpendArmed == currentTime and "arms a spend" or "finds no stack to spend")
 			elseif spellId == spells.voidTorrent.id then
 				casting.spellId = spells.voidTorrent.id
 				casting.startTime = currentTime
@@ -2052,67 +2128,7 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 			end
 			UpdateCastingResourceFinal_Shadow()
 		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.halo.id then
-				-- Everything Halo grants per tick, so the cast and each Power Surge pulse stay in step.
-				local function HaloTick()
-					if talents:IsTalentActive(spells.sustainedPotency) then
-						RefreshVoidform(GetTime())
-						if snapshots[spells.voidform.id].buff.isActive then
-							snapshots[spells.voidform.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
-						else
-							snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
-						end
-					end
-
-					if talents:IsTalentActive(spells.resonantEnergy) then
-						snapshots[spells.resonantEnergy.id].buff:AddStackOrInitializeCustom(spells.resonantEnergy.duration, currentTime, true)
-					end
-				end
-
-				HaloTick()
-				if talents:IsTalentActive(spells.manifestedPower) or talents:IsTalentActive(spells.sustainedPotency) or talents:IsTalentActive(spells.resonantEnergy) then
-					if talents:IsTalentActive(spells.manifestedPower) then
-						snapshots[spells.mindFlayInsanity.id].buff:InitializeCustom(spells.mindFlayInsanity.duration, currentTime, true)
-					end
-
-					--TODO: Clean this up into something more automated
-					if talents:IsTalentActive(spells.powerSurge) then
-						-- Death wipes the tracked buffs; pending pulses must not re-arm them.
-						local deathCountAtCast = Character:GetDeathCount()
-						C_Timer.After(0, function()
-							C_Timer.After(spells.powerSurge.tickRate, function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + spells.powerSurge.tickRate, true)
-								end
-								HaloTick()
-							end)
-							C_Timer.After((spells.powerSurge.tickRate * 2), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + (spells.powerSurge.tickRate * 2), true)
-								end
-								HaloTick()
-							end)
-							if talents:IsTalentActive(spells.energyConservation) then
-								C_Timer.After((spells.powerSurge.tickRate * 3), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + (spells.powerSurge.tickRate * 3), true)
-								end
-								HaloTick()
-								end)
-							end
-						end)
-					end
-				end
-			elseif spellId == spells.voidform.id then
+			if spellId == spells.voidform.id then
 				local duration = spells.voidform.duration + snapshots[spells.sustainedPotency.id].buff.applications * spells.sustainedPotency.attributes.durationMod
  				snapshots[spells.sustainedPotency.id].buff:Reset()
 
@@ -2120,11 +2136,8 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				snapshots[spells.voidform.id].buff.attributes["swmCasts"] = 0
 				StartPausedIfOutOfCombat(snapshots[spells.voidform.id].buff)
 
-				local voidVolleyCharges = spells.voidVolley.attributes.voidformCharges
-				if talents:IsTalentActive(spells.improvedVoidform) then
-					voidVolleyCharges = voidVolleyCharges + spells.voidVolley.attributes.improvedVoidformCharges
-				end
-				AddVoidVolleyCharges(voidVolleyCharges)
+				AddVoidVolleyCharges(spells.voidVolley.attributes.voidformCharges)
+				CreateHalos_Shadow(currentTime)
 			elseif spellId == spells.voidVolley.castId then
 				snapshots[spells.voidVolley.id].buff:RemoveStack()
 			elseif spellId == spells.shadowWordMadness.castId then
@@ -2142,16 +2155,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Priest.ShadowSpells.midnightSeason2SetKey, 4) then
 					AddVoidVolleyCharges(spells.voidVolley.attributes.tentacleSlamCharges)
 				end
-
-				if talents:IsTalentActive(spells.screamsOfTheVoid) and talents:IsTalentActive(spells.maddeningTentacles) then
-					local deathCountAtCast = Character:GetDeathCount()
-					C_Timer.After((spells.tentacleSlam.attributes.delay), function()
-						if Character:GetDeathCount() ~= deathCountAtCast then
-							return
-						end
-						snapshots[spells.screamsOfTheVoid.id].buff:AddTimeOrInitializeCustom(spells.screamsOfTheVoid.duration, currentTime+spells.tentacleSlam.attributes.delay)
-					end)
-				end
 			elseif spellId == spells.voidBlast.id then
 				snapshots[spells.entropicRift.id].buff:GetRemainingTime(currentTime) -- Force update of remaining time before checking
 				if talents:IsTalentActive(spells.darkeningHorizon) and snapshots[spells.entropicRift.id].buff.isActive and snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] > 0 then
@@ -2162,11 +2165,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 		end
 	end
 end
-
--- One overlay artwork per Surge of Light stack (see overlayIds on the spell definition). The set
--- only answers "is any stack still up", which is what separates a full loss from a spend.
----@type table<integer, boolean>
-local surgeOfLightVisibleOverlays = {}
 
 ---@param snapshotData TRB.Classes.SnapshotData
 ---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
@@ -2225,7 +2223,6 @@ end
 ---Drops everything the manual tracker banked. Manual tracking only runs while a healer spec is
 ---played, so anything held over a spec change is stale.
 local function ResetSurgeOfLightTracking()
-	wipe(surgeOfLightVisibleOverlays)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
 	local snapshot = spells and spells.surgeOfLight and snapshotData.snapshots
@@ -2240,20 +2237,35 @@ local function ResetSurgeOfLightTracking()
 	TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight2")
 end
 
----Every Surge of Light stack change fires SPELL_UPDATE_USES on Flash Heal, not on the buff itself.
+-- When the last Surge of Light stack change was counted, so its other buttons' events are not counted again.
+---@type number?
+local surgeOfLightEventAt = nil
+
+---Every Surge of Light stack change fires SPELL_UPDATE_USES on Flash Heal's button, not on the buff itself.
 ---@param spellId integer?
-local function HandleSurgeOfLightEvent(spellId)
+---@param baseSpellId integer?
+local function HandleSurgeOfLightEvent(spellId, baseSpellId)
 	if TRB.Data.character.specId ~= 1 and TRB.Data.character.specId ~= 2 then return end
 
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
 	if not (spells and spells.flashHeal and spells.surgeOfLight) then return end
-	if spellId ~= spells.flashHeal.id then return end
+	-- The event names the button by Flash Heal or by what replaced it.
+	if not IsFlashHealSpell(spells, spellId) and baseSpellId ~= spells.flashHeal.id then return end
 
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshot = snapshotData and snapshotData.snapshots and snapshotData.snapshots[spells.surgeOfLight.id]
 	if snapshot == nil then return end
 
+	-- One change can arrive once per name in the same frame.
+	local currentTime = GetTime()
+	if surgeOfLightEventAt == currentTime then
+		LogProc("surge skips uses", spellId, "same frame")
+		return
+	end
+	surgeOfLightEventAt = currentTime
+
 	local outcome = snapshot.buff:HandleProcChargeEvent()
+	LogProc("surge counts a", outcome, "to", GetSurgeOfLightStacks(snapshotData, spells))
 	if outcome == "spend" or outcome == "expire" then
 		-- The Holy Word CDR path reads the buff on UNIT_SPELLCAST_SUCCEEDED, which can land after
 		-- this; the grace keeps the cast that burned the charge from missing it.
@@ -2266,6 +2278,81 @@ local function HandleSurgeOfLightEvent(spellId)
 
 	TRB.Data.lookupDirty = true
 	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Is a Flash Heal button other than this one glowing?
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
+---@param spellId integer
+---@return boolean
+local function IsAnotherFlashHealSpellLit(spells, spellId)
+	local IsSpellOverlayed = C_SpellActivationOverlay.IsSpellOverlayed
+	return (spellId ~= spells.flashHeal.id and IsSpellOverlayed(spells.flashHeal.id))
+		or (spells.shadowMend ~= nil and spellId ~= spells.shadowMend.id and IsSpellOverlayed(spells.shadowMend.id))
+		or (spells.benediction ~= nil and spellId ~= spells.benediction.id and IsSpellOverlayed(spells.benediction.id))
+		or false
+end
+
+---Flash Heal's button glows while any Surge of Light charge is up, which is what separates a full loss from a spend.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleSurgeOfLightGlowEvent(spellId, isShow)
+	if TRB.Data.character.specId ~= 1 and TRB.Data.character.specId ~= 2 then return end
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
+	if spellId == nil or not IsFlashHealSpell(spells, spellId) then return end
+
+	local snapshot = TRB.Data.snapshotData.snapshots[spells.surgeOfLight.id]
+	if snapshot ~= nil then
+		-- A hide for one name can leave another lit, as when Benediction gives the button back to Flash Heal.
+		snapshot.buff:SetProcOverlay(isShow or IsAnotherFlashHealSpellLit(spells, spellId))
+		LogProc("surge glow", isShow and "show" or "hide", spellId, snapshot.buff.procOverlayActive and "leaves it lit" or "leaves it unlit")
+	end
+end
+
+---Every Mind Flay: Insanity stack change fires SPELL_UPDATE_USES on the spell whose button counts them.
+---@param spellId integer?
+local function HandleMindFlayInsanityEvent(spellId)
+	if TRB.Data.character.specId ~= 3 then return end
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	-- The event names Mind Flay's button by its override or by its base.
+	if spellId ~= spells.mindFlayInsanity.castId and spellId ~= spells.mindFlay.id then return end
+
+	local snapshot = TRB.Data.snapshotData.snapshots[spells.mindFlayInsanity.id]
+	if snapshot == nil then return end
+
+	local outcome = snapshot.buff:HandleProcChargeEvent()
+	LogProc("mfi counts a", outcome, "to", snapshot.buff.isActive and snapshot.buff.applications or 0)
+
+	TRB.Data.lookupDirty = true
+	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Mind Flay glows while any Mind Flay: Insanity stack is up, which is what separates a full loss from a spend.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleMindFlayInsanityGlowEvent(spellId, isShow)
+	if TRB.Data.character.specId ~= 3 then return end
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	if spellId ~= spells.mindFlay.id then return end
+
+	local snapshot = TRB.Data.snapshotData.snapshots[spells.mindFlayInsanity.id]
+	if snapshot ~= nil then
+		snapshot.buff:SetProcOverlay(isShow)
+	end
+end
+
+---Shadowy Insight shows as Mind Blast's glow.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleShadowyInsightGlowEvent(spellId, isShow)
+	if TRB.Data.character.specId ~= 3 then return end
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	if spellId ~= spells.mindBlast.id then return end
+
+	TRB.Data.snapshotData.attributes.shadowyInsightActive = isShow
 end
 
 ---Epiphany follows Prayer of Mending's glow, the only sign of it in combat.
@@ -2333,33 +2420,25 @@ local function HandleSpellEvents(self, event, ...)
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local spellId = ...
-		if issecretvalue(spellId) then return end
-		HandleEpiphanyGlowEvent(spellId, event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-	elseif event == "SPELL_UPDATE_USES" then
-		local spellId = ...
-		HandleSurgeOfLightEvent(spellId)
-	elseif event == "SPELL_ACTIVATION_OVERLAY_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		local isShow = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
-		if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
-			-- Flag only: a hide-all carries no spell id and is always followed by a re-show of whatever is
-			-- still up, and leaving the stack count to SPELL_UPDATE_USES keeps a misread from wiping it.
-			if spellId ~= nil and spells.surgeOfLight.attributes.overlayIds[spellId] then
-				surgeOfLightVisibleOverlays[spellId] = isShow or nil
-				local surgeOfLightSnapshot = snapshotData.snapshots[spells.surgeOfLight.id]
-				if surgeOfLightSnapshot ~= nil then
-					surgeOfLightSnapshot.buff:SetProcOverlay(next(surgeOfLightVisibleOverlays) ~= nil)
-				end
-			end
-		elseif TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-			if spellId == spells.shadowyInsight.id then
-				snapshotData.attributes.shadowyInsightActive = isShow
-			end
+		if issecretvalue(spellId) then
+			LogProc("glow with a secret id")
+			return
 		end
+		local isShow = event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
+		LogProc(isShow and "glow show" or "glow hide", spellId)
+		HandleEpiphanyGlowEvent(spellId, isShow)
+		HandleSurgeOfLightGlowEvent(spellId, isShow)
+		HandleShadowyInsightGlowEvent(spellId, isShow)
+		HandleMindFlayInsanityGlowEvent(spellId, isShow)
+	elseif event == "SPELL_UPDATE_USES" then
+		local spellId, baseSpellId = ...
+		if issecretvalue(spellId) or issecretvalue(baseSpellId) then
+			LogProc("uses with a secret id")
+			return
+		end
+		LogProc("uses", spellId, baseSpellId ~= nil and "base" or nil, baseSpellId)
+		HandleSurgeOfLightEvent(spellId, baseSpellId)
+		HandleMindFlayInsanityEvent(spellId)
 	elseif event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
 		local spellId, rSpellId = ...
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
@@ -2397,33 +2476,24 @@ local spellEventFrame = CreateFrame("Frame")
 spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
 
 function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	-- Every specialization has a proc that shows only as a button glow.
+	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	spellEventFrame:RegisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
-	-- Surge of Light is a healer proc; toggled both ways because EventRegistration reaches here
-	-- without a DisableEvents() first when moving between supported specs.
-	if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 then
-		spellEventFrame:RegisterEvent("SPELL_UPDATE_USES")
-	else
-		spellEventFrame:UnregisterEvent("SPELL_UPDATE_USES")
-	end
-	-- Prayer of Mending's charges and Epiphany are Holy's alone, toggled both ways for the same reason.
+	-- Surge of Light and Mind Flay: Insanity count their stacks from it.
+	spellEventFrame:RegisterEvent("SPELL_UPDATE_USES")
+	-- Prayer of Mending's charges and Epiphany are Holy's alone; toggled both ways because EventRegistration
+	-- reaches here without a DisableEvents() first when moving between supported specs.
 	if TRB.Data.character.specId == 2 then
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	else
 		spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
 		spellEventFrame:UnregisterEvent("SPELL_UPDATE_CHARGES")
-		spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-		spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	end
 end
 
 function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
 	spellEventFrame:UnregisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
 	spellEventFrame:UnregisterEvent("SPELL_UPDATE_USES")
 	spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
@@ -2451,6 +2521,7 @@ local function UpdateSnapshot_Healers()
 		local outcome = surgeOfLight.buff:RefreshProcCharges()
 		if outcome ~= nil then
 			TRB.Data.lookupDirty = true
+			LogProc("surge settles with a", outcome, "to", GetSurgeOfLightStacks(TRB.Data.snapshotData, spells))
 			if outcome == "expire" then
 				TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight")
 				TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight2")
@@ -2622,7 +2693,11 @@ local function UpdateSnapshot_Shadow()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
 
-	snapshots[spells.mindFlayInsanity.id].buff:GetRemainingTime(currentTime)
+	local mindFlayInsanityOutcome = snapshots[spells.mindFlayInsanity.id].buff:RefreshProcCharges(currentTime)
+	if mindFlayInsanityOutcome ~= nil then
+		TRB.Data.lookupDirty = true
+		LogProc("mfi settles with a", mindFlayInsanityOutcome, "to", snapshots[spells.mindFlayInsanity.id].buff.isActive and snapshots[spells.mindFlayInsanity.id].buff.applications or 0)
+	end
 	snapshots[spells.sustainedPotency.id].buff:GetRemainingTime(currentTime)
 	snapshots[spells.resonantEnergy.id].buff:GetRemainingTime(currentTime)
 	snapshots[spells.voidVolley.id].buff:GetRemainingTime(currentTime)
@@ -4043,7 +4118,6 @@ function TRB.Functions.Class:HideResourceBar(force)
 end
 
 function TRB.Functions.Class:ResetProcsOnDeath()
-	wipe(surgeOfLightVisibleOverlays)
 	local snapshotData = TRB.Data.snapshotData
 	if snapshotData and snapshotData.attributes then
 		snapshotData.attributes.surgeOfLightActiveGrace = false
@@ -4058,6 +4132,14 @@ function TRB.Functions.Class:ResetProcsOnDeath()
 			TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight2")
 		end
 		snapshotData.attributes.shadowyInsightActive = false
+		if TRB.Data.character.specId == 3 then
+			local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
+			local mindFlayInsanitySnapshot = spells and spells.mindFlayInsanity and snapshotData.snapshots and snapshotData.snapshots[spells.mindFlayInsanity.id]
+			if mindFlayInsanitySnapshot then
+				mindFlayInsanitySnapshot.buff:Reset()
+				mindFlayInsanitySnapshot.buff:ResetProcCharges()
+			end
+		end
 		if TRB.Data.character.specId == 2 then
 			local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
 			local benedictionSnapshot = spells and spells.benediction and snapshotData.snapshots and snapshotData.snapshots[spells.benediction.id]

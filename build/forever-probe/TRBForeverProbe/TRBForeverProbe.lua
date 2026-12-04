@@ -1,4 +1,4 @@
----@diagnostic disable: undefined-global, deprecated -- every probe targets APIs that may not exist on this client
+---@diagnostic disable: undefined-global, undefined-field, deprecated -- every probe targets APIs that may not exist on this client
 -- TRB Forever Probe: a throwaway addon that records what the client exposes so the Forever, Classic, and TBC flavors
 -- of Twintop's Resource Bar can be built on facts instead of guesses. Install it alone in the Forever, Classic, or TBC
 -- client's AddOns folder, log in on one character per class, and run /trbprobe. Results open in a
@@ -1534,12 +1534,83 @@ local function RunDescription(spellId)
 	ShowResults("TRB Probe description " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
 end
 
-local validOptions = "/trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe procs <spell ids...>: which plain signals mark a proc's gains, spends, and end in combat.
+local procsFrame = CreateFrame("Frame")
+local procsState = nil
+
+---"<id> <name>" for a readable spell id.
+local function ProcSpellText(spellId)
+	if spellId == nil then return "none" end
+	if IsSecret(spellId) then return "secret" end
+	return spellId .. " " .. SpellName(spellId)
+end
+
+procsFrame:SetScript("OnEvent", function(_, event, a, b, c)
+	local state = procsState
+	if state == nil or not InCombatLockdown() then return end
+	local now = GetTime()
+	local function Bump(key) state.tally[key] = (state.tally[key] or 0) + 1 end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if IsSecret(c) then return end
+		-- Every cast is remembered, so a signal can name what it followed; only watched casts are counted.
+		state.castAt, state.castName = now, SpellName(c)
+		if not state.ids[c] then return end
+		Bump("cast " .. ProcSpellText(c))
+	else
+		local after = (state.castAt ~= nil and now - state.castAt <= 0.5) and (" after " .. state.castName) or " with no cast near"
+		if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+			Bump("glow show " .. ProcSpellText(a) .. after)
+		elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+			Bump("glow hide " .. ProcSpellText(a) .. after)
+		elseif event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
+			Bump("override " .. ProcSpellText(a) .. " -> " .. ProcSpellText(b) .. after)
+		else
+			-- These two fire for every spell, so only the watched ones are counted.
+			if IsSecret(a) or not state.ids[a] then return end
+			Bump(event .. " " .. ProcSpellText(a) .. after)
+		end
+	end
+	-- What the two polled reads say at each counted signal: whether they are plain, and whether they flip.
+	for _, id in ipairs(state.order) do
+		local okOverlay, overlayed = pcall(C_SpellActivationOverlay.IsSpellOverlayed, id)
+		Bump("IsSpellOverlayed " .. id .. " " .. (not okOverlay and ShortError(overlayed) or IsSecret(overlayed) and "secret" or tostring(overlayed)))
+		local okOverride, override = pcall(C_Spell.GetOverrideSpell, id)
+		Bump("GetOverrideSpell " .. id .. " " .. (not okOverride and ShortError(override) or IsSecret(override) and "secret" or override == id and "itself" or tostring(override)))
+	end
+end)
+
+---@param ids integer[]
+local function ToggleProcsLog(ids)
+	if procsState == nil then
+		procsState = { ids = {}, order = ids, tally = {} }
+		local names = {}
+		for i, id in ipairs(ids) do
+			procsState.ids[id] = true
+			names[i] = ProcSpellText(id)
+		end
+		procsState.names = table.concat(names, ", ")
+		procsFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+		procsFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+		procsFrame:RegisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
+		procsFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+		procsFrame:RegisterEvent("SPELL_UPDATE_USES")
+		procsFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		Chat(string.format("procs log ON for %s. In combat, gain the proc several times, spend it, and let it run out once, then /trbprobe procs again.", procsState.names))
+	else
+		procsFrame:UnregisterAllEvents()
+		local summary = string.format("procs (%s): %s", procsState.names, TallyText(procsState.tally))
+		procsState = nil
+		Chat(summary)
+		ShowResults("TRB Probe procs " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+	end
+end
+
+local validOptions = "/trbprobe procs <spell ids>, /trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 	local option, argument = strsplit(" ", strtrim(msg or ""):lower(), 2)
-	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and option ~= "description" and argument ~= nil then
+	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and option ~= "description" and option ~= "procs" and argument ~= nil then
 		print("|cFFFF0000TRB Forever Probe:|r '" .. option .. "' takes no argument. Valid: " .. validOptions)
 		return
 	end
@@ -1571,6 +1642,20 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = RunAuraDuration
 	elseif option == "stacks" then
 		fn = RunStacks
+	elseif option == "procs" then
+		local ids = {}
+		for id in (argument or ""):gmatch("%d+") do
+			ids[#ids + 1] = tonumber(id)
+		end
+		if procsState ~= nil and #ids > 0 then
+			print("|cFFFF0000TRB Forever Probe:|r a procs log is running; type /trbprobe procs with no IDs to stop it first.")
+			return
+		end
+		if procsState == nil and #ids == 0 then
+			print("|cFFFF0000TRB Forever Probe:|r procs needs the spell IDs to watch, such as /trbprobe procs 2061 114255. Run it again with no IDs to stop.")
+			return
+		end
+		fn = function() ToggleProcsLog(ids) end
 	elseif option == "description" then
 		local spellId = tonumber(argument)
 		if spellId == nil then

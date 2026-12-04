@@ -64,12 +64,7 @@ function TRB.Classes.Mainline.Priest.HealerSpells:New()
 		talentId = 109186,
 		isBuff = true,
 		duration = 20,
-		maxStacks = 2,
-		-- One screen overlay per stack; used only to tell a full loss from a spend
-		overlayIds = {
-			[114255] = true,
-			[128654] = true
-		}
+		maxStacks = 2
 	})
 
 	-- Priest Class Talent Abilities
@@ -108,6 +103,7 @@ end
 ---@field public brightPupil TRB.Classes.SpellBase
 ---@field public evangelism TRB.Classes.SpellBase
 ---@field public harshDiscipline TRB.Classes.SpellBase
+---@field public shadowMend TRB.Classes.SpellBase
 ---@field public masterTheDarkness TRB.Classes.SpellBase
 ---@field public masterTheDarkness2 TRB.Classes.SpellBase
 ---@field public masterTheDarkness3 TRB.Classes.SpellBase
@@ -152,6 +148,12 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells:New()
 		isBuff = true,
 		duration = 30,
 		maxStacks = 2
+	})
+	-- Takes Flash Heal's button, so Surge of Light counts, glows, and is spent on it.
+	self.shadowMend = TRB.Classes.SpellBase:New({
+		id = 186263,
+		talentId = 1252217,
+		isTalent = true
 	})
 
 	-- Voidweaver
@@ -359,8 +361,10 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		holyWordReduction = 6,
 		isTalent = true
 	})
+	-- Apotheosis creates it; it is no longer cast.
 	self.halo = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 120517,
+		talentId = 1322819,
 		isTalent = true,
 		resource = 5,
 		holyWordKey = "holyWordSanctify",
@@ -632,7 +636,6 @@ end
 ---@field public surgeOfInsanity TRB.Classes.SpellBase
 ---@field public vampiricTouch TRB.Classes.SpellBase
 ---@field public voidform TRB.Classes.SpellBase
----@field public improvedVoidform TRB.Classes.SpellBase
 ---@field public ancientMadness TRB.Classes.SpellBase
 ---@field public voidVolley TRB.Classes.SpellBase
 ---@field public crushingVoid TRB.Classes.SpellBase
@@ -650,7 +653,6 @@ end
 ---@field public screamsOfTheVoid TRB.Classes.SpellBase
 ---@field public shadowWordPain TRB.Classes.SpellBase
 ---@field public tentacleSlam TRB.Classes.SpellBase
----@field public maddeningTentacles TRB.Classes.SpellBase
 ---@field public sustainedPotency TRB.Classes.SpellBase
 ---@field public resonantEnergy TRB.Classes.SpellBase
 ---@field public shadowyInsight TRB.Classes.SpellBase
@@ -761,10 +763,6 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		resource = 10,
 		duration = 20
 	})
-	self.improvedVoidform = TRB.Classes.SpellBase:New({
-		id = 341240,
-		isTalent = true
-	})
 	self.ancientMadness = TRB.Classes.SpellBase:New({
 		id = 1231346,
 		isTalent = true,
@@ -780,7 +778,6 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		duration = 30,
 		maxChargesOutOfVoidform = 4,
 		voidformCharges = 3,
-		improvedVoidformCharges = 2,
 		crushingVoidCharges = 1,
 		tentacleSlamCharges = 1
 	})
@@ -796,11 +793,6 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	self.tentacleSlam = TRB.Classes.SpellBase:New({
 		id = 1227280,
 		castId = 1227280,
-		isTalent = true,
-		delay = 0.75
-	})
-	self.maddeningTentacles = TRB.Classes.SpellBase:New({
-		id = 1279353,
 		isTalent = true
 	})
 	self.shadowyInsight = TRB.Classes.SpellBase:New({
@@ -815,8 +807,10 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	})
 
 	-- Archon
+	-- Voidform creates it; it is no longer cast.
 	self.halo = TRB.Classes.SpellBase:New({
 		id = 120644,
+		talentId = 1322819,
 		isTalent = true,
 		resource = 5
 	})
@@ -829,7 +823,8 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		buffId = 391401,
 		castId = 391403,
 		resource = 4,
-		duration = 30
+		duration = 30,
+		maxStacks = 4
 	})
 	self.powerSurge = TRB.Classes.SpellBase:New({
 		id = 453109,

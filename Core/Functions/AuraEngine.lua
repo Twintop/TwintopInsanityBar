@@ -519,7 +519,7 @@ function AuraEngine:Attach(node, unit, filter, ...)
 	-- The countdown's anchor point is set in the initialize window, so a new point needs a new button too.
 	local hasText = style ~= nil
 	if active ~= nil and active.unit == unit and active.filter == filter and active.hasText == hasText
-		and (not hasText or active.textPoint == nil or active.textPoint == style.point) then
+		and (style == nil or active.textPoint == nil or active.textPoint == style.point) then
 		-- The node's fill setters bump its version, so a match skips reading the look back off the widgets.
 		unchanged = active.appearanceVersion == node.appearanceVersion
 		if not unchanged then
@@ -551,7 +551,7 @@ function AuraEngine:Attach(node, unit, filter, ...)
 	appearance = appearance or ReadAppearance(node, scratchAppearance)
 	StoreIds(record, ...)
 
-	local signature = SignatureOf(unit, filter, appearance, hasText) .. (hasText and style.point or "")
+	local signature = SignatureOf(unit, filter, appearance, hasText) .. (style ~= nil and style.point or "")
 	local entry = record.containers[signature]
 	if entry == nil then
 		if record.containerCount >= MAX_CONTAINERS_PER_NODE then
