@@ -585,14 +585,18 @@ function hooks.afterEvents(ctx)
 			CustomBars:Render()
 		end)
 		entry = EntryFor(chargeGroup)
-		check("a secret count is written once, not on every tick, and its bar stays shown", writes == 2 and Shows(entry))
+		-- 12.2 refuses a secret count in a bar, so there the nodes hold the hand count and nothing secret is written.
+		local refused = BarNode.refusesSecretCounts
+		check(refused and "a secret count this client refuses is never written, and its bar stays shown"
+			or "a secret count is written once, not on every tick, and its bar stays shown", writes == (refused and 0 or 2) and Shows(entry))
 		chargeReading.isActive = true
 		stubs.fireEvents("SPELL_UPDATE_CHARGES", ctx.addonName)
 		try("render after a charge event", function()
 			CustomBars:Render()
 			CustomBars:Render()
 		end)
-		check("and again when a charge event says it changed", writes == 4)
+		check(refused and "nor when a charge event says it changed" or "and again when a charge event says it changed",
+			writes == (refused and 0 or 4))
 		chargeReading.isActive = false
 		stubs.fireEvents("SPELL_UPDATE_CHARGES", ctx.addonName)
 		try("render after the recharge ends", function() CustomBars:Render() end)

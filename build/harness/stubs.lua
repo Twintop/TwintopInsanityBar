@@ -322,6 +322,10 @@ function M.install(opts)
 	G.UtilityCooldownViewer = newFrame("Frame", "UtilityCooldownViewer")
 	G.BuffIconCooldownViewer = newFrame("Frame", "BuffIconCooldownViewer")
 	G.BuffBarCooldownViewer = newFrame("Frame", "BuffBarCooldownViewer")
+	-- A viewer always lists its items; only a refused call fails, which the index takes as the client blocking it.
+	for _, viewer in ipairs({ G.EssentialCooldownViewer, G.UtilityCooldownViewer, G.BuffIconCooldownViewer, G.BuffBarCooldownViewer }) do
+		viewer.GetItemFrames = retEmpty
+	end
 	for _, fontName in ipairs({ "GameFontNormal", "GameFontHighlight", "GameFontHighlightSmall", "GameFontGreenSmall", "GameFontNormalSmall", "GameFontWhite", "GameFontDisableSmallLeft", "GameFontHighlightSmallLeft", "GameFontNormalSmallLeft", "GameFontNormalLarge", "GameFontHighlightLarge", "GameFontDisable", "GameFontRed", "NumberFontNormal", "ChatFontNormal", "GameTooltipText", "GameFontNormalHuge", "SystemFont_Shadow_Med1", "GameFontNormalMed3" }) do
 		G[fontName] = newFrame("Font", fontName)
 	end
@@ -826,6 +830,13 @@ function M.install(opts)
 			G[name] = nil
 			absentGlobals[name] = true
 		end
+	end
+	-- Only 12.2 (a 1202xx or later TOC) tags its secrets, and addon code checks for the function to tell that client
+	-- apart. A driver's secret is a count or a time unless the driver says otherwise, so nothing carries a tag.
+	if interfaceVersion >= 120200 then
+		G.hassecrettag = retFalse
+	else
+		absentGlobals.hassecrettag = true
 	end
 	-- Only Classic and TBC hand addons the combat log's payload; Forever's and Live's public C_CombatLog lack it.
 	local hasCombatLogPayload = (interfaceVersion >= 11300 and interfaceVersion < 16000) or (interfaceVersion >= 20000 and interfaceVersion < 30000)
