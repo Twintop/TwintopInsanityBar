@@ -1039,7 +1039,268 @@ local function ToggleManaLog()
 	end
 end
 
-local validOptions = "/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe casttime <spell id>"
+-- /trbprobe secrets: which signals still reach addon code in combat on 12.2. Only in-combat events are counted.
+local secretsFrame = CreateFrame("Frame")
+local secretsState = nil
+local secretsChecksAtCast = 5
+local secretsEvents = {
+	"SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE",
+	"SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USES", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED",
+}
+local secretsViewers = { "BuffBarCooldownViewer", "BuffIconCooldownViewer", "EssentialCooldownViewer", "UtilityCooldownViewer" }
+
+local function SecretClass(v)
+	if v == nil then return "nil" end
+	return IsSecret(v) and "secret" or "plain"
+end
+
+local function ShortError(err)
+	return "ERROR " .. tostring(err):gsub("^.-:%d+: ", ""):sub(1, 70)
+end
+
+-- One viewer's first assigned item: what each read returns. Secrets found go to candidates for the SetValue test.
+local function SecretsReadViewer(name, candidates)
+	local viewer = _G[name]
+	if viewer == nil then return "missing" end
+	if not viewer:IsShown() then return "hidden" end
+	local frames = viewer:GetItemFrames()
+	local item
+	for _, candidate in ipairs(frames) do
+		local cooldownId = candidate:GetCooldownID()
+		if cooldownId ~= nil then
+			item = candidate
+			break
+		end
+	end
+	if item == nil then return "no items" end
+	local parts = { "cooldownID " .. SecretClass(item:GetCooldownID()), "spellID " .. SecretClass(item:GetSpellID()) }
+	local function Read(label, fn)
+		local ok, value = pcall(fn)
+		parts[#parts + 1] = label .. " " .. (ok and SecretClass(value) or ShortError(value))
+		if ok and IsSecret(value) and type(value) == "number" then
+			candidates[#candidates + 1] = { name .. " " .. label, value }
+		end
+	end
+	if item.Bar ~= nil then
+		Read("Bar:GetValue", function() return item.Bar:GetValue() end)
+	end
+	if item.Cooldown ~= nil then
+		Read("GetCooldownTimes", function() return (item.Cooldown:GetCooldownTimes()) end)
+	end
+	Read("auraDataCached.applications", function() return item.auraDataCached.applications end)
+	return table.concat(parts, ", ")
+end
+
+local function SecretsRunChecks(state, castId)
+	local checks = state.checks
+	local candidates = {}
+	for _, name in ipairs(secretsViewers) do
+		local ok, result = pcall(SecretsReadViewer, name, candidates)
+		checks[#checks + 1] = name:gsub("CooldownViewer", "") .. ": " .. (ok and result or ShortError(result))
+	end
+
+	local function Check(label, fn)
+		local ok, result = pcall(fn)
+		checks[#checks + 1] = label .. ": " .. (ok and tostring(result) or ShortError(result))
+	end
+	Check("viewer:IsForbidden", function() return EssentialCooldownViewer:IsForbidden() end)
+	Check("C_CooldownViewer info", function()
+		local ids = C_CooldownViewer.GetCooldownViewerCategorySet(Enum.CooldownViewerCategory.Essential)
+		local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(ids[1])
+		return #ids .. " ids, spellID " .. SecretClass(info.spellID)
+	end)
+	Check("layout data provider", function()
+		local data = CooldownViewerSettings:GetDataProvider():GetDisplayData()
+		return #data.orderedCooldownIDs .. " entries"
+	end)
+
+	local function Candidate(label, fn)
+		local ok, value = pcall(fn)
+		if ok and IsSecret(value) and type(value) == "number" then
+			candidates[#candidates + 1] = { label, value }
+		end
+	end
+	Candidate("cast cooldown startTime", function() return C_Spell.GetSpellCooldown(castId).startTime end)
+	Candidate("cast count", function() return C_Spell.GetSpellCastCount(castId) end)
+	Candidate("cast charges", function() return C_Spell.GetSpellCharges(castId).currentCharges end)
+	Candidate("UnitPower", function() return UnitPower("player") end)
+	Candidate("UnitHealth target", function() return UnitHealth("target") end)
+
+	local bar = CreateFrame("StatusBar")
+	bar:SetMinMaxValues(0, 1)
+	local okDuration, duration = pcall(C_Spell.GetSpellCooldownDuration, castId)
+	if okDuration and duration ~= nil then
+		Candidate("duration:GetRemainingDuration", function() return duration:GetRemainingDuration() end)
+		local okTimer, err = pcall(bar.SetTimerDuration, bar, duration, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.ElapsedTime)
+		checks[#checks + 1] = "SetTimerDuration(cast cooldown): " .. (okTimer and "ok" or ShortError(err))
+	else
+		checks[#checks + 1] = "GetSpellCooldownDuration: " .. (okDuration and "nil" or ShortError(duration))
+	end
+
+	-- Each distinct tag class once: an untagged secret is the case 12.2 refuses.
+	local seen = {}
+	for _, candidate in ipairs(candidates) do
+		local okTag, tagged = pcall(function() return hassecrettag(candidate[2], Enum.SecretTag.Quantity) end)
+		local tag = okTag and tostring(tagged) or "?"
+		if not seen[tag] then
+			seen[tag] = true
+			local ok, err = pcall(bar.SetValue, bar, candidate[2])
+			checks[#checks + 1] = string.format("SetValue(%s, Quantity=%s): %s", candidate[1], tag, ok and "ok" or ShortError(err))
+		end
+	end
+	if #candidates == 0 then
+		checks[#checks + 1] = "SetValue: no secret number found to test"
+	end
+end
+
+secretsFrame:SetScript("OnEvent", function(_, event, a, _, c)
+	local state = secretsState
+	if state == nil or not InCombatLockdown() then return end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		state.casts = state.casts + 1
+		state.tally["cast id " .. SecretClass(c)] = (state.tally["cast id " .. SecretClass(c)] or 0) + 1
+		if IsSecret(c) or c == nil then return end
+		local isOverlayed = C_SpellActivationOverlay ~= nil and C_SpellActivationOverlay.IsSpellOverlayed or IsSpellOverlayed
+		if isOverlayed ~= nil then
+			local ok, value = pcall(isOverlayed, c)
+			local key = "IsSpellOverlayed " .. (ok and SecretClass(value) or "ERROR")
+			state.tally[key] = (state.tally[key] or 0) + 1
+		end
+		if state.casts == secretsChecksAtCast then
+			SecretsRunChecks(state, c)
+		end
+		return
+	end
+	local key = event:gsub("SPELL_ACTIVATION_", ""):gsub("COOLDOWN_VIEWER_SPELL_", "CDM_") .. " " .. SecretClass(a)
+	state.tally[key] = (state.tally[key] or 0) + 1
+end)
+
+local function ToggleSecretsLog()
+	if secretsState == nil then
+		secretsState = { casts = 0, tally = {}, checks = {} }
+		if not InCombatLockdown() then
+			local ok = pcall(function() return EssentialCooldownViewer:IsShown() end)
+			secretsState.checks[1] = "viewers out of combat: " .. (ok and "readable" or "FORBIDDEN")
+		end
+		for _, event in ipairs(secretsEvents) do
+			pcall(secretsFrame.RegisterEvent, secretsFrame, event)
+		end
+		secretsFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		Chat("secrets log ON. With the Cooldown Manager shown, fight for a minute so procs and cooldowns fire, then /trbprobe secrets again.")
+	else
+		secretsFrame:UnregisterAllEvents()
+		local state = secretsState
+		secretsState = nil
+		local checks = #state.checks > 0 and table.concat(state.checks, " | ")
+			or string.format("checks did not run (needs %d casts in combat)", secretsChecksAtCast)
+		local summary = string.format("secrets (%d casts in combat): %s | %s", state.casts, TallyText(state.tally), checks)
+		Chat(summary)
+		ShowResults("TRB Probe secrets " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary:gsub(" | ", "\n"))
+	end
+end
+
+-- /trbprobe cdmblock: which client state the Cooldown Manager viewers' forbidden spells line up with. Sampled per frame.
+local blockFrame = CreateFrame("Frame")
+local blockState = nil
+
+local function BlockSample()
+	local state = blockState
+	if state == nil then return end
+	local blockedCount = 0
+	for _, name in ipairs(secretsViewers) do
+		local viewer = _G[name]
+		if viewer ~= nil and not pcall(viewer.IsShown, viewer) then
+			blockedCount = blockedCount + 1
+		end
+	end
+	local blocked = blockedCount > 0
+	state.samples = state.samples + 1
+	if blocked then state.blocked = state.blocked + 1 end
+	if blockedCount > 0 and blockedCount < #secretsViewers then state.partial = state.partial + 1 end
+	if state.last ~= nil and state.last ~= blocked then state.transitions = state.transitions + 1 end
+	state.last = blocked
+	for name, fn in pairs(state.predicates) do
+		local ok, value = pcall(fn)
+		if ok and value == blocked then
+			state.matches[name] = state.matches[name] + 1
+		end
+	end
+end
+
+local function ToggleBlockLog()
+	if blockState == nil then
+		local predicates = { InCombatLockdown = InCombatLockdown }
+		if C_Secrets ~= nil then
+			for name, fn in pairs(C_Secrets) do
+				if type(fn) == "function" and (name:find("^Should") or name:find("^Has")) then
+					local ok, value = pcall(fn)
+					if ok and type(value) == "boolean" and not IsSecret(value) then
+						predicates["C_Secrets." .. name] = fn
+					end
+				end
+			end
+		end
+		local matches = {}
+		for name in pairs(predicates) do matches[name] = 0 end
+		blockState = { samples = 0, blocked = 0, partial = 0, transitions = 0, predicates = predicates, matches = matches }
+		blockFrame:SetScript("OnUpdate", BlockSample)
+		Chat("cdmblock log ON. Play through a couple of fights with gaps between them, including the moment indicators stop working, then /trbprobe cdmblock again.")
+	else
+		blockFrame:SetScript("OnUpdate", nil)
+		local state = blockState
+		blockState = nil
+		local names = {}
+		for name in pairs(state.matches) do names[#names + 1] = name end
+		table.sort(names, function(a, b) return state.matches[a] > state.matches[b] end)
+		local samples = math.max(state.samples, 1)
+		for i, name in ipairs(names) do
+			names[i] = string.format("%s %.1f%%", name, 100 * state.matches[name] / samples)
+		end
+		local summary = string.format("cdmblock (%d frames): viewers blocked %.1f%%, %d changes, %d frames with only some viewers blocked | agreement with blocked: %s",
+			state.samples, 100 * state.blocked / samples, state.transitions, state.partial, table.concat(names, ", "))
+		Chat(summary)
+		ShowResults("TRB Probe cdmblock " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+	end
+end
+
+-- /trbprobe cdmitems: which reads each viewer's item frames allow right now. Run once in combat and once out.
+local function RunCdmItems()
+	local parts = {}
+	for _, name in ipairs(secretsViewers) do
+		local viewer = _G[name]
+		local label = name:gsub("CooldownViewer", "")
+		local okShown = viewer ~= nil and pcall(viewer.IsShown, viewer)
+		local okFrames, frames = false, nil
+		if viewer ~= nil then
+			okFrames, frames = pcall(viewer.GetItemFrames, viewer)
+		end
+		if not okFrames or type(frames) ~= "table" then
+			parts[#parts + 1] = string.format("%s: IsShown %s, GetItemFrames %s", label, okShown and "ok" or "REFUSED",
+				viewer == nil and "missing" or ShortError(frames))
+		else
+			local total, idMethod, idField, spellMethod, active, aura, times = 0, 0, 0, 0, 0, 0, 0
+			for _, item in ipairs(frames) do
+				total = total + 1
+				local ok, value = pcall(item.GetCooldownID, item)
+				if ok and value ~= nil and not IsSecret(value) then idMethod = idMethod + 1 end
+				value = rawget(item, "cooldownID")
+				if value ~= nil and not IsSecret(value) then idField = idField + 1 end
+				ok, value = pcall(item.GetSpellID, item)
+				if ok and value ~= nil and not IsSecret(value) then spellMethod = spellMethod + 1 end
+				if pcall(item.IsActive, item) then active = active + 1 end
+				if rawget(item, "auraDataCached") ~= nil then aura = aura + 1 end
+				if item.Cooldown ~= nil and pcall(item.Cooldown.GetCooldownTimes, item.Cooldown) then times = times + 1 end
+			end
+			parts[#parts + 1] = string.format("%s: IsShown %s, %d items, plain GetCooldownID %d, cooldownID field %d, plain GetSpellID %d, IsActive ok %d, aura record %d, GetCooldownTimes ok %d",
+				label, okShown and "ok" or "REFUSED", total, idMethod, idField, spellMethod, active, aura, times)
+		end
+	end
+	local summary = "cdmitems (" .. (InCombatLockdown() and "in combat" or "out of combat") .. "): " .. table.concat(parts, " | ")
+	Chat(summary)
+	ShowResults("TRB Probe cdmitems " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary:gsub(" | ", "\n"))
+end
+
+local validOptions = "/trbprobe cdmitems, /trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
@@ -1066,6 +1327,12 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = ToggleCritsLog
 	elseif option == "mana" then
 		fn = ToggleManaLog
+	elseif option == "secrets" then
+		fn = ToggleSecretsLog
+	elseif option == "cdmblock" then
+		fn = ToggleBlockLog
+	elseif option == "cdmitems" then
+		fn = RunCdmItems
 	elseif option == "casttime" then
 		local spellId = tonumber(argument)
 		if castTimeLog ~= nil and argument ~= nil then

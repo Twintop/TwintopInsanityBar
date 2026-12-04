@@ -851,6 +851,7 @@ local function HandleSpellEvents(self, event, ...)
 
 	if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if spellId == essenceBurstDetectionId then -- Essence Burst
 			if essenceBurstSnapshot ~= nil then
 				-- Gated on the sound flag alone rather than on isActive, which the Cooldown Manager
@@ -865,6 +866,7 @@ local function HandleSpellEvents(self, event, ...)
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if spellId == essenceBurstDetectionId then -- Essence Burst
 			if essenceBurstSnapshot ~= nil then
 				essenceBurstSnapshot.buff:Reset()

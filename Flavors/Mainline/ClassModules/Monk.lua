@@ -1028,6 +1028,7 @@ local function HandleSpellEvents(self, event, ...)
 	if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if TRB.Data.character.specId == 3 then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
 			if spellId == spells.danceOfChiJi.id then
@@ -1041,6 +1042,7 @@ local function HandleSpellEvents(self, event, ...)
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if TRB.Data.character.specId == 3 then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
 			if spellId == spells.danceOfChiJi.id then

@@ -776,6 +776,10 @@ local function FreezeFill(groupKey, model)
 	if value == nil or total == nil then
 		return
 	end
+	-- 12.2 refuses secret durations in these setters, so the timer keeps animating through the fade-out.
+	if hassecrettag ~= nil and (issecretvalue(total) or issecretvalue(value)) then
+		return
+	end
 	-- Paint the static frozen fraction directly; a manual SetMinMaxValues + SetValue supersedes the timer
 	-- animation without ClearTimerDuration's hide/reshow flash. Keep hasTimerDuration in sync so a later
 	-- rebind (next cast) still clears cleanly.

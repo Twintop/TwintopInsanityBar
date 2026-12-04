@@ -2481,6 +2481,7 @@ local function HandleSpellEvents(self, event, ...)
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		local isShow = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
 		if TRB.Data.character.specId == 1 then
 			HandleArcaneOverlayEvent(spellId, isShow)
@@ -2528,6 +2529,7 @@ local function HandleSpellEvents(self, event, ...)
 		TRB.Functions.Class:TriggerResourceBarUpdates()
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		local isShow = event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
 		if TRB.Data.character.specId == 1 then
 			HandlePrismaticBoltGlowEvent(spellId, isShow)

@@ -261,6 +261,7 @@ spellEventFrame:SetScript("OnEvent", function(self, event, spellId)
 			end
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+		if issecretvalue(spellId) then return end
 		local spellsData = TRB.Data.spellsData
 		if spellsData and spellsData.spells then
 			local spells = spellsData.spells --[[@as TRB.Classes.Mainline.DeathKnight.BloodSpells|TRB.Classes.Mainline.DeathKnight.UnholySpells]]

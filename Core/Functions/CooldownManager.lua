@@ -169,6 +169,24 @@ local function ShownStateChanged()
 	return false
 end
 
+-- 12.2 forbids the viewers to addon code at times, and the answer can differ between two calls in one frame.
+---@return boolean
+local function CanAccessViewers()
+	for _, definition in ipairs(viewerDefinitions) do
+		local viewer = _G[definition.globalName]
+		if viewer ~= nil then
+			return (pcall(viewer.IsShown, viewer))
+		end
+	end
+	return true
+end
+
+---True while the client forbids reading the Cooldown Manager's viewers.
+---@return boolean
+function CDM:IsBlocked()
+	return not CanAccessViewers()
+end
+
 -- Per-frame memo, one record per signal *per selector*, each keyed by spellId. The selector is part
 -- of the key because the same spellId and signal legitimately answer differently depending on which
 -- viewer the read resolved to. Freshness is a GetTime() stamp rather than a wipe, so a hit is a few
@@ -204,6 +222,13 @@ end
 -- cooldownIDs, so this must be cleared whenever the index is rebuilt or a frame that failed once
 -- would stay silently dead after being recycled for an unrelated spell.
 local quarantined = {}
+
+---@param frame table
+---@return boolean
+local function IsQuarantined(frame)
+	local untilTime = quarantined[frame]
+	return untilTime ~= nil and untilTime > GetTime()
+end
 
 ---Drops every cached read and the quarantine list. Called on index rebuilds and from the addon's
 ---established force-purge so CDM state cannot outlive a spec or talent change.
@@ -249,6 +274,17 @@ local function AddSource(spellId, entry, recorded)
 	end
 end
 
+---An item's cooldownID. 12.2 can forbid the method while the item's aura is secret; the mixin's own field still reads.
+---@param frame table
+---@return integer?
+local function ReadCooldownId(frame)
+	local ok, cooldownID = pcall(frame.GetCooldownID, frame)
+	if not ok then
+		cooldownID = rawget(frame, "cooldownID")
+	end
+	return TRB.Functions.Number:IsPlainNumber(cooldownID) and cooldownID or nil
+end
+
 ---Indexes the extra spell IDs an entry declares. An aura is often a different spell from the ability
 ---applying it (Coagulating Blood rides on Death Strike), reachable only through linkedSpellIDs.
 ---@param frame table
@@ -261,8 +297,8 @@ local function IndexLinkedSpellIds(frame, entry, recorded)
 		return false
 	end
 
-	local okId, cooldownID = pcall(frame.GetCooldownID, frame)
-	if not okId or not TRB.Functions.Number:IsPlainNumber(cooldownID) then
+	local cooldownID = ReadCooldownId(frame)
+	if cooldownID == nil then
 		return false
 	end
 
@@ -271,6 +307,7 @@ local function IndexLinkedSpellIds(frame, entry, recorded)
 		return false
 	end
 
+	AddSource(info.spellID, entry, recorded)
 	AddSource(info.overrideSpellID, entry, recorded)
 
 	if type(info.linkedSpellIDs) == "table" then
@@ -293,9 +330,9 @@ local function IndexItemFrame(frame, kind, viewer)
 	local recorded = {}
 
 	if groupKinds[CDM.SourceGroup.BUFF][kind] and frame.GetCooldownID ~= nil then
-		local okCooldown, cooldownID = pcall(frame.GetCooldownID, frame)
+		local cooldownID = ReadCooldownId(frame)
 		-- Spare pooled frames carry no cooldownID.
-		if okCooldown and TRB.Functions.Number:IsPlainNumber(cooldownID) and cooldownSources[cooldownID] == nil then
+		if cooldownID ~= nil and cooldownSources[cooldownID] == nil then
 			cooldownSources[cooldownID] = entry
 		end
 	end
@@ -332,41 +369,88 @@ local function IndexItemFrame(frame, kind, viewer)
 	end
 end
 
+---A viewer's item frames. In combat 12.2 forbids calling methods on the items, which GetItemFrames does, so the
+---pool is walked directly instead.
+---@param viewer table
+---@param into table[]
+---@return boolean ok
+local function CollectItemFrames(viewer, into)
+	local ok, itemFrames = pcall(viewer.GetItemFrames, viewer)
+	if ok and type(itemFrames) == "table" then
+		for _, frame in ipairs(itemFrames) do
+			into[#into + 1] = frame
+		end
+		return true
+	end
+
+	local pool = viewer.itemFramePool
+	if pool == nil or pool.EnumerateActive == nil then
+		return false
+	end
+	local count = #into
+	ok = pcall(function()
+		for frame in pool:EnumerateActive() do
+			into[#into + 1] = frame
+		end
+	end)
+	if not ok then
+		for index = #into, count + 1, -1 do
+			into[index] = nil
+		end
+	end
+	return ok
+end
+
+local rebuildRefusedAt = nil
+
 ---Walks every viewer and rebuilds the spellId index. Read-only by design: nothing here calls a
 ---setter or a refresh method, which would run Blizzard's code under our taint and error.
 function CDM:RebuildIndex()
-	wipe(sources)
-	wipe(cooldownSources)
-	wipe(viewerShown)
-	-- A rebuild means frame->spell assignments may have changed, so every memoized read and
-	-- quarantine verdict from the old mapping is void.
-	self:ResetCaches()
-	indexDirty = false
-	indexBuiltAt = GetTime()
-	shownCheckedAt = indexBuiltAt
-
-	-- Recorded ahead of the availability guard so an unavailable Cooldown Manager leaves a settled
-	-- state of "nothing shown" rather than an empty table the poll would read as a change every frame.
-	local available = self:IsAvailable()
-	for index, definition in ipairs(viewerDefinitions) do
-		viewerShown[index] = IsViewerUsable(index, _G[definition.globalName], indexBuiltAt)
-	end
-
-	if not available then
+	local now = GetTime()
+	if not CanAccessViewers() then
+		indexDirty = true
+		rebuildRefusedAt = now
 		return
 	end
 
+	local available = self:IsAvailable()
+	local shown = {}
+	local framesByViewer = {}
 	for index, definition in ipairs(viewerDefinitions) do
 		local viewer = _G[definition.globalName]
+		shown[index] = IsViewerUsable(index, viewer, now)
 		-- A hidden viewer has unregistered its events and is serving stale data, which is exactly
 		-- what the grace period trades for: frozen values beat values that vanish and return.
-		if viewerShown[index] and viewer.GetItemFrames ~= nil then
-			local ok, itemFrames = pcall(viewer.GetItemFrames, viewer)
-			if ok and type(itemFrames) == "table" then
-				for _, frame in ipairs(itemFrames) do
-					if frame ~= nil and frame.GetSpellID ~= nil and not quarantined[frame] then
-						IndexItemFrame(frame, definition.kind, viewer)
-					end
+		if available and shown[index] and viewer.GetItemFrames ~= nil then
+			local frames = {}
+			if not CollectItemFrames(viewer, frames) then
+				-- The last index stands until the items can be listed again.
+				indexDirty = true
+				rebuildRefusedAt = now
+				return
+			end
+			framesByViewer[index] = frames
+		end
+	end
+
+	wipe(sources)
+	wipe(cooldownSources)
+	wipe(viewerShown)
+	-- A rebuild means frame->spell assignments may have changed, so every memoized read from the old mapping is void.
+	self:ResetCaches()
+	indexDirty = false
+	indexBuiltAt = now
+	shownCheckedAt = now
+
+	-- Recorded even when unavailable, so the poll doesn't read an empty table as a change every frame.
+	for index, definition in ipairs(viewerDefinitions) do
+		viewerShown[index] = shown[index]
+		local frames = framesByViewer[index]
+		if frames ~= nil then
+			local viewer = _G[definition.globalName]
+			for _, frame in ipairs(frames) do
+				if frame ~= nil and frame.GetSpellID ~= nil then
+					IndexItemFrame(frame, definition.kind, viewer)
 				end
 			end
 		end
@@ -376,6 +460,20 @@ end
 ---Marks the index stale; the next read rebuilds it.
 function CDM:MarkIndexDirty()
 	indexDirty = true
+end
+
+---Brings the index up to date where the viewers can be read; otherwise the last index stands and each read
+---protects itself.
+---@return boolean
+local function EnsureIndex()
+	local now = GetTime()
+	if rebuildRefusedAt == now or (not indexDirty and shownCheckedAt == now) then
+		return true
+	end
+	if CanAccessViewers() and (indexDirty or ShownStateChanged()) then
+		CDM:RebuildIndex()
+	end
+	return true
 end
 
 ---The single funnel for spellId: every public read reaches the index through here, so this is
@@ -389,8 +487,8 @@ local function GetSource(spellId, selector)
 	if not TRB.Functions.Number:IsPlainNumber(spellId) then
 		return nil
 	end
-	if indexDirty or ShownStateChanged() then
-		CDM:RebuildIndex()
+	if not EnsureIndex() then
+		return nil
 	end
 
 	local entries = sources[spellId]
@@ -400,7 +498,7 @@ local function GetSource(spellId, selector)
 
 	selector = selector or CDM.SourceGroup.ANY
 	for _, entry in ipairs(entries) do
-		if not quarantined[entry.frame] and MatchesSelector(entry, selector) then
+		if not IsQuarantined(entry.frame) and MatchesSelector(entry, selector) then
 			return entry
 		end
 	end
@@ -452,7 +550,12 @@ local function ReadSignal(entry, signal)
 	local kind = entry.kind
 
 	if signal == CDM.Signal.ACTIVE then
-		return frame:IsActive()
+		local ok, isActive = pcall(frame.IsActive, frame)
+		if ok then
+			return isActive
+		end
+		-- The mixin's own field, for when 12.2 forbids the method.
+		return rawget(frame, "isActive")
 	end
 
 	if signal == CDM.Signal.REMAINING then
@@ -594,7 +697,12 @@ function CDM:Read(spellId, signal, source)
 
 	cache.stamp[spellId] = now
 
-	if not SupportsSignal(entry, signal) then
+	local supportOk, supported = pcall(SupportsSignal, entry, signal)
+	if not supportOk then
+		cache.stamp[spellId] = nil
+		return false, nil, false
+	end
+	if not supported then
 		cache.ok[spellId] = false
 		cache.value[spellId] = nil
 		cache.secret[spellId] = false
@@ -603,12 +711,8 @@ function CDM:Read(spellId, signal, source)
 
 	local ok, value = pcall(ReadSignal, entry, signal)
 	if not ok then
-		if not nonQuarantiningSignals[signal] then
-			quarantined[entry.frame] = true
-		end
-		cache.ok[spellId] = false
-		cache.value[spellId] = nil
-		cache.secret[spellId] = false
+		-- Not memoized: 12.2 can refuse a read in one call and allow it later in the same frame.
+		cache.stamp[spellId] = nil
 		return false, nil, false
 	end
 
@@ -829,12 +933,12 @@ function CDM:IsCooldownActive(cooldownID)
 	if not TRB.Functions.Number:IsPlainNumber(cooldownID) then
 		return nil
 	end
-	if indexDirty or ShownStateChanged() then
-		self:RebuildIndex()
+	if not EnsureIndex() then
+		return nil
 	end
 
 	local entry = cooldownSources[cooldownID]
-	if entry == nil or quarantined[entry.frame] then
+	if entry == nil or IsQuarantined(entry.frame) then
 		return nil
 	end
 	return entry.frame.auraDataCached ~= nil
@@ -859,11 +963,11 @@ function CDM:GetCooldownSourceKind(cooldownID)
 	if not TRB.Functions.Number:IsPlainNumber(cooldownID) then
 		return nil
 	end
-	if indexDirty or ShownStateChanged() then
-		self:RebuildIndex()
+	if not EnsureIndex() then
+		return nil
 	end
 	local entry = cooldownSources[cooldownID]
-	if entry == nil or quarantined[entry.frame] then
+	if entry == nil or IsQuarantined(entry.frame) then
 		return nil
 	end
 	return entry.kind
@@ -879,18 +983,19 @@ function CDM:ReadCooldown(cooldownID, signal)
 	if signal == nil or not TRB.Functions.Number:IsPlainNumber(cooldownID) then
 		return false, nil, false
 	end
-	if indexDirty or ShownStateChanged() then
-		self:RebuildIndex()
+	if not EnsureIndex() then
+		return false, nil, false
 	end
 	local entry = cooldownSources[cooldownID]
-	if entry == nil or quarantined[entry.frame] or not SupportsSignal(entry, signal) then
+	if entry == nil or IsQuarantined(entry.frame) then
+		return false, nil, false
+	end
+	local supportOk, supported = pcall(SupportsSignal, entry, signal)
+	if not supportOk or not supported then
 		return false, nil, false
 	end
 	local ok, value = pcall(ReadSignal, entry, signal)
 	if not ok then
-		if not nonQuarantiningSignals[signal] then
-			quarantined[entry.frame] = true
-		end
 		return false, nil, false
 	end
 	return true, value, issecretvalue(value)
@@ -1528,7 +1633,7 @@ local function CollectSkippedFrames()
 						local reason
 						if not usable then
 							reason = "viewerNotUsable"
-						elseif quarantined[frame] == true then
+						elseif IsQuarantined(frame) then
 							reason = "quarantined"
 						elseif not hasIdentity then
 							reason = "noPlainSpellId"
@@ -1582,9 +1687,7 @@ end
 ---whether a read succeeded at all.
 ---@return table
 function CDM:GetDiagnostics()
-	if indexDirty or ShownStateChanged() then
-		self:RebuildIndex()
-	end
+	EnsureIndex()
 
 	local viewerStates = {}
 	for index, definition in ipairs(viewerDefinitions) do
@@ -1697,9 +1800,12 @@ function CDM:PrintSpellReport(spellId)
 		return
 	end
 
-	if indexDirty or ShownStateChanged() then
-		self:RebuildIndex()
+	if self:IsBlocked() then
+		print(prefix .. "The client is blocking the Cooldown Manager's frames right now. Run this out of combat.")
+		return
 	end
+
+	EnsureIndex()
 
 	local okName, spellName = pcall(C_Spell.GetSpellName, spellId)
 	print(prefix .. string.format("Report for %d %s", spellId, (okName and spellName) or "?"))
@@ -1711,7 +1817,7 @@ function CDM:PrintSpellReport(spellId)
 	else
 		for _, entry in ipairs(entries) do
 			print(prefix .. string.format("  index: indexed from [%s]%s", entry.kind,
-				quarantined[entry.frame] and " (QUARANTINED)" or ""))
+				IsQuarantined(entry.frame) and " (QUARANTINED)" or ""))
 		end
 	end
 
@@ -1775,8 +1881,13 @@ end
 
 ---Prints GetDiagnostics to chat. Reached from `/trb cdm`.
 function CDM:PrintDiagnostics()
-	local diagnostics = self:GetDiagnostics()
 	local prefix = "|cFFFF8800TRB CDM:|r "
+	if self:IsBlocked() then
+		print(prefix .. "The client is blocking the Cooldown Manager's frames right now. Run this out of combat.")
+		return
+	end
+
+	local diagnostics = self:GetDiagnostics()
 
 	print(prefix .. string.format("available=%s tracked=%d sources=%d", tostring(diagnostics.available),
 		diagnostics.trackedCount, diagnostics.sourceCount))

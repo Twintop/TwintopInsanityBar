@@ -833,6 +833,7 @@ local function DemonHunterEvent(self, event, ...)
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if TRB.Data.character.specId == 2 then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.VengeanceSpells]]
 			if spellId == spells.metamorphosis.id and talents:IsTalentActive(spells.untetheredRage) then -- Metamorphosis
@@ -842,6 +843,7 @@ local function DemonHunterEvent(self, event, ...)
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		local spellId = ...
+		if issecretvalue(spellId) then return end
 		if TRB.Data.character.specId == 2 then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.VengeanceSpells]]
 			if spellId == spells.metamorphosis.id then -- Metamorphosis
