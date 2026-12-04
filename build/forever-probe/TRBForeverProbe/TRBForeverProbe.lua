@@ -1360,12 +1360,103 @@ local function RunAuraDuration()
 	ShowResults("TRB Probe auraduration " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
 end
 
-local validOptions = "/trbprobe auraduration, /trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe charges <spell id>: which plain signals mark one charge spell's spends and gains in combat.
+local chargesFrame = CreateFrame("Frame")
+local chargesState = nil
+
+chargesFrame:SetScript("OnEvent", function(_, event, a, _, c)
+	local state = chargesState
+	if state == nil or not InCombatLockdown() then return end
+	local now = GetTime()
+	local function Bump(key) state.tally[key] = (state.tally[key] or 0) + 1 end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if not IsSecret(c) and c == state.spellId then
+			state.castAt = now
+			Bump("casts")
+		end
+	elseif event == "SPELL_UPDATE_COOLDOWN" then
+		if not IsSecret(a) and a == state.spellId then
+			state.cooldownAt = now
+			Bump("SPELL_UPDATE_COOLDOWN for it")
+		end
+	else
+		local ok, info = pcall(C_Spell.GetSpellCharges, state.spellId)
+		if not ok or info == nil then
+			Bump("GetSpellCharges failed")
+			return
+		end
+		Bump("charge events")
+		Bump("currentCharges " .. SecretClass(info.currentCharges))
+		Bump("maxCharges " .. SecretClass(info.maxCharges))
+		Bump("cooldownDuration " .. SecretClass(info.cooldownDuration))
+		Bump("isActive " .. (IsSecret(info.isActive) and "secret" or tostring(info.isActive)))
+		if state.castAt == now then
+			Bump("charge events in a cast's frame")
+		elseif state.castAt ~= nil then
+			-- Rounded so repeats of one recharge length tally together.
+			Bump(string.format("charge event %.0fs after the last cast", now - state.castAt))
+		end
+		-- The cooldown event can land after this one in the same frame, so it is settled a frame later.
+		C_Timer.After(0, function()
+			if chargesState == state and state.cooldownAt == now and state.castAt ~= now then
+				Bump("non-cast charge events with its SPELL_UPDATE_COOLDOWN in the frame")
+			end
+		end)
+	end
+end)
+
+local function ToggleChargesLog(spellId)
+	if chargesState == nil then
+		chargesState = { spellId = spellId, tally = {} }
+		chargesFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
+		chargesFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+		chargesFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		Chat(string.format("charges log ON for %d %s. In combat, spend its charges one at a time, let each come back, and use other charge spells in between, then /trbprobe charges again.", spellId, SpellName(spellId)))
+	else
+		chargesFrame:UnregisterAllEvents()
+		local summary = string.format("charges (%d %s): %s", chargesState.spellId, SpellName(chargesState.spellId), TallyText(chargesState.tally))
+		chargesState = nil
+		Chat(summary)
+		ShowResults("TRB Probe charges " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+	end
+end
+
+-- /trbprobe tooltip <spell id>: a spell tooltip's first lines with each side's color, to see how a hasted cooldown is marked.
+local function RunTooltip(spellId)
+	local function Side(text, color)
+		if text == nil or (not IsSecret(text) and text == "") then return nil end
+		if IsSecret(text) then return "<secret>" end
+		local hex = "??????"
+		if color ~= nil and not IsSecret(color.r) then
+			hex = string.format("%02x%02x%02x", color.r * 255 + 0.5, color.g * 255 + 0.5, color.b * 255 + 0.5)
+		end
+		return string.format("%s #%s", text:sub(1, 30), hex)
+	end
+	local ok, data = pcall(C_TooltipInfo.GetSpellByID, spellId)
+	local summary
+	if not ok or data == nil or data.lines == nil then
+		summary = "tooltip: " .. (ok and "no data" or ShortError(data))
+	else
+		local parts = {}
+		-- The name, cost, range, cast time, and cooldown sit in the first four lines.
+		for i = 2, math.min(4, #data.lines) do
+			local line = data.lines[i]
+			local left, right = Side(line.leftText, line.leftColor), Side(line.rightText, line.rightColor)
+			if left ~= nil then parts[#parts + 1] = "L[" .. left .. "]" end
+			if right ~= nil then parts[#parts + 1] = "R[" .. right .. "]" end
+		end
+		summary = string.format("tooltip (%d %s, %s): %s", spellId, SpellName(spellId), InCombatLockdown() and "in combat" or "out of combat", table.concat(parts, " "))
+	end
+	Chat(summary)
+	ShowResults("TRB Probe tooltip " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+end
+
+local validOptions = "/trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 	local option, argument = strsplit(" ", strtrim(msg or ""):lower(), 2)
-	if option ~= "casttime" and argument ~= nil then
+	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and argument ~= nil then
 		print("|cFFFF0000TRB Forever Probe:|r '" .. option .. "' takes no argument. Valid: " .. validOptions)
 		return
 	end
@@ -1395,6 +1486,20 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = RunCdmItems
 	elseif option == "auraduration" then
 		fn = RunAuraDuration
+	elseif option == "tooltip" then
+		local spellId = tonumber(argument)
+		if spellId == nil then
+			print("|cFFFF0000TRB Forever Probe:|r tooltip needs a spell ID, such as /trbprobe tooltip 8092.")
+			return
+		end
+		fn = function() RunTooltip(spellId) end
+	elseif option == "charges" then
+		local spellId = tonumber(argument)
+		if chargesState == nil and (spellId == nil or SpellName(spellId) == "?") then
+			print("|cFFFF0000TRB Forever Probe:|r charges needs a spell ID this client knows, such as /trbprobe charges 17. Run it again with no ID to stop.")
+			return
+		end
+		fn = function() ToggleChargesLog(spellId) end
 	elseif option == "casttime" then
 		local spellId = tonumber(argument)
 		if castTimeLog ~= nil and argument ~= nil then

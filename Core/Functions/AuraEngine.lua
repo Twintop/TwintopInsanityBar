@@ -42,6 +42,13 @@ local MAX_CONTAINERS_PER_NODE = 32 -- Frames are never reclaimed, so a churning 
 ---@field fillBar StatusBar? # The button's own bar, set once its initialize window has run
 ---@field fillTexture Texture? # The engine bar's texture object, needed to paint gradients
 ---@field wireError string? # Why the initialize window could not bind, e.g. a template that never registered
+---@field hasText boolean # Built with a countdown bound; fixed for the container's life
+---@field text FontString? # The button's countdown, set once its initialize window has run
+---@field textMover Frame? # Ours, which the countdown is anchored to so it can move after the window closes
+---@field textVersion integer? # The style version last positioned
+---@field styledVersion integer? # The style version last painted; behind textVersion while combat forbids painting
+---@field textError string? # Why the countdown could not bind
+---@field textPoint string? # The anchor point the countdown was bound with
 
 ---@class TRB.AuraEngineRecord
 ---@field ids table<integer, integer?> # Candidate spell IDs, indices 1..idCount
@@ -50,6 +57,23 @@ local MAX_CONTAINERS_PER_NODE = 32 -- Frames are never reclaimed, so a churning 
 ---@field containerCount integer
 ---@field active TRB.AuraEngineContainer?
 ---@field capped boolean? # Budget spent, so the bar is stuck on the look it last built
+---@field textStyle TRB.AuraEngineTextStyle? # The countdown the node wants, nil for none
+
+---The engine-drawn countdown's look. Bump `version` on any change; the engine compares nothing else.
+---@class TRB.AuraEngineTextStyle
+---@field version integer
+---@field point string # Anchor point, on both the text and the bar
+---@field x number
+---@field y number
+---@field justifyH string
+---@field font string # Font file path
+---@field fallbackFont string
+---@field size number
+---@field flags string
+---@field color string # AARRGGBB
+---@field shadowColor string? # AARRGGBB, nil for no shadow
+---@field shadowX number?
+---@field shadowY number?
 
 ---@type table<TRB.Classes.BarNode, TRB.AuraEngineRecord>
 local records = {}
@@ -126,14 +150,15 @@ end
 ---@param filter string
 ---@param appearance TRB.AuraEngineAppearance
 ---@return string
-local function SignatureOf(unit, filter, appearance)
+---@param hasText boolean
+local function SignatureOf(unit, filter, appearance, hasText)
 	-- Tilde-separated, not pipe: the signature is printed to chat, where "|H" opens a hyperlink escape.
-	return string.format("%s~%s~%s~%s~%s~%s~%.4f~%.4f~%.4f~%.4f~%s~%s~%s~%.2f",
+	return string.format("%s~%s~%s~%s~%s~%s~%.4f~%.4f~%.4f~%.4f~%s~%s~%s~%.2f~%s",
 		unit, filter, tostring(appearance.texture), tostring(appearance.rotates),
 		tostring(appearance.orientation), tostring(appearance.reverse),
 		appearance.r or 1, appearance.g or 1, appearance.b or 1, appearance.a or 1,
 		tostring(appearance.gradient1), tostring(appearance.gradient2),
-		tostring(appearance.gradientDirection), appearance.border or 0)
+		tostring(appearance.gradientDirection), appearance.border or 0, hasText and "text" or "")
 end
 
 ---The engine bar's fill texture, needed to paint gradients. Fetched through pcall because the button's
@@ -198,6 +223,87 @@ local function PaintAppearance(entry, fillBar)
 	end
 end
 
+---Moves a countdown to its style's spot. The mover is ours, so this is legal in combat.
+---@param node TRB.Classes.BarNode
+---@param entry TRB.AuraEngineContainer
+---@param style TRB.AuraEngineTextStyle
+local function PositionText(node, entry, style)
+	local mover = entry.textMover
+	if mover == nil then
+		return
+	end
+	mover:ClearAllPoints()
+	mover:SetPoint(style.point, node.frame, style.point, style.x, style.y)
+	entry.textVersion = style.version
+end
+
+---@param text FontString
+---@param style TRB.AuraEngineTextStyle
+local function PaintTextStyle(text, style)
+	if not text:SetFont(style.font, style.size, style.flags) then
+		text:SetFont(style.fallbackFont, style.size, style.flags)
+	end
+	text:SetJustifyH(style.justifyH)
+	text:SetTextColor(TRB.Functions.Color:GetRGBAFromString(style.color, true))
+	if style.shadowColor ~= nil then
+		text:SetShadowColor(TRB.Functions.Color:GetRGBAFromString(style.shadowColor, true))
+		text:SetShadowOffset(style.shadowX or 1, style.shadowY or -1)
+	else
+		text:SetShadowColor(0, 0, 0, 0)
+		text:SetShadowOffset(0, 0)
+	end
+end
+
+---Paints a countdown's font and colors. The client forbids this in combat, so a refusal waits for combat to end.
+---@param entry TRB.AuraEngineContainer
+---@param style TRB.AuraEngineTextStyle
+local function StyleText(entry, style)
+	if entry.text ~= nil and pcall(PaintTextStyle, entry.text, style) then
+		entry.styledVersion = style.version
+	end
+end
+
+---Binds the button's countdown. Initialize window only, like the fill.
+---@param button table
+---@param node TRB.Classes.BarNode
+---@param entry TRB.AuraEngineContainer
+---@param fillBar StatusBar
+local function BindText(button, node, entry, fillBar)
+	entry.textError = nil
+	local holder = button.TextHolder
+	local text = holder ~= nil and holder.Text or nil
+	if text == nil or button.SetDurationText == nil then
+		entry.textError = string.format("Text=%s SetDurationText=%s", tostring(text ~= nil), tostring(button.SetDurationText ~= nil))
+		return
+	end
+
+	if entry.textMover == nil then
+		entry.textMover = CreateFrame("Frame", nil, node.frame)
+		entry.textMover:SetSize(1, 1)
+	end
+	local record = records[node]
+	local style = record ~= nil and record.textStyle or nil
+	local point = style ~= nil and style.point or "CENTER"
+	local ok, err = pcall(function()
+		holder:SetFrameLevel(fillBar:GetFrameLevel() + 1)
+		text:ClearAllPoints()
+		-- To a frame of ours, so the text can move after this window closes.
+		text:SetPoint(point, entry.textMover, point, 0, 0)
+		button:SetDurationText(text, { textFormatter = TRB.Functions.BarText:GetTimerFormatter() })
+	end)
+	if not ok then
+		entry.textError = tostring(err)
+		return
+	end
+	entry.text = text
+	entry.textPoint = point
+	entry.styledVersion = nil
+	if style ~= nil then
+		PositionText(node, entry, style)
+		StyleText(entry, style)
+	end
+end
+
 ---Binds the button's own fill bar over the node. Only legal inside the slot's initialize window: the
 ---button and its regions become access-constrained the moment it returns.
 ---@param button table
@@ -239,55 +345,9 @@ local function WireButton(button, node, entry)
 	PaintAppearance(entry, fillBar)
 	fillBar:Show()
 
-	-- SPIKE (12.2): engine-drawn countdown, anchored to a frame of ours so it can move after this window closes.
-	local holder = button.TextHolder
-	local text = holder ~= nil and holder.Text or nil
-	if text == nil or button.SetDurationText == nil then
-		entry.textError = string.format("Text=%s SetDurationText=%s", tostring(text ~= nil), tostring(button.SetDurationText ~= nil))
-		return
+	if entry.hasText then
+		BindText(button, node, entry, fillBar)
 	end
-	if entry.textMover == nil then
-		entry.textMover = CreateFrame("Frame", nil, node.frame)
-		entry.textMover:SetSize(1, 1)
-		entry.textMover:SetPoint("CENTER", node.frame, "CENTER", 0, 0)
-	end
-	local ok, err = pcall(function()
-		holder:SetFrameLevel(fillBar:GetFrameLevel() + 1)
-		text:ClearAllPoints()
-		text:SetPoint("CENTER", entry.textMover, "CENTER", 0, 0)
-		local formatter = C_StringUtil.CreateNumericRuleFormatter()
-		formatter:SetBreakpoints({ { threshold = 0, format = "%.1f" } })
-		button:SetDurationText(text, { textFormatter = formatter })
-	end)
-	entry.text = text
-	entry.textError = not ok and tostring(err) or nil
-end
-
----SPIKE (12.2): moves and restyles every bound countdown after its button was built, and says what the client allowed.
----@param x number
----@param y number
----@param size number
-function AuraEngine:SpikeText(x, y, size)
-	local bound, moved, fontOk, colorOk, firstError = 0, 0, 0, 0, nil
-	for _, record in pairs(records) do
-		local active = record.active
-		if active ~= nil and active.text ~= nil then
-			bound = bound + 1
-			firstError = firstError or active.textError
-			if pcall(active.textMover.SetPoint, active.textMover, "CENTER", active.textMover:GetParent(), "CENTER", x, y) then
-				moved = moved + 1
-			end
-			local ok, err = pcall(active.text.SetFont, active.text, "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
-			if ok then fontOk = fontOk + 1 else firstError = firstError or tostring(err) end
-			ok, err = pcall(active.text.SetTextColor, active.text, 1, 0.8, 0, 1)
-			if ok then colorOk = colorOk + 1 else firstError = firstError or tostring(err) end
-		elseif active ~= nil then
-			firstError = firstError or active.textError
-		end
-	end
-	print(string.format("|cFFFF8800TRB AuraEngine:|r countdowns bound %d, moved %d, SetFont ok %d, SetTextColor ok %d, first error: %s (%s)",
-		bound, moved, fontOk, colorOk, firstError ~= nil and firstError:gsub("|", "||") or "none",
-		InCombatLockdown() and "in combat" or "out of combat"))
 end
 
 ---@param record TRB.AuraEngineRecord
@@ -347,7 +407,7 @@ end
 ---@param signature string
 ---@param appearance TRB.AuraEngineAppearance
 ---@return TRB.AuraEngineContainer?
-local function CreateContainer(node, record, unit, filter, signature, appearance)
+local function CreateContainer(node, record, unit, filter, signature, appearance, hasText)
 	if InCombatLockdown() and not combatCreateAllowed then
 		return nil
 	end
@@ -383,6 +443,7 @@ local function CreateContainer(node, record, unit, filter, signature, appearance
 		filter = filter,
 		appearance = CopyAppearance(appearance),
 		active = false,
+		hasText = hasText,
 	}
 
 	frame:AddAuraSlot(entry.key, filter, {
@@ -453,7 +514,11 @@ function AuraEngine:Attach(node, unit, filter, ...)
 	local active = record.active
 	local appearance = nil
 	local unchanged = false
-	if active ~= nil and active.unit == unit and active.filter == filter then
+	local style = record.textStyle
+	-- The countdown's anchor point is set in the initialize window, so a new point needs a new button too.
+	local hasText = style ~= nil
+	if active ~= nil and active.unit == unit and active.filter == filter and active.hasText == hasText
+		and (not hasText or active.textPoint == nil or active.textPoint == style.point) then
 		-- The node's fill setters bump its version, so a match skips reading the look back off the widgets.
 		unchanged = active.appearanceVersion == node.appearanceVersion
 		if not unchanged then
@@ -471,13 +536,21 @@ function AuraEngine:Attach(node, unit, filter, ...)
 			StoreIds(record, ...)
 			PushCandidateFilters(active, BuildSpellIdSet(record))
 		end
+		if style ~= nil then
+			if active.textVersion ~= style.version then
+				PositionText(node, active, style)
+			end
+			if active.styledVersion ~= style.version then
+				StyleText(active, style)
+			end
+		end
 		return active.wireError == nil
 	end
 
 	appearance = appearance or ReadAppearance(node, scratchAppearance)
 	StoreIds(record, ...)
 
-	local signature = SignatureOf(unit, filter, appearance)
+	local signature = SignatureOf(unit, filter, appearance, hasText) .. (hasText and style.point or "")
 	local entry = record.containers[signature]
 	if entry == nil then
 		if record.containerCount >= MAX_CONTAINERS_PER_NODE then
@@ -486,7 +559,7 @@ function AuraEngine:Attach(node, unit, filter, ...)
 			return active ~= nil and active.wireError == nil
 		end
 
-		entry = CreateContainer(node, record, unit, filter, signature, appearance)
+		entry = CreateContainer(node, record, unit, filter, signature, appearance, hasText)
 		if entry == nil then
 			-- Combat lockdown on an older build; the mismatch stands so the next update retries.
 			return active ~= nil and active.wireError == nil
@@ -500,6 +573,10 @@ function AuraEngine:Attach(node, unit, filter, ...)
 	entry.appearanceVersion = node.appearanceVersion
 	node.engineDriven = true
 	Activate(record, entry)
+	if style ~= nil and entry.text ~= nil then
+		PositionText(node, entry, style)
+		StyleText(entry, style)
+	end
 
 	-- Nothing writes the node's own fill once the engine owns the bar, so empty it here or whatever it
 	-- last held shows through while the aura is down.
@@ -511,6 +588,67 @@ function AuraEngine:Attach(node, unit, filter, ...)
 		endCapSlot:ReanchorEndCap()
 	end
 	return entry.wireError == nil
+end
+
+---Sets, or with nil removes, the countdown the engine draws on a node. Takes effect at the node's next Attach.
+---@param node TRB.Classes.BarNode
+---@param style TRB.AuraEngineTextStyle?
+function AuraEngine:SetText(node, style)
+	local record = records[node]
+	if record == nil then
+		if style == nil then
+			return
+		end
+		record = { ids = {}, idCount = 0, containers = {}, containerCount = 0 }
+		records[node] = record
+	end
+	record.textStyle = style
+end
+
+---True when the node's countdown is bound and drawing.
+---@param node TRB.Classes.BarNode
+---@return boolean
+function AuraEngine:HasText(node)
+	local record = records[node]
+	local active = record ~= nil and record.active or nil
+	return active ~= nil and active.text ~= nil
+end
+
+-- Paints the styles combat refused.
+local styleFrame = CreateFrame("Frame")
+styleFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+styleFrame:SetScript("OnEvent", function()
+	for _, record in pairs(records) do
+		local active, style = record.active, record.textStyle
+		if active ~= nil and style ~= nil and active.styledVersion ~= style.version then
+			StyleText(active, style)
+		end
+	end
+end)
+
+---SPIKE (12.2): gives every attached node a countdown at an offset and size, until the options drive SetText.
+---@param x number
+---@param y number
+---@param size number
+function AuraEngine:SpikeText(x, y, size)
+	local count = 0
+	for node, record in pairs(records) do
+		count = count + 1
+		local version = record.textStyle ~= nil and record.textStyle.version + 1 or 1
+		self:SetText(node, {
+			version = version,
+			point = "CENTER",
+			x = x,
+			y = y,
+			justifyH = "CENTER",
+			font = TRB.Data.constants.defaultSettings.fonts.fontFace,
+			fallbackFont = TRB.Data.constants.defaultSettings.fonts.fontFace,
+			size = size,
+			flags = "OUTLINE",
+			color = "FFFFCC00",
+		})
+	end
+	print(string.format("|cFFFF8800TRB AuraEngine:|r countdown set on %d nodes at %d, %d, size %d", count, x, y, size))
 end
 
 ---Re-reads a driven node's look after its fill was repainted, so the engine's fill takes the new color this frame.
@@ -554,6 +692,11 @@ function AuraEngine:PrintDiagnostics()
 			active ~= nil and active.wireError ~= nil and (" NOT WIRED(" .. EscapeForChat(active.wireError) .. ")") or ""))
 		if active ~= nil then
 			print(prefix .. "    look=" .. EscapeForChat(active.signature))
+			if active.hasText then
+				print(prefix .. string.format("    countdown bound=%s styled=%s%s", tostring(active.text ~= nil),
+					tostring(record.textStyle ~= nil and active.styledVersion == record.textStyle.version),
+					active.textError ~= nil and (" ERROR(" .. EscapeForChat(active.textError) .. ")") or ""))
+			end
 		end
 	end
 

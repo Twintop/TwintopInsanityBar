@@ -1468,6 +1468,8 @@ function TRB.Functions.Character:UpdateSecondaryStatsSnapshot()
 
 	-- An unreadable or unchanged GCD leaves a deferred recalc queued for the next cast event.
 	snapshotData:UpdateGCD(GetTime())
+	snapshotData:RescaleManualRechargesToTooltip()
+	TRB.Functions.ThresholdCooldowns:RescaleCountedCharges()
 
 	-- Always 2 decimal places, clamped 0.75 to 1.5.
 	local gcd = snapshotData.attributes.gcdDuration or 1.5

@@ -838,7 +838,9 @@ local function GetPrayerOfMendingMaxCharges()
 	return maxCharges
 end
 
----Prayer of Mending's recharge. Haste is secret, so the GCD's share of its unhasted 1.5 seconds stands in for it.
+---Prayer of Mending's recharge. Haste is secret, so the GCD's share of its unhasted 1.5 seconds stands in for it,
+---which is exact but only current after a cast. The tooltip is current at once but rounded to two figures, so it
+---takes over only when the two disagree by more than that rounding.
 ---@return number
 local function CalculatePrayerOfMendingRecharge()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
@@ -847,6 +849,10 @@ local function CalculatePrayerOfMendingRecharge()
 		duration = duration + spells.wasteNoTime.attributes.durationMod
 	end
 	duration = duration * (Character:GetCurrentGCDTime(true) / 1.5)
+	local stated = TRB.Functions.String:ParseTooltipRecharge(spells.prayerOfMending.id)
+	if stated ~= nil and stated > 0 and math.abs(duration - stated) > 10 ^ math.floor(math.log10(stated)) * 0.051 then
+		duration = stated
+	end
 
 	-- Voidbinding CDR: cooldowns recover cdrPercent faster (rate model, not flat reduction)
 	if TRB.Data.snapshotData.snapshots[spells.voidbinding.id].buff.isActive then

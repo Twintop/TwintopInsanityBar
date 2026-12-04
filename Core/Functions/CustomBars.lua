@@ -1035,12 +1035,21 @@ local function ReadCount(kind, snapshot, now)
 		return 0
 	end
 	if snapshot.cooldown.useManualCharges then
+		-- A recharge that has just run out counts now, or the bar draws one frame with neither the charge nor its fill.
+		snapshot.cooldown:SettleExpiredCharges()
 		return snapshot.cooldown.manualCharges
 	end
 	-- Only the nil check: a secret count can't be tested for truth.
 	local charges = snapshot.cooldown.charges
 	if charges == nil then
 		return 0
+	end
+	if issecretvalue(charges) then
+		-- 12.2 won't take a secret count in a bar, so the hand count stands in once something has anchored it.
+		local counted = hassecrettag ~= nil and snapshot.cooldown:GetCountedCharges(now) or nil
+		if counted ~= nil then
+			return counted
+		end
 	end
 	return charges
 end
@@ -1273,6 +1282,14 @@ local function RenderTotalRechargeTime(entry, node, cooldown, now, redraw)
 	RenderPlainTimer(entry, node, missing > 0, endTime, duration, now, redraw)
 end
 
+---Whether a charges bar runs on the hand count kept for a count 12.2 holds secret, so its fill has to run on that
+---count's timer too.
+---@param cooldown TRB.Classes.SnapshotCooldown
+---@return boolean
+local function UsesCountedCharges(cooldown)
+	return hassecrettag ~= nil and not cooldown.useManualCharges and cooldown.countedCharges ~= nil and issecretvalue(cooldown.charges)
+end
+
 ---Whether a charge ability's next charge is recharging.
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@param now number
@@ -1281,6 +1298,9 @@ local function IsRecharging(cooldown, now)
 	if cooldown.useManualCharges then
 		return cooldown.manualCharges < cooldown.manualMaxCharges and cooldown.manualCooldownExpires ~= nil
 			and cooldown.manualCooldownExpires > now
+	end
+	if UsesCountedCharges(cooldown) then
+		return cooldown.countedExpires ~= nil and cooldown.countedExpires > now
 	end
 	return cooldown.isActive == true
 end
@@ -1294,11 +1314,14 @@ local function GetRechargeObject(entry, cooldown)
 		entry.rechargeEnd, entry.rechargeLength, entry.rechargeObject = nil, nil, nil
 		return nil
 	end
-	if not cooldown.useManualCharges then
-		return cooldown.rechargeDurationObject
-	end
 	local expires, length = cooldown.manualCooldownExpires, cooldown.manualCooldownDuration
-	if length == nil or length <= 0 then
+	if not cooldown.useManualCharges then
+		if not UsesCountedCharges(cooldown) then
+			return cooldown.rechargeDurationObject
+		end
+		expires, length = cooldown.countedExpires, cooldown.countedLength
+	end
+	if expires == nil or length == nil or length <= 0 then
 		return nil
 	end
 	-- The same object while the recharge is unchanged, so the fill isn't bound again every tick.
@@ -1308,6 +1331,12 @@ local function GetRechargeObject(entry, cooldown)
 			object:SetTimeSpan(expires - length, expires)
 		end
 		entry.rechargeEnd, entry.rechargeLength, entry.rechargeObject = expires, length, object
+		-- A finished fill draws empty, so the charge is counted in the frame its recharge ends, not at the next tick.
+		C_Timer.After(math.max(0, expires - GetTime()) + 0.001, function()
+			if entry.rechargeEnd == expires then
+				CustomBars:Render()
+			end
+		end)
 	end
 	return entry.rechargeObject
 end
@@ -1323,7 +1352,9 @@ end
 ---@param changed boolean # Whether a secret count may have changed since it was last written
 local function RenderRechargeFill(entry, group, settings, count, recharge, redraw, changed)
 	local isSecret = issecretvalue(count)
-	if redraw or (isSecret and (changed or entry.trackerCount ~= nil)) or (not isSecret and entry.trackerCount ~= count) then
+	if isSecret and hassecrettag ~= nil then
+		-- 12.2 refuses a secret count here too.
+	elseif redraw or (isSecret and (changed or entry.trackerCount ~= nil)) or (not isSecret and entry.trackerCount ~= count) then
 		entry.trackerCount = not isSecret and count or nil
 		group:SetChargeTrackerValue(count)
 	end
@@ -1373,6 +1404,10 @@ end
 local function RenderCount(entry, group, settings, count, max, redraw, changed)
 	local isSecret = issecretvalue(count)
 	entry.active = isSecret or count > 0
+	-- 12.2 refuses a secret count in a bar's SetValue, so the nodes hold what they last showed.
+	if isSecret and hassecrettag ~= nil then
+		return
+	end
 	if not redraw and entry.max == max then
 		if isSecret then
 			-- A plain count held from before means the secret one hasn't been written yet.

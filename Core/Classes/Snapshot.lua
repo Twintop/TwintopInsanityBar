@@ -68,6 +68,15 @@ function TRB.Classes.SnapshotData:RecalculateHastedCooldowns(oldGcd, newGcd, cha
 	end
 end
 
+---Rescales every hasted, hand-counted recharge to the length its tooltip states now, after a stat change.
+function TRB.Classes.SnapshotData:RescaleManualRechargesToTooltip()
+	for _, v in pairs(self.snapshots) do
+		if v.cooldown.manualTooltipLength ~= nil then
+			v.cooldown:RescaleManualRechargeToTooltip()
+		end
+	end
+end
+
 ---Reads the GCD length from the flavor's dummy GCD spell (haste is secret) and updates the cached duration, formatted strings, and pending haste recalc
 ---@param statChangeTime number? # GetTime() of a stat change; when set, an unreadable or unchanged reading queues pendingGcdRecalc instead of writing
 ---@return boolean # True when the cached GCD duration was written
@@ -1247,6 +1256,14 @@ end
 ---@field private retryForceTime number?
 ---@field private parent TRB.Classes.Snapshot
 ---@field public useManualCharges boolean # When true, charges are tracked manually via events instead of API
+---@field public manualTooltipLength number? # The tooltip's recharge length a running hand-counted recharge was last timed with; nil when the GCD times it
+---@field public countedCharges integer? # Hand count for a charge count the client holds secret; nil until anchored
+---@field public countedMax integer? # The maximum the hand count was last read against
+---@field public countedExpires number? # GetTime() when the hand count's recharging charge returns
+---@field public countedLength number? # The recharge length countedExpires was timed with
+---@field public countedEventAt number? # GetTime() of a charge event not yet judged as a charge returning
+---@field public countedSpendAt number? # GetTime() of the last cast that spent a charge
+---@field public countedCorrectedAt number? # GetTime() of the frame a charge event took a charge off a full hand count
 ---@field public manualCharges integer # Manually tracked current charge count
 ---@field public manualMaxCharges integer # Manually tracked max charge count
 ---@field public manualCooldownStart number? # GetTime() when the running recharge timer began
@@ -1303,6 +1320,13 @@ function TRB.Classes.SnapshotCooldown:Reset()
 	self.lastKnownGcd = nil
 	self.endsAt = nil
 	self.rechargeDurationObject = nil
+	self.countedCharges = nil
+	self.countedMax = nil
+	self.countedExpires = nil
+	self.countedLength = nil
+	self.countedCorrectedAt = nil
+	self.countedEventAt = nil
+	self.countedSpendAt = nil
 	-- Never restarts at a value a reader may already hold.
 	self.version = (self.version or 0) + 1
 end
@@ -1425,12 +1449,45 @@ end
 ---@param newGcd number # The new cached GCD value
 ---@param changeTimestamp number # GetTime() when the haste change was detected
 function TRB.Classes.SnapshotCooldown:RescaleManualRecharge(oldGcd, newGcd, changeTimestamp)
-	if not self.hastedCooldown or oldGcd == newGcd then
+	-- A recharge timed from the tooltip is rescaled from it; the GCD only shows new haste at the next cast.
+	if not self.hastedCooldown or oldGcd == newGcd or self.manualTooltipLength ~= nil then
 		return
 	end
 
 	self:SettleExpiredCharges()
-	local ratio = newGcd / oldGcd
+	self:ScaleManualRecharge(newGcd / oldGcd, changeTimestamp)
+end
+
+---Rescales a hasted, hand-counted recharge to the length its tooltip states now, which is current as soon as haste changes.
+function TRB.Classes.SnapshotCooldown:RescaleManualRechargeToTooltip()
+	local oldLength = self.manualTooltipLength
+	if not self.useManualCharges or not self.hastedCooldown or oldLength == nil then
+		return
+	end
+
+	self:SettleExpiredCharges()
+	if not self.onCooldown then
+		self.manualTooltipLength = nil
+		return
+	end
+	local length = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
+	if length == nil or length == oldLength then
+		return
+	end
+	-- DIAGNOSTIC (12.2)
+	local log = TRB.Data.countedChargeLog
+	if log ~= nil then
+		local key = string.format("spec recharge rescale %.2f to %.2f", oldLength, length)
+		log[key] = (log[key] or 0) + 1
+	end
+	self.manualTooltipLength = length
+	self:ScaleManualRecharge(length / oldLength, GetTime())
+end
+
+---Scales a hand-counted recharge: the running timer from the moment haste changed, and the full length every later charge takes.
+---@param ratio number # New length over old
+---@param changeTimestamp number # GetTime() when the haste change was detected
+function TRB.Classes.SnapshotCooldown:ScaleManualRecharge(ratio, changeTimestamp)
 	if self.manualRechargeDuration ~= nil then
 		self.manualRechargeDuration = self.manualRechargeDuration * ratio
 	end
@@ -1642,6 +1699,15 @@ function TRB.Classes.SnapshotCooldown:IsUsable()
 	return not self.onCooldown
 end
 
+-- DIAGNOSTIC (12.2): /trb chargelog tallies what the hand count does; nil while off.
+---@param key string
+local function LogCounted(key)
+	local log = TRB.Data.countedChargeLog
+	if log ~= nil then
+		log[key] = (log[key] or 0) + 1
+	end
+end
+
 ---Initializes manual charge tracking mode. When enabled, charges are tracked via events
 ---instead of reading from C_Spell.GetSpellCharges() (which may return secret values).
 ---@param maxCharges integer # Maximum charges for this spell
@@ -1700,7 +1766,16 @@ function TRB.Classes.SnapshotCooldown:InitializeManualCharges(maxCharges, curren
 		end
 	end
 
+	self:ReadManualTooltipLength()
 	self:RefreshDurationObject()
+end
+
+---Notes the tooltip's recharge length while a hasted hand-counted recharge runs, for the next haste change to rescale from.
+function TRB.Classes.SnapshotCooldown:ReadManualTooltipLength()
+	self.manualTooltipLength = nil
+	if self.hastedCooldown and self.onCooldown and self.parent.spell ~= nil and self.parent.spell.id ~= nil then
+		self.manualTooltipLength = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
+	end
 end
 
 ---Converts a recharge timer that has run past its expiry into charges. Every manual-charge mutator
@@ -1727,6 +1802,7 @@ end
 ---@param cooldownDuration number? # The total cooldown duration (with talent mods applied). When provided, starts a manual GetTime()-based timer.
 function TRB.Classes.SnapshotCooldown:SpendCharge(cooldownDuration)
 	if not self.useManualCharges then return end
+	LogCounted(string.format("spec's own hand count spent a charge (%s, %.2fs)", self.parent.spell ~= nil and tostring(self.parent.spell.id) or "?", cooldownDuration or 0))
 	self:SettleExpiredCharges()
 
 	-- A cast succeeded (this is only called from UNIT_SPELLCAST_SUCCEEDED), so the game had a charge
@@ -1758,6 +1834,7 @@ function TRB.Classes.SnapshotCooldown:SpendCharge(cooldownDuration)
 	if cooldownDuration ~= nil and cooldownDuration > 0 then
 		self.manualRechargeDuration = cooldownDuration
 	end
+	self:ReadManualTooltipLength()
 end
 
 ---Gains a charge (increments manualCharges, cap at manualMaxCharges)
@@ -1898,9 +1975,171 @@ function TRB.Classes.SnapshotCooldown:RefreshCharges()
 	self.maxCharges = spellCharges.maxCharges
 	self.isActive = spellCharges["isActive"] == true
 	self.rechargeDurationObject = self.isActive and C_Spell.GetSpellChargeDuration(id) or nil
+	self:SyncCountedCharges(spellCharges)
 	if self.isActive or wasRecharging then
 		self.version = self.version + 1
 	end
+end
+
+-- How far apart a cast and the charge event it causes may land and still be the one spend.
+local countedSpendSeconds = 0.5
+
+---Anchors the hand count kept for a count the client holds secret: a plain read is the truth, and a spell that
+---isn't recharging is full.
+---@param spellCharges SpellChargeInfo
+function TRB.Classes.SnapshotCooldown:SyncCountedCharges(spellCharges)
+	local current, max = spellCharges.currentCharges, spellCharges.maxCharges
+	if current == nil or max == nil or issecretvalue(max) then
+		return
+	end
+	-- Anything but a plain number can't be counted from.
+	local isSecret = issecretvalue(current) or type(current) ~= "number"
+	local oldMax = self.countedMax
+	self.countedMax = max
+	if isSecret and self.countedCharges ~= nil and oldMax ~= nil and max ~= oldMax then
+		-- A bonus charge raises the count and the maximum together, and takes both back down.
+		local now = GetTime()
+		if max > oldMax then
+			self.countedCharges = self.countedCharges + (max - oldMax)
+			LogCounted("maximum rose")
+		elseif self.countedSpendAt == nil or now - self.countedSpendAt > countedSpendSeconds then
+			self.countedCharges = math.max(0, self.countedCharges - (oldMax - max))
+			self.countedCorrectedAt = now
+			LogCounted("maximum fell")
+		else
+			LogCounted("maximum fell with the cast that spent it")
+		end
+	end
+	if not isSecret then
+		self.countedCharges = current
+		self.countedExpires = nil
+		local started, length = spellCharges.cooldownStartTime, spellCharges.cooldownDuration
+		if current < max and started ~= nil and length ~= nil and not issecretvalue(started) and not issecretvalue(length) and length > 0 then
+			self.countedExpires = started + length
+			self.countedLength = length
+			-- DIAGNOSTIC (12.2)
+			if current == max - 1 and self.countedSpendAt ~= nil and GetTime() - self.countedSpendAt <= countedSpendSeconds then
+				LogCounted(string.format("game starts the recharge %.2fs from the cast event", started - self.countedSpendAt))
+			end
+		end
+	elseif not self.isActive then
+		if self.countedCharges ~= nil and self.countedCharges == max - 1 and self.countedExpires ~= nil then
+			LogCounted(string.format("full %.1fs vs the timer", GetTime() - self.countedExpires))
+		elseif self.countedCharges ~= nil and self.countedCharges < max then
+			LogCounted(string.format("full with %d still counted missing", max - self.countedCharges))
+		end
+		self.countedCharges = max
+		self.countedExpires = nil
+	elseif self.countedCharges ~= nil and self.countedCharges >= max then
+		-- Recharging means at least one is missing; the cast that spent it may not have been seen yet this frame.
+		self.countedCharges = max - 1
+		self.countedCorrectedAt = GetTime()
+	elseif self.countedCharges ~= nil then
+		-- A returning charge always comes with a charge event, so one near the timed return is taken as it. Judged
+		-- at the next settle, once this frame's cast, if any, is known.
+		local now = GetTime()
+		self.countedEventAt = now
+		self:RescaleCountedCharges(now)
+	end
+end
+
+---How far ahead of the timed return a charge event is still taken as the charge returning: the tooltip's rounding
+---to two figures, and a little for the event's own delay.
+---@param length number?
+---@return number
+local function GetCountedSnapSeconds(length)
+	if length == nil or length <= 0 then
+		return 0.1
+	end
+	return 10 ^ math.floor(math.log10(length)) * 0.05 + 0.1
+end
+
+---Returns the charges whose recharge has run out to the hand count.
+---@param now number
+function TRB.Classes.SnapshotCooldown:SettleCountedCharges(now)
+	local max = self.maxCharges
+	if self.countedCharges == nil or max == nil or issecretvalue(max) or self.countedCharges >= max then
+		return
+	end
+	if self.countedExpires == nil then
+		-- A recharge whose start was never seen is timed from here.
+		local length = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
+		self.countedExpires = length ~= nil and now + length or nil
+		self.countedLength = length
+		return
+	end
+	local eventAt = self.countedEventAt
+	self.countedEventAt = nil
+	-- Charge events name no spell, and a cast's own can land a frame away from it, so only one just ahead of the
+	-- timed return and clear of a spend is the charge returning.
+	local isSpend = eventAt ~= nil and self.countedSpendAt ~= nil and math.abs(eventAt - self.countedSpendAt) <= countedSpendSeconds
+	if eventAt ~= nil and not isSpend and eventAt < self.countedExpires
+		and self.countedExpires - eventAt <= GetCountedSnapSeconds(self.countedLength) then
+		LogCounted(string.format("gain by event %.2fs before the timer", self.countedExpires - eventAt))
+		self.countedExpires = eventAt
+	end
+	while self.countedCharges < max and self.countedExpires ~= nil and now >= self.countedExpires do
+		LogCounted("gain")
+		self.countedCharges = self.countedCharges + 1
+		-- Read again each time, so the next charge runs at the current haste.
+		local length = self.countedCharges < max and TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId()) or nil
+		self.countedExpires = length ~= nil and self.countedExpires + length or nil
+		self.countedLength = length
+		self.version = self.version + 1
+	end
+end
+
+---Rescales the hand count's running recharge to the length the tooltip states now, after a haste change.
+---@param now number
+function TRB.Classes.SnapshotCooldown:RescaleCountedCharges(now)
+	local expires, oldLength = self.countedExpires, self.countedLength
+	if expires == nil or oldLength == nil or oldLength <= 0 or expires <= now then
+		return
+	end
+	local length = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
+	LogCounted("rescale checks")
+	if length == nil or length == oldLength then
+		return
+	end
+	LogCounted(string.format("rescale %.2f to %.2f", oldLength, length))
+	self.countedExpires = now + (expires - now) * length / oldLength
+	self.countedLength = length
+end
+
+---Takes a charge off the hand count for a cast of the spell.
+---@param now number
+function TRB.Classes.SnapshotCooldown:CountSpentCharge(now)
+	if self.countedCharges == nil then
+		LogCounted("cast before the count was anchored")
+		return
+	end
+	-- Set first: this frame's charge event is the spend, not a charge returning.
+	self.countedSpendAt = now
+	self:SettleCountedCharges(now)
+	-- A charge event just before this already took the charge off; the two can land a frame apart.
+	if self.countedCorrectedAt == nil or now - self.countedCorrectedAt > countedSpendSeconds then
+		self.countedCharges = math.max(0, self.countedCharges - 1)
+	else
+		LogCounted("spend already taken by its charge event")
+	end
+	self.countedCorrectedAt = nil
+	if self.countedExpires == nil then
+		local length = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
+		self.countedExpires = length ~= nil and now + length or nil
+		self.countedLength = length
+		LogCounted(string.format("spend started a %s timer", length ~= nil and string.format("%.2fs", length) or "nil"))
+	else
+		LogCounted("spend with a timer running")
+	end
+	self.version = self.version + 1
+end
+
+---The hand count of a charge spell whose count the client holds secret, or nil when nothing has anchored it yet.
+---@param now number
+---@return integer?
+function TRB.Classes.SnapshotCooldown:GetCountedCharges(now)
+	self:SettleCountedCharges(now)
+	return self.countedCharges
 end
 
 ---Clears a charge spell's recharge once nothing tracks it, so no swipe outlives tracking.

@@ -147,7 +147,69 @@ local function ApplyCooldownEvent(cooldown, now)
 	end
 end
 
-eventFrame:SetScript("OnEvent", function(_, event, spellID, baseSpellID)
+---Takes a cast's charge off the hand count of each tracked charge spell it names.
+---@param castSpellId integer
+local function CountCast(castSpellId)
+	if castSpellId == nil or issecretvalue(castSpellId) then
+		return
+	end
+	local now = GetTime()
+	local matches = trackedById[castSpellId]
+	if matches ~= nil then
+		for _, cooldown in ipairs(matches) do
+			if cooldown:GetSpell().hasCharges == true and not cooldown.useManualCharges then
+				cooldown:CountSpentCharge(now)
+			end
+		end
+	end
+	if next(trackedByName) ~= nil then
+		local name = C_Spell.GetSpellName(castSpellId)
+		local named = name ~= nil and trackedByName[name] or nil
+		-- A spell can fire hidden casts under its own name, which hold no charges to spend.
+		if named ~= nil and C_Spell.GetSpellCharges(castSpellId) ~= nil then
+			for _, cooldown in ipairs(named) do
+				if (matches == nil or not tContains(matches, cooldown)) and cooldown:GetSpell().hasCharges == true
+					and not cooldown.useManualCharges then
+					cooldown:CountSpentCharge(now)
+				else
+					-- DIAGNOSTIC (12.2)
+					local log = TRB.Data.countedChargeLog
+					if log ~= nil and cooldown:GetSpell().hasCharges == true and not cooldown.useManualCharges then
+						log["same-named cast already counted by id"] = (log["same-named cast already counted by id"] or 0) + 1
+					end
+				end
+			end
+		elseif named ~= nil then
+			-- DIAGNOSTIC (12.2)
+			local log = TRB.Data.countedChargeLog
+			if log ~= nil then
+				local key = string.format("same-named cast without charges skipped (%d)", castSpellId)
+				log[key] = (log[key] or 0) + 1
+			end
+		end
+	end
+end
+
+---Rescales every hand-counted recharge after a haste change.
+function ThresholdCooldowns:RescaleCountedCharges()
+	local now = GetTime()
+	-- DIAGNOSTIC (12.2)
+	local log = TRB.Data.countedChargeLog
+	if log ~= nil then
+		log["stat changes"] = (log["stat changes"] or 0) + 1
+	end
+	for _, cooldown in ipairs(tracked) do
+		if cooldown.countedExpires ~= nil then
+			cooldown:RescaleCountedCharges(now)
+		end
+	end
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, spellID, baseSpellID, castSpellId)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		CountCast(castSpellId)
+		return
+	end
 	if event == "SPELL_UPDATE_CHARGES" then
 		for _, cooldown in ipairs(tracked) do
 			if cooldown:GetSpell().hasCharges == true then
@@ -305,9 +367,11 @@ local function SyncEventRegistration()
 	if wanted then
 		eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 		eventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
+		eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 	else
 		eventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
 		eventFrame:UnregisterEvent("SPELL_UPDATE_CHARGES")
+		eventFrame:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	end
 end
 

@@ -477,6 +477,20 @@ function SlashCmdList.TWINTOP(msg)
 		else
 			TRB.Functions.AuraEngine:PrintDiagnostics()
 		end
+	elseif cmd == "chargelog" then
+		-- DIAGNOSTIC (12.2): tallies what the hand count of charges does between two runs.
+		local log = TRB.Data.countedChargeLog
+		if log == nil then
+			TRB.Data.countedChargeLog = {}
+			print("|cFFFF8800TRB chargelog:|r ON. Spend charges and change haste mid-recharge, then /trb chargelog again.")
+		else
+			TRB.Data.countedChargeLog = nil
+			local keys = {}
+			for key in pairs(log) do keys[#keys + 1] = key end
+			table.sort(keys)
+			for i, key in ipairs(keys) do keys[i] = key .. " x" .. log[key] end
+			print("|cFFFF8800TRB chargelog:|r " .. (#keys > 0 and table.concat(keys, ", ") or "nothing happened"))
+		end
 	elseif cmd == "otherbars" then
 		TRB.Functions.OtherBars:PrintDiagnostics()
 	elseif cmd == "skyriding" then

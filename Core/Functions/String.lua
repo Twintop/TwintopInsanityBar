@@ -326,6 +326,61 @@ function TRB.Functions.String:ParseLastNumber(str)
 	return ParseNumberFromString(str, true)
 end
 
+-- The tooltip's cooldown and recharge templates as patterns, with the seconds each unit is worth. Built on first use.
+---@type { pattern: string, seconds: number }[]?
+local rechargePatterns = nil
+
+---@return { pattern: string, seconds: number }[]
+local function GetRechargePatterns()
+	if rechargePatterns ~= nil then
+		return rechargePatterns
+	end
+	rechargePatterns = {}
+	local templates = {
+		{ "SPELL_RECAST_TIME_CHARGES_SEC", 1 }, { "SPELL_RECAST_TIME_CHARGES_MIN", 60 }, { "SPELL_RECAST_TIME_CHARGES_HOURS", 3600 },
+		{ "SPELL_RECAST_TIME_SEC", 1 }, { "SPELL_RECAST_TIME_MIN", 60 }, { "SPELL_RECAST_TIME_HOURS", 3600 },
+	}
+	for _, template in ipairs(templates) do
+		local text = _G[template[1]]
+		if type(text) == "string" then
+			-- The format spec is swapped out before the escaping, which would otherwise mangle it.
+			local pattern = text:gsub("%%[%d%.%-%+ #]*%a", "\1"):gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1"):gsub("\1", "([%%d%%.,]+)")
+			rechargePatterns[#rechargePatterns + 1] = { pattern = "^" .. pattern .. "$", seconds = template[2] }
+		end
+	end
+	return rechargePatterns
+end
+
+---A spell's cooldown or recharge as its tooltip states it now, which stays plain in combat and already carries haste.
+---The tooltip colors a value haste has shortened, so anything but white marks a hasted one.
+---@param spellId integer
+---@return number? seconds
+---@return boolean isHasted
+function TRB.Functions.String:ParseTooltipRecharge(spellId)
+	local data = C_TooltipInfo ~= nil and C_TooltipInfo.GetSpellByID(spellId) or nil
+	if data == nil or data.lines == nil then
+		return nil, false
+	end
+	local patterns = GetRechargePatterns()
+	-- The cooldown sits beside the cast time, within the first few lines.
+	for i = 2, math.min(5, #data.lines) do
+		local line = data.lines[i]
+		local text = line.rightText
+		if type(text) == "string" and not issecretvalue(text) then
+			for _, entry in ipairs(patterns) do
+				local value = text:match(entry.pattern)
+				local number = value ~= nil and tonumber((value:gsub(",", "."))) or nil
+				if number ~= nil then
+					local color = line.rightColor
+					local isHasted = color ~= nil and not issecretvalue(color.r) and (color.r < 0.99 or color.b < 0.99)
+					return number * entry.seconds, isHasted
+				end
+			end
+		end
+	end
+	return nil, false
+end
+
 -- Built from the game's own "%s sec" template so the unit matched is the client's, not a hardcoded one.
 local function BuildSecondsPattern()
 	local template = SPELL_DURATION_SEC

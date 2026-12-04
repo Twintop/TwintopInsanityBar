@@ -4523,6 +4523,12 @@ end
 ---@param durationObject any # A LuaDurationObject
 ---@return string
 function TRB.Functions.BarText:DurationTimerPrecision(durationObject)
+	return durationObject:FormatRemainingDuration(self:GetTimerFormatter())
+end
+
+---The Timer Precision settings as an engine formatter. One shared object, re-pointed when the settings change.
+---@return any # A NumericRuleFormatter
+function TRB.Functions.BarText:GetTimerFormatter()
 	local timers = TRB.Data.settings.core.timers
 	local low, high, threshold, showMinutes = timers.precisionLow, timers.precisionHigh, timers.precisionThreshold, timers.showMinutes == true
 	if timerFormatter == nil or low ~= timerFormatterLow or high ~= timerFormatterHigh or threshold ~= timerFormatterThreshold
@@ -4531,7 +4537,7 @@ function TRB.Functions.BarText:DurationTimerPrecision(durationObject)
 		timerFormatter = timerFormatter or C_StringUtil.CreateNumericRuleFormatter()
 		timerFormatter:SetBreakpoints(BuildTimerBreakpoints(low, high, threshold, showMinutes))
 	end
-	return durationObject:FormatRemainingDuration(timerFormatter)
+	return timerFormatter
 end
 
 -- TimerPrecision(0) by precision, so idle timers skip string.format; a precision edit just picks another entry.
