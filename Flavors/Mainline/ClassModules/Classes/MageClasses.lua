@@ -867,6 +867,8 @@ do
 		manaBar = true,
 		secondary = { exportable = true },
 		customBars = { "arcaneSalvo" },
+		-- 12.2 refuses a bar Arcane Salvo's secret stack count.
+		unavailableBars = TRB.Classes.BarNode.refusesSecretCounts and { arcaneSalvo = true } or nil,
 		barTextAnchorFrames = {
 			secondary = {
 				{ label = L["ArcaneCharge1"], frame = "ComboPoint_1" }, { label = L["ArcaneCharge2"], frame = "ComboPoint_2" }, { label = L["ArcaneCharge3"], frame = "ComboPoint_3" }, { label = L["ArcaneCharge4"], frame = "ComboPoint_4" },
@@ -876,6 +878,8 @@ do
 	})
 	SpecDescriptor:Declare("mage_fire", {
 		manaBar = true,
+		-- 12.2 refuses a bar Fire Blast's secret charge count.
+		unavailableBars = TRB.Classes.BarNode.refusesSecretCounts and { secondary = true } or nil,
 		secondary = { minMaxMode = "stepped" },
 		barTextAnchorFrames = {
 			secondary = {
@@ -888,6 +892,8 @@ do
 		manaBar = true,
 		secondary = { exportable = true },
 		customBars = { "shatter" },
+		-- 12.2 refuses a bar Shatter's secret stack count.
+		unavailableBars = TRB.Classes.BarNode.refusesSecretCounts and { shatter = true } or nil,
 		pet = { power = "MANA" },
 		talentGatedBars = { petPower = "summonWaterElemental", petHealth = "summonWaterElemental", petCastbar = "summonWaterElemental" },
 		barTextAnchorFrames = {

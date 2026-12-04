@@ -142,6 +142,8 @@ local function FillSpecializationCache()
 	-- Always-simple: the Cooldown Manager never hands back an endTime, and a nil one reads as expired.
 	---@type TRB.Classes.Snapshot
 	specCache.warrior_fury.snapshotData.snapshots[spells.enrage.id] = TRB.Classes.Snapshot:New(spells.enrage, nil, "always")
+	-- 12.2 hides Enrage's remaining time from bar text in combat, so the engine draws the default timer there.
+	TRB.Functions.BarText:RegisterEngineTimer("EnrageBar", "{$enrageTime}[$enrageTime]")
 
 	-- Protection
 	specCache.warrior_protection.Global_TwintopResourceBar = {
@@ -1104,6 +1106,11 @@ local function UpdateDefensiveBuffs(specSettings, specCacheSettings, barColorMap
 		else
 			local defensiveBarEnabled = specSettings.colors.bars.defensives.nodeColors[colorKey] and specSettings.colors.bars.defensives.nodeColors[colorKey].enabled
 			
+			-- 12.2 refuses a bar Ignore Pain's secret absorb count, so that node is hidden there.
+			if colorKey == "ignorePainAbsorb" and TRB.Classes.BarNode.refusesSecretCounts then
+				defensiveBarEnabled = false
+			end
+
 			if talents:IsTalentActive(spell) and defensiveBarEnabled then
 				local defensiveBarTargetKey = defensiveBarTargetKeys[colorKey]
 				local nodeColors = barColorMap[defensiveBarTargetKey]
@@ -1575,6 +1582,8 @@ local function UpdateResourceBar()
 						enrageNode:SetBackgroundColorFromString(enrageColors.background)
 						Bar:ApplyNodeIndicators(enrageNode, "enrageBar")
 					end
+
+					TRB.Functions.AuraEngine:SetText(enrageNode, TRB.Functions.BarText:GetEngineTimerStyle(specCacheSettings.displayText, "EnrageBar"))
 
 					-- Both IDs: the engine matches the aura, not the passive the CDM is keyed by.
 					if not TRB.Functions.AuraEngine:Attach(enrageNode, "player", "HELPFUL",

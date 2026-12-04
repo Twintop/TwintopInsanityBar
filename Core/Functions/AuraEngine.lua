@@ -62,6 +62,7 @@ local MAX_CONTAINERS_PER_NODE = 32 -- Frames are never reclaimed, so a churning 
 ---The engine-drawn countdown's look. Bump `version` on any change; the engine compares nothing else.
 ---@class TRB.AuraEngineTextStyle
 ---@field version integer
+---@field source table? # The bar text entry the style was read from, when one was
 ---@field point string # Anchor point, on both the text and the bar
 ---@field x number
 ---@field y number

@@ -14,6 +14,10 @@ TRB.Frames.interfaceSettingsFrameContainer.controls.deathknight_unholy = {}
 
 local BLOOD_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.blood.runicPower
 local BLOOD_MAX_COAGULATING_BLOOD = TRB.Data.maxResource.deathknight.blood.coagulatingBlood
+
+-- 12.2 refuses a bar the secret stack count of Bone Shield and of Coagulating Blood, so neither bar is offered there.
+local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
+local hiddenBarKeys = { boneShield = true, boneShieldBar = true, coagulatingBlood = true, coagulatingBloodBar = true }
 local FROST_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.frost.runicPower
 local UNHOLY_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.unholy.runicPower
 
@@ -1299,11 +1303,11 @@ local function BloodConstructBarTexturesPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local boneShieldBarDef = registry:Get("boneShield")
-	if boneShieldBarDef then
+	if boneShieldBarDef and not secretCountBarsHidden then
 		table.insert(customBars, boneShieldBarDef)
 	end
 	local coagulatingBloodBarDef = registry:Get("coagulatingBlood")
-	if coagulatingBloodBarDef then
+	if coagulatingBloodBarDef and not secretCountBarsHidden then
 		table.insert(customBars, coagulatingBloodBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 6, 1, yCoord, true, L["ResourceRunes"], false, customBars)
@@ -1323,11 +1327,11 @@ local function BloodConstructBarVisibilityPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local boneShieldBarDef = registry:Get("boneShield")
-	if boneShieldBarDef then
+	if boneShieldBarDef and not secretCountBarsHidden then
 		table.insert(customBars, boneShieldBarDef)
 	end
 	local coagulatingBloodBarDef = registry:Get("coagulatingBlood")
-	if coagulatingBloodBarDef then
+	if coagulatingBloodBarDef and not secretCountBarsHidden then
 		table.insert(customBars, coagulatingBloodBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 6, 1, yCoord, L["ResourceRunicPower"], "notEmpty", true, L["ResourceRunes"], true, nil, customBars)
@@ -1466,7 +1470,7 @@ local function BloodConstructIndicatorColorsPanel(parent)
 		gradientDefs = {
 			{ key = "borderOvercap", label = L["DeathKnightIndicatorOvercap"], tooltip = L["DeathKnightIndicatorOvercapTooltip"], colorLabel = L["DeathKnightIndicatorOvercapColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = TRB.Classes.BarNode.WithoutRefusedBars({
 			{ key = "runicPowerBar", label = L["BarNameRunicPowerBar"] },
 			{ key = "runesBar", label = L["BarNameRunesBar"] },
 			{ key = "runesBarRegenerating", label = L["BarNameRunesBarRegenerating"] },
@@ -1476,7 +1480,7 @@ local function BloodConstructIndicatorColorsPanel(parent)
 				{ key = "current", label = L["DeathKnightColorPickerCurrentRunicPower"] },
 				{ key = "overcap", label = L["DeathKnightColorPickerOvercap"] },
 			}),
-		},
+		}, hiddenBarKeys),
 		excludedElements = {
 			["boneShield"] = { endCap = true },
 		},
@@ -1520,7 +1524,7 @@ local function BloodConstructOptionsPanel(cache)
 	TRB.Frames.interfaceSettingsFrameContainer = interfaceSettingsFrame
 	TRB.Frames.interfaceSettingsFrameContainer.controls.deathknight_blood = controls
 
-	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, {
+	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, TRB.Classes.BarNode.WithoutRefusedBars({
 		{ key = "runicPowerBar", label = L["TabRunicPower"], width = oUi.tabWidth.small, constructor = BloodConstructRunicPowerBarPanel, visibilityKey = "primary" },
 		{ key = "runesBar", label = L["TabRunes"], width = oUi.tabWidth.small, constructor = BloodConstructRunesBarPanel, visibilityKey = "secondary" },
 		{ key = "boneShieldBar", label = L["TabBoneShield"], width = oUi.tabWidth.medium, constructor = BloodConstructBoneShieldBarPanel, visibilityKey = "boneShield" },
@@ -1536,7 +1540,7 @@ local function BloodConstructOptionsPanel(cache)
 		{ key = "fontText", label = L["TabFontText"], width = oUi.tabWidth.medium, constructor = BloodConstructFontAndTextPanel },
 		{ key = "barText", label = L["TabBarText"], width = oUi.tabWidth.small, constructor = function(scrollChild) BloodConstructBarTextDisplayPanel(scrollChild, cache) end },
 		{ key = "resetDefaults", label = L["TabResetDefaults"], width = oUi.tabWidth.medium, constructor = BloodConstructResetDefaultsPanel },
-	}, yCoord)
+	}, hiddenBarKeys), yCoord)
 end
 
 

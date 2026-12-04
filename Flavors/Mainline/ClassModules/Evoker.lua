@@ -133,6 +133,8 @@ local function FillSpecializationCache()
 	specCache.evoker_augmentation.snapshotData.attributes.manaRegen = 0
 	---@type TRB.Classes.Snapshot
 	specCache.evoker_augmentation.snapshotData.snapshots[spells.ebonMight.id] = TRB.Classes.Snapshot:New(spells.ebonMight)
+	-- 12.2 hides Ebon Might's remaining time from bar text in combat, so the engine draws the default timer there.
+	TRB.Functions.BarText:RegisterEngineTimer("EbonMightBar", "{$ebonMightTime}[$ebonMightTime]")
 	---@type TRB.Classes.Snapshot
 	specCache.evoker_augmentation.snapshotData.snapshots[spells.essenceBurst.id] = TRB.Classes.Snapshot:New(spells.essenceBurst, nil, "always")
 
@@ -1433,6 +1435,8 @@ local function UpdateResourceBar()
 						ebonMightNode:SetBackgroundColorFromString(ebonMightColors.background)
 						Bar:ApplyNodeIndicators(ebonMightNode, "ebonMight")
 					end
+
+					TRB.Functions.AuraEngine:SetText(ebonMightNode, TRB.Functions.BarText:GetEngineTimerStyle(specCacheSettings.displayText, "EbonMightBar"))
 
 					-- Mastery scales the duration and Sands of Time extends it, so only the live aura
 					-- knows the timing. The Cooldown Manager fallback needs a Tracked Bars entry.

@@ -213,10 +213,43 @@ function TRB.Classes.BarNode:_SetIconBackgroundColor(r, g, b, a)
 	self.icon:SetBackdropColor(r, g, b, a)
 end
 
+---Whether a StatusBar would refuse a value: 12.2 takes a secret from addon code only when it is a quantity, such as
+---health or power. A buff's stacks, a charge count, and a cooldown's time are not.
+---@param value any
+---@return boolean
+function TRB.Classes.BarNode.IsRefusedValue(value)
+	return hassecrettag ~= nil and issecretvalue(value) and not hassecrettag(value, Enum.SecretTag.Quantity)
+end
+
+-- True on a client (12.2 on) that refuses a bar every secret count, so a bar that fills from one cannot work in combat.
+TRB.Classes.BarNode.refusesSecretCounts = hassecrettag ~= nil
+
+---Drops the entries of an options list (tabs, bar targets) whose key names a bar hidden because this client refuses
+---its count. Returns the list untouched on a client that takes the count.
+---@param list table[]
+---@param keys table<string, boolean>
+---@return table[]
+function TRB.Classes.BarNode.WithoutRefusedBars(list, keys)
+	if not TRB.Classes.BarNode.refusesSecretCounts then
+		return list
+	end
+	local kept = {}
+	for _, entry in ipairs(list) do
+		if not keys[entry.key] then
+			table.insert(kept, entry)
+		end
+	end
+	return kept
+end
+
 ---Sets the value of the StatusBar
 ---@param value number # The current value
 ---@param smooth boolean? # Whether to use smooth animation (default: uses node's smooth setting)
 function TRB.Classes.BarNode:SetValue(value, smooth)
+	-- The node holds what it last showed.
+	if TRB.Classes.BarNode.IsRefusedValue(value) then
+		return
+	end
 	if smooth == nil then
 		smooth = self.smooth or false
 	end
@@ -2352,6 +2385,7 @@ end
 ---@field public colorLabel string? # Localized label shown on the color swatch (e.g., "Ignore Pain"). Falls back to displayName if nil.
 ---@field public tooltip string? # Localized tooltip body text for the enable checkbox. Falls back to displayName if nil.
 ---@field public hasEnabled boolean? # True if this node can be independently enabled/disabled by the user
+---@field public unavailable boolean? # True for a node this client cannot fill: never shown, and left out of the options. It keeps its place in the saved order.
 ---@field public thresholdMax number? # Optional custom-threshold slider max for this sub-target (and runtime value scale, e.g. Shield Block 8.0s). Defaults to the node-run count.
 ---@field public thresholdMin number? # Optional custom-threshold slider min for this sub-target. Defaults to 0.
 ---@field public thresholdDecimals integer? # Optional decimal precision for this sub-target's value slider. Defaults to 0.
@@ -2563,8 +2597,8 @@ function TRB.Classes.BarTypeDefinition:GetEnabledNodeCount(colorSettings)
 	end
 	local count = 0
 	for _, nodeConfig in ipairs(self.nodeColors) do
-		local isEnabled = true
-		if nodeConfig.hasEnabled then
+		local isEnabled = not nodeConfig.unavailable
+		if isEnabled and nodeConfig.hasEnabled then
 			isEnabled = colorSettings and colorSettings.nodeColors and colorSettings.nodeColors[nodeConfig.key]
 				and colorSettings.nodeColors[nodeConfig.key].enabled
 		end

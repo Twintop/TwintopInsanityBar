@@ -1451,12 +1451,95 @@ local function RunTooltip(spellId)
 	ShowResults("TRB Probe tooltip " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
 end
 
-local validOptions = "/trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe stacks: which action buttons carry a count or a glow right now, and whether a font string takes a
+-- secret count, to find a character-side signal for a stack count the target's aura hides.
+local stacksText = nil
+local function RunStacks()
+	local counts, glows, seen = {}, {}, {}
+	local secretCount = nil
+	local isOverlayed = C_SpellActivationOverlay ~= nil and C_SpellActivationOverlay.IsSpellOverlayed or IsSpellOverlayed
+	for slot = 1, 180 do
+		local kind, id = GetActionInfo(slot)
+		if kind == "spell" and id ~= nil and not seen[id] then
+			seen[id] = true
+			local okCount, count = pcall(GetActionCount, slot)
+			local okShown, shown = false, nil
+			if C_ActionBar ~= nil and C_ActionBar.GetActionDisplayCount ~= nil then
+				okShown, shown = pcall(C_ActionBar.GetActionDisplayCount, slot)
+			end
+			local okSpell, spellCount = false, nil
+			if C_Spell.GetSpellDisplayCount ~= nil then
+				okSpell, spellCount = pcall(C_Spell.GetSpellDisplayCount, id)
+			end
+			local parts = {}
+			if okCount and (IsSecret(count) or (count ~= nil and count ~= 0)) then
+				parts[#parts + 1] = "count " .. (IsSecret(count) and "secret" or tostring(count))
+				secretCount = secretCount or (IsSecret(count) and count or nil)
+			end
+			if okShown and (IsSecret(shown) or (shown ~= nil and shown ~= "")) then
+				parts[#parts + 1] = "shown " .. (IsSecret(shown) and "secret" or tostring(shown))
+				secretCount = secretCount or (IsSecret(shown) and shown or nil)
+			end
+			if okSpell and (IsSecret(spellCount) or (spellCount ~= nil and spellCount ~= "" and spellCount ~= 0)) then
+				parts[#parts + 1] = "spell " .. (IsSecret(spellCount) and "secret" or tostring(spellCount))
+				secretCount = secretCount or (IsSecret(spellCount) and spellCount or nil)
+			end
+			if #parts > 0 and #counts < 8 then
+				counts[#counts + 1] = SpellName(id) .. " [" .. table.concat(parts, ", ") .. "]"
+			end
+			local okGlow, glow = pcall(isOverlayed, id)
+			if okGlow and not IsSecret(glow) and glow == true and #glows < 8 then
+				glows[#glows + 1] = SpellName(id)
+			end
+		end
+	end
+	local text = "no secret count to try"
+	if secretCount ~= nil then
+		stacksText = stacksText or UIParent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		local ok, err = pcall(stacksText.SetText, stacksText, secretCount)
+		text = ok and "accepted" or ShortError(err)
+		stacksText:SetText("")
+	end
+	local summary = string.format("stacks (%s): counts on buttons: %s | glowing: %s | font string takes a secret count: %s",
+		InCombatLockdown() and "in combat" or "out of combat",
+		#counts > 0 and table.concat(counts, "; ") or "none",
+		#glows > 0 and table.concat(glows, ", ") or "none",
+		text)
+	Chat(summary)
+	ShowResults("TRB Probe stacks " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+end
+
+-- /trbprobe description <spell id>: every number in a spell's description, to see whether one follows a stack
+-- count the client holds secret.
+local function RunDescription(spellId)
+	local ok, text = pcall(C_Spell.GetSpellDescription, spellId)
+	local found
+	if not ok then
+		found = ShortError(text)
+	elseif text == nil then
+		found = "no description"
+	elseif IsSecret(text) then
+		found = "secret"
+	elseif text == "" then
+		found = "empty (not loaded yet, run it again)"
+	else
+		local numbers = {}
+		for number in text:gmatch("%d[%d%.,]*") do
+			numbers[#numbers + 1] = number
+		end
+		found = (#numbers > 0 and table.concat(numbers, " ") or "no numbers") .. " | " .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("%s+", " "):sub(1, 160)
+	end
+	local summary = string.format("description (%d %s, %s): %s", spellId, SpellName(spellId), InCombatLockdown() and "in combat" or "out of combat", found)
+	Chat(summary)
+	ShowResults("TRB Probe description " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+end
+
+local validOptions = "/trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 	local option, argument = strsplit(" ", strtrim(msg or ""):lower(), 2)
-	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and argument ~= nil then
+	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and option ~= "description" and argument ~= nil then
 		print("|cFFFF0000TRB Forever Probe:|r '" .. option .. "' takes no argument. Valid: " .. validOptions)
 		return
 	end
@@ -1486,6 +1569,15 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = RunCdmItems
 	elseif option == "auraduration" then
 		fn = RunAuraDuration
+	elseif option == "stacks" then
+		fn = RunStacks
+	elseif option == "description" then
+		local spellId = tonumber(argument)
+		if spellId == nil then
+			print("|cFFFF0000TRB Forever Probe:|r description needs a spell ID, such as /trbprobe description 44425.")
+			return
+		end
+		fn = function() RunDescription(spellId) end
 	elseif option == "tooltip" then
 		local spellId = tonumber(argument)
 		if spellId == nil then

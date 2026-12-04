@@ -1672,7 +1672,9 @@ local function GetAmalgamationNodeRun(barTypeDef, colorSettings, nodeKey)
 	-- Index the definitions by key so we can look up enabled/count per ordered key.
 	local defByKey = {}
 	for _, nodeConfig in ipairs(barTypeDef.nodeColors) do
-		defByKey[nodeConfig.key] = nodeConfig
+		if not nodeConfig.unavailable then
+			defByKey[nodeConfig.key] = nodeConfig
+		end
 	end
 	local index = 1
 	for _, key in ipairs(orderedKeys) do
@@ -1977,7 +1979,9 @@ function TRB.Functions.Threshold:GetCustomThresholdBarTargets(settings, classId,
 				local orderedKeys = barTypeDef:GetOrderedNodeKeys(colorSettings)
 				local defByKey = {}
 				for _, nodeConfig in ipairs(barTypeDef.nodeColors) do
-					defByKey[nodeConfig.key] = nodeConfig
+					if not nodeConfig.unavailable then
+						defByKey[nodeConfig.key] = nodeConfig
+					end
 				end
 				for _, nodeKey in ipairs(orderedKeys) do
 					local nodeConfig = defByKey[nodeKey]

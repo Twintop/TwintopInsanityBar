@@ -1259,6 +1259,7 @@ end
 ---@field public manualTooltipLength number? # The tooltip's recharge length a running hand-counted recharge was last timed with; nil when the GCD times it
 ---@field public countedCharges integer? # Hand count for a charge count the client holds secret; nil until anchored
 ---@field public countedMax integer? # The maximum the hand count was last read against
+---@field public countedGainAt number? # GetTime() the timer last returned a charge at, until a charge event confirms or moves it
 ---@field public countedExpires number? # GetTime() when the hand count's recharging charge returns
 ---@field public countedLength number? # The recharge length countedExpires was timed with
 ---@field public countedEventAt number? # GetTime() of a charge event not yet judged as a charge returning
@@ -1322,6 +1323,7 @@ function TRB.Classes.SnapshotCooldown:Reset()
 	self.rechargeDurationObject = nil
 	self.countedCharges = nil
 	self.countedMax = nil
+	self.countedGainAt = nil
 	self.countedExpires = nil
 	self.countedLength = nil
 	self.countedCorrectedAt = nil
@@ -2024,7 +2026,7 @@ function TRB.Classes.SnapshotCooldown:SyncCountedCharges(spellCharges)
 		end
 	elseif not self.isActive then
 		if self.countedCharges ~= nil and self.countedCharges == max - 1 and self.countedExpires ~= nil then
-			LogCounted(string.format("full %.1fs vs the timer", GetTime() - self.countedExpires))
+			LogCounted(string.format("full %.2fs vs the timer", GetTime() - self.countedExpires))
 		elseif self.countedCharges ~= nil and self.countedCharges < max then
 			LogCounted(string.format("full with %d still counted missing", max - self.countedCharges))
 		end
@@ -2059,6 +2061,8 @@ end
 function TRB.Classes.SnapshotCooldown:SettleCountedCharges(now)
 	local max = self.maxCharges
 	if self.countedCharges == nil or max == nil or issecretvalue(max) or self.countedCharges >= max then
+		self.countedEventAt = nil
+		self.countedGainAt = nil
 		return
 	end
 	if self.countedExpires == nil then
@@ -2066,6 +2070,8 @@ function TRB.Classes.SnapshotCooldown:SettleCountedCharges(now)
 		local length = TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId())
 		self.countedExpires = length ~= nil and now + length or nil
 		self.countedLength = length
+		self.countedEventAt = nil
+		self.countedGainAt = nil
 		return
 	end
 	local eventAt = self.countedEventAt
@@ -2077,10 +2083,19 @@ function TRB.Classes.SnapshotCooldown:SettleCountedCharges(now)
 		and self.countedExpires - eventAt <= GetCountedSnapSeconds(self.countedLength) then
 		LogCounted(string.format("gain by event %.2fs before the timer", self.countedExpires - eventAt))
 		self.countedExpires = eventAt
+	elseif eventAt ~= nil and not isSpend and self.countedGainAt ~= nil and eventAt >= self.countedGainAt
+		and eventAt - self.countedGainAt <= GetCountedSnapSeconds(self.countedLength) then
+		-- The game returned the charge just after the timer did, and started the next recharge then: the rounded
+		-- tooltip length would otherwise run each charge in a row a little earlier.
+		LogCounted(string.format("next recharge moved %.2fs later by its event", eventAt - self.countedGainAt))
+		self.countedExpires = self.countedExpires + (eventAt - self.countedGainAt)
+		self.countedGainAt = nil
+		self.version = self.version + 1
 	end
 	while self.countedCharges < max and self.countedExpires ~= nil and now >= self.countedExpires do
 		LogCounted("gain")
 		self.countedCharges = self.countedCharges + 1
+		self.countedGainAt = self.countedExpires
 		-- Read again each time, so the next charge runs at the current haste.
 		local length = self.countedCharges < max and TRB.Functions.String:ParseTooltipRecharge(self.parent.spell:GetRankedId()) or nil
 		self.countedExpires = length ~= nil and self.countedExpires + length or nil

@@ -372,7 +372,10 @@ function TRB.Functions.OptionsUi.CustomBarColors:GenerateCustomBarColorOptions(p
 		-- Build a key-to-config lookup from the definition
 		local nodeConfigByKey = {}
 		for _, nc in ipairs(barTypeDef.nodeColors) do
-			nodeConfigByKey[nc.key] = nc
+			-- A node this client cannot fill gets no row.
+			if not nc.unavailable then
+				nodeConfigByKey[nc.key] = nc
+			end
 		end
 
 		-- Get ordered keys (respects user-defined nodeOrder when hasOrdering is true)

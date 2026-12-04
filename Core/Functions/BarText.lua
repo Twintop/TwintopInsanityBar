@@ -246,10 +246,30 @@ local function GetUserBarKeyOfAnchor(relativeToFrame)
 	return userBarKey, userBarKey ~= nil
 end
 
+-- Anchor key -> the one entry text whose countdown the aura engine draws in place of bar text.
+---@type table<string, string>
+local engineTimerTexts = {}
+
+---Whether the aura engine draws this entry's countdown. 12.2 hides a Cooldown Manager buff's remaining time from
+---addon code in combat, so an entry that is exactly a bar's default timer is handed to the engine there.
+---@param entry TRB.Classes.Settings.DisplayTextEntry
+---@return boolean
+local function IsEngineDrawnEntry(entry)
+	if hassecrettag == nil or not entry.enabled or entry.position == nil then
+		return false
+	end
+	local timerText = engineTimerTexts[entry.position.relativeToFrame]
+	return timerText ~= nil and timerText == entry.text and TRB.Functions.AuraEngine:IsAvailable()
+end
+
 ---The text an entry renders: bound to a custom bar, its $ability variables name that bar's own.
 ---@param entry TRB.Classes.Settings.DisplayTextEntry
 ---@return string?
 local function ResolveEntryText(entry)
+	if IsEngineDrawnEntry(entry) then
+		-- The engine draws it, so the area itself stays empty.
+		return ""
+	end
 	local text = entry.text
 	local relativeToFrame = entry.position ~= nil and entry.position.relativeToFrame or nil
 	if text == nil or relativeToFrame == nil then
@@ -4169,6 +4189,13 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 
 	-- The entry may have moved to another anchor.
 	displayListValid = false
+	for anchorKey, style in pairs(engineTimerStyles) do
+		if style then
+			style.source = nil
+		else
+			engineTimerStyles[anchorKey] = nil
+		end
+	end
 
 	local relativeToFrame
 	local isEnabled = true
@@ -4214,6 +4241,135 @@ end
 ---@return string
 local function ResolveFontFace(fontFaceName, fallbackFontFace)
 	return TRB.Functions.LibSharedMedia:Resolve("font", fontFaceName, fallbackFontFace, fallbackFontFace)
+end
+
+---An entry's font after its Use Default choices.
+---@param displayText TRB.Classes.Settings.DisplayText
+---@param e TRB.Classes.Settings.DisplayTextEntry
+---@param fallbackFontFace string
+---@param defaultFontFace string
+---@return string fontFace, number fontSize, string fontOutline, table? fontShadow
+local function ResolveEntryFont(displayText, e, fallbackFontFace, defaultFontFace)
+	local fontFace
+	local fontSize = e.fontSize
+
+	if e.useDefaultFontFace then
+		fontFace = defaultFontFace
+	else
+		fontFace = ResolveFontFace(e.fontFaceName, fallbackFontFace)
+	end
+
+	if e.useDefaultFontSize then
+		fontSize = displayText.default.fontSize
+	end
+
+	local fontOutline = e.fontOutline or "OUTLINE"
+	if e.useDefaultFontOutline then
+		fontOutline = displayText.default.fontOutline or "OUTLINE"
+	end
+
+	local fontShadow = e.fontShadow
+	if e.useDefaultFontShadow and displayText.default.fontShadow then
+		-- Inherit only appearance (color, offsets) from spec defaults; enabled stays per-entry
+		fontShadow = fontShadow or {}
+		fontShadow = {
+			enabled = fontShadow.enabled,
+			color = displayText.default.fontShadow.color,
+			xOffset = displayText.default.fontShadow.xOffset,
+			yOffset = displayText.default.fontShadow.yOffset,
+		}
+	end
+	return fontFace, fontSize, fontOutline, fontShadow
+end
+
+-- Anchor key -> the engine countdown style last built for it, false for none.
+---@type table<string, TRB.AuraEngineTextStyle|false>
+local engineTimerStyles = {}
+local engineTimerStyleVersion = 0
+local engineTimerStyleFields = { "point", "x", "y", "justifyH", "font", "fallbackFont", "size", "flags", "color", "shadowColor", "shadowX", "shadowY" }
+
+---Builds the engine countdown style from the first entry on an anchor that the engine draws.
+---@param displayText TRB.Classes.Settings.DisplayText
+---@param anchorKey string
+---@return TRB.AuraEngineTextStyle?
+local function BuildEngineTimerStyle(displayText, anchorKey)
+	local fallbackFontFace = TRB.Data.constants.defaultSettings.fonts.fontFace
+	for i = 1, #displayText.barText do
+		local e = displayText.barText[i]
+		if e.position ~= nil and e.position.relativeToFrame == anchorKey and IsEngineDrawnEntry(e) then
+			local fontFace, fontSize, fontOutline, fontShadow = ResolveEntryFont(displayText, e, fallbackFontFace,
+				ResolveFontFace(displayText.default.fontFaceName, fallbackFontFace))
+			local color = e.color and e.color.color
+			if e.useDefaultFontColor then
+				local defaultColor = displayText.default and displayText.default.color
+				if type(defaultColor) == "table" then
+					color = defaultColor.color
+				elseif type(defaultColor) == "string" then
+					color = defaultColor
+				end
+			end
+			local hasShadow = fontShadow ~= nil and fontShadow.enabled
+			return {
+				version = 0,
+				source = e,
+				point = e.position.relativeTo,
+				x = e.position.xPos,
+				y = e.position.yPos,
+				justifyH = e.fontJustifyHorizontal,
+				font = fontFace,
+				fallbackFont = fallbackFontFace,
+				size = fontSize,
+				flags = fontOutline,
+				color = color or "FFFFFFFF",
+				shadowColor = hasShadow and (fontShadow.color or "FF000000") or nil,
+				shadowX = hasShadow and (fontShadow.xOffset or 1) or nil,
+				shadowY = hasShadow and (fontShadow.yOffset or -1) or nil,
+			}
+		end
+	end
+	return nil
+end
+
+---Names the one entry text on an anchor whose countdown the aura engine draws where bar text can't read the time.
+---@param anchorKey string # The bar's bar text anchor, e.g. "EnrageBar"
+---@param text string # The exact entry text, e.g. "{$enrageTime}[$enrageTime]"
+function TRB.Functions.BarText:RegisterEngineTimer(anchorKey, text)
+	engineTimerTexts[anchorKey] = text
+end
+
+---The countdown style for AuraEngine:SetText, taken from the bar text area holding the anchor's registered timer
+---text, or nil where bar text draws the timer itself. Cheap enough to call every update.
+---@param displayText TRB.Classes.Settings.DisplayText
+---@param anchorKey string
+---@return TRB.AuraEngineTextStyle?
+function TRB.Functions.BarText:GetEngineTimerStyle(displayText, anchorKey)
+	if hassecrettag == nil then
+		return nil
+	end
+	local style = engineTimerStyles[anchorKey]
+	-- An edited entry text keeps the frames, so the cached style checks its own entry.
+	if style == nil or (style and (style.source == nil or not IsEngineDrawnEntry(style.source))) then
+		local built = BuildEngineTimerStyle(displayText, anchorKey)
+		if built ~= nil then
+			local same = style ~= nil and style ~= false
+			if same then
+				for _, field in ipairs(engineTimerStyleFields) do
+					same = same and style[field] == built[field]
+				end
+			end
+			if same then
+				style.source = built.source
+				built = style
+			else
+				-- The engine repaints on a new version alone.
+				engineTimerStyleVersion = engineTimerStyleVersion + 1
+				built.version = engineTimerStyleVersion
+			end
+		end
+		style = built or false
+		engineTimerStyles[anchorKey] = style
+	end
+	return style or nil
 end
 
 -- The character's own list behind each drawn list that carries another spec's bound text.
@@ -4266,6 +4422,14 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 	-- New font strings start empty; drop the unchanged-skip states so every entry rewrites.
 	wipe(barTextEntryStates)
 	displayListValid = false
+	-- The engine countdown's style comes from these entries; a kept style keeps its version if nothing changed.
+	for anchorKey, style in pairs(engineTimerStyles) do
+		if style then
+			style.source = nil
+		else
+			engineTimerStyles[anchorKey] = nil
+		end
+	end
 
 	local className, specName = TRB.Functions.Character:GetClassAndSpecializationNames(classId, specId, true)
 	local compositeKey = TRB.Functions.Character:GetCompositeKey(className, specName)
@@ -4285,36 +4449,8 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 		for i = 1, entries do
 			local e = displayText.barText[i]
 
-			local fontFace
-			local fontSize = e.fontSize
 			local fontJustifyHorizontal = e.fontJustifyHorizontal
-
-			if e.useDefaultFontFace then
-				fontFace = defaultFontFace
-			else
-				fontFace = ResolveFontFace(e.fontFaceName, fallbackFontFace)
-			end
-
-			if e.useDefaultFontSize then
-				fontSize = displayText.default.fontSize
-			end
-
-			local fontOutline = e.fontOutline or "OUTLINE"
-			if e.useDefaultFontOutline then
-				fontOutline = displayText.default.fontOutline or "OUTLINE"
-			end
-
-			local fontShadow = e.fontShadow
-			if e.useDefaultFontShadow and displayText.default.fontShadow then
-				-- Inherit only appearance (color, offsets) from spec defaults; enabled stays per-entry
-				fontShadow = fontShadow or {}
-				fontShadow = {
-					enabled = fontShadow.enabled,
-					color = displayText.default.fontShadow.color,
-					xOffset = displayText.default.fontShadow.xOffset,
-					yOffset = displayText.default.fontShadow.yOffset,
-				}
-			end
+			local fontFace, fontSize, fontOutline, fontShadow = ResolveEntryFont(displayText, e, fallbackFontFace, defaultFontFace)
 
 			local relativeTo = e.position.relativeTo
 			---@type Frame

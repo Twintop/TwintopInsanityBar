@@ -13,6 +13,16 @@ local HAVOC_MAX_FURY = TRB.Data.maxResource.demonhunter.havoc.fury
 local VENGEANCE_MAX_FURY = TRB.Data.maxResource.demonhunter.vengeance.fury
 local DEVOURER_MAX_FURY = TRB.Data.maxResource.demonhunter.devourer.fury
 
+-- 12.2 refuses a bar Vengeance's secret Soul Fragment count, so that bar is not offered there.
+local soulFragmentsBarHidden = TRB.Classes.BarNode.refusesSecretCounts
+
+---Drops Vengeance's Soul Fragments entry from a list of tabs or of bar targets while the bar is hidden.
+---@param list table[]
+---@return table[]
+local function WithoutHiddenSoulFragmentsBar(list)
+	return TRB.Classes.BarNode.WithoutRefusedBars(list, { soulFragmentsBar = true })
+end
+
 ---Loads shared default bar text settings for Demon Hunter
 ---@param classic boolean?
 ---@return TRB.Classes.Settings.DisplayTextEntry[]
@@ -1417,7 +1427,7 @@ local function VengeanceConstructIndicatorColorsPanel(parent)
 		gradientDefs = {
 			{ key = "borderOvercap",     label = L["DemonHunterVengeanceCheckboxOvercap"],               tooltip = L["DemonHunterVengeanceIndicatorOvercapTooltip"],           colorLabel = L["DemonHunterVengeanceIndicatorOvercapColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = WithoutHiddenSoulFragmentsBar({
 			{ key = "furyBar", label = L["BarNameFuryBar"] },
 			{ key = "soulFragmentsBar", label = L["BarNameSoulFragmentsBar"] },
 			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
@@ -1425,7 +1435,7 @@ local function VengeanceConstructIndicatorColorsPanel(parent)
 				{ key = "overThreshold", label = L["DemonHunterVengeanceColorPickerThresholdOver"] },
 				{ key = "overcap", label = L["DemonHunterColorPickerOvercap"] },
 			}),
-		},
+		}),
 		excludedElements = {
 			soulFragmentsBar = { endCap = true },
 		},
@@ -1480,7 +1490,7 @@ local function VengeanceConstructBarTexturesPanel(parent)
 	local controls = interfaceSettingsFrame.controls.demonhunter_vengeance
 	local yCoord = 5
 
-	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 12, 2, yCoord, true, L["ResourceSoulFragments"])
+	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 12, 2, yCoord, not soulFragmentsBarHidden, L["ResourceSoulFragments"])
 
 	TRB.Frames.interfaceSettingsFrameContainer.controls.demonhunter_vengeance = controls
 end
@@ -1495,7 +1505,7 @@ local function VengeanceConstructBarVisibilityPanel(parent)
 	local controls = interfaceSettingsFrame.controls.demonhunter_vengeance
 	local yCoord = 5
 
-	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 12, 2, yCoord, L["ResourceFury"], "notEmpty", true, L["ResourceSoulFragments"], true)
+	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 12, 2, yCoord, L["ResourceFury"], "notEmpty", not soulFragmentsBarHidden, L["ResourceSoulFragments"], true)
 
 	TRB.Frames.interfaceSettingsFrameContainer.controls.demonhunter_vengeance = controls
 end
@@ -1659,7 +1669,7 @@ local function VengeanceConstructOptionsPanel(cache)
 	TRB.Frames.interfaceSettingsFrameContainer = interfaceSettingsFrame
 	TRB.Frames.interfaceSettingsFrameContainer.controls.demonhunter_vengeance = controls
 
-	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, {
+	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, WithoutHiddenSoulFragmentsBar({
 		{ key = "furyBar", label = L["TabFury"], width = oUi.tabWidth.small, constructor = VengeanceConstructFuryBarPanel, visibilityKey = "primary" },
 		{ key = "soulFragmentsBar", label = L["TabSoulFragments"], width = oUi.tabWidth.small, constructor = VengeanceConstructSoulFragmentsBarPanel, visibilityKey = "secondary" },
 		{ key = "healthBar", label = L["TabHealth"], width = oUi.tabWidth.small, constructor = VengeanceConstructHealthBarPanel, visibilityKey = "health" },
@@ -1673,7 +1683,7 @@ local function VengeanceConstructOptionsPanel(cache)
 		{ key = "fontText", label = L["TabFontText"], width = oUi.tabWidth.medium, constructor = VengeanceConstructFontAndTextPanel },
 		{ key = "barText", label = L["TabBarText"], width = oUi.tabWidth.small, constructor = function(scrollChild) VengeanceConstructBarTextDisplayPanel(scrollChild, cache) end },
 		{ key = "resetDefaults", label = L["TabResetDefaults"], width = oUi.tabWidth.medium, constructor = VengeanceConstructResetDefaultsPanel },
-	}, yCoord)
+	}), yCoord)
 end
 
 --[[

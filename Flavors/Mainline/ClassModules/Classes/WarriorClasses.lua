@@ -622,7 +622,7 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 		category = "defensive",
 		isTalent = true,
 		hasCooldown = true,
-		duration = 12,
+		duration = 15,
 		rangeCheck = false,
 		---@type TRB.Classes.BuffCustomProperty[]
 		customPropertyDefinitions = {

@@ -25,6 +25,10 @@ local talents --[[@as TRB.Classes.Talents]]
 -- passed through unscaled. Tracked so it is only re-applied when it actually changes.
 local arcaneSalvoAppliedMax = nil
 
+-- 12.2 refuses a bar the secret stack count of Shatter and of Arcane Salvo and the secret charge count of Fire Blast,
+-- so all three bars are hidden there. The reads and the drawing stay for a later build that allows the count.
+local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
+
 Global_TwintopResourceBar = {}
 
 ---@type table<string, TRB.Classes.SpecCache>
@@ -1858,7 +1862,7 @@ local function UpdateResourceBar()
 			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 
 			-- Fire Blast Charges secondary bar
-			if not specSettings.displayBar.secondary.neverShow then
+			if not specSettings.displayBar.secondary.neverShow and not secretCountBarsHidden then
 				if spells and spells.fireBlast and barGroups and barGroups.secondary then
 					local fireBlastCooldown = GetFireBlastCooldownSnapshot(spells)
 					local maxCharges = GetFireBlastMaxCharges(fireBlastCooldown)
@@ -2719,14 +2723,14 @@ function TRB.Functions.Class:HideResourceBar(force)
 		end
 
 		-- Arcane (1) always has Arcane Charges; Frost (3) has Icicles only if talented (maxResource2 > 0)
-		local hasSecondary = TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or (TRB.Data.character.specId == 3 and (TRB.Data.character.maxResource2 or 0) > 0)
+		local hasSecondary = TRB.Data.character.specId == 1 or (TRB.Data.character.specId == 2 and not secretCountBarsHidden) or (TRB.Data.character.specId == 3 and (TRB.Data.character.maxResource2 or 0) > 0)
 
 		local entries = TRB.Functions.BarVisibility:BeginEntries()
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasSecondary, TRB.Data.character.maxResource2, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.shatter, sharedSettings and sharedSettings.displayBar.shatter, TRB.Data.character.specId == 3, barGroups and barGroups.shatter and barGroups.shatter.maxNodes, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.arcaneSalvo, sharedSettings and sharedSettings.displayBar.arcaneSalvo, TRB.Data.character.specId == 1 and TRB.Data.character.arcaneSalvoTalented == true, 1, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.shatter, sharedSettings and sharedSettings.displayBar.shatter, TRB.Data.character.specId == 3 and not secretCountBarsHidden, barGroups and barGroups.shatter and barGroups.shatter.maxNodes, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.arcaneSalvo, sharedSettings and sharedSettings.displayBar.arcaneSalvo, TRB.Data.character.specId == 1 and TRB.Data.character.arcaneSalvoTalented == true and not secretCountBarsHidden, 1, nil)
 		TRB.Functions.BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
 		TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
 

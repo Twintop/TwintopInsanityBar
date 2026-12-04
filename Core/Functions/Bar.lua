@@ -3333,6 +3333,10 @@ function TRB.Functions.Bar:IsBarTalentGatedHidden(barKey)
 	if not character then return false end
 
 	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	-- A bar this client cannot fill hides the same way.
+	if descriptor and descriptor.unavailableBars and descriptor.unavailableBars[barKey] then
+		return true
+	end
 	local gates = descriptor and descriptor.talentGatedBars
 	local spellKey = gates and gates[barKey]
 	if spellKey == nil then return false end

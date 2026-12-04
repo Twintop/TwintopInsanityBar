@@ -135,8 +135,9 @@ do
 		orderDownTooltip = L["NodeOrderMoveDownTooltip"],
 		nodeColors = {
 			{ key = "ignorePain", displayName = L["IgnorePainTimeBarEnable"], colorLabel = L["IgnorePainTime"], tooltip = L["IgnorePainTimeBarEnableTooltip"], hasEnabled = true, thresholdMax = 12, thresholdDecimals = 1 },
-			-- Absorb alone: the timer node beside it is snapshot-driven.
-			{ key = "ignorePainAbsorb", displayName = L["IgnorePainAbsorbBarEnable"], colorLabel = L["IgnorePainAbsorb"], tooltip = L["IgnorePainAbsorbBarEnableTooltip"], hasEnabled = true, thresholdMax = 100, thresholdDecimals = 1, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+			-- Absorb alone: the timer node beside it is snapshot-driven. 12.2 refuses a bar the secret absorb count,
+			-- so the node is hidden there.
+			{ key = "ignorePainAbsorb", unavailable = TRB.Classes.BarNode.refusesSecretCounts, displayName = L["IgnorePainAbsorbBarEnable"], colorLabel = L["IgnorePainAbsorb"], tooltip = L["IgnorePainAbsorbBarEnableTooltip"], hasEnabled = true, thresholdMax = 100, thresholdDecimals = 1, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 			{ key = "shieldBlock", displayName = L["ShieldBlockBarEnable"], colorLabel = L["ShieldBlock"], tooltip = L["ShieldBlockBarEnableTooltip"], hasEnabled = true, thresholdMax = 8, thresholdDecimals = 1 }
 		},
 		defaultDimensionsFunc = function(classic)

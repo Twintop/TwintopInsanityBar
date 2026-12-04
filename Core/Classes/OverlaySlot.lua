@@ -1241,6 +1241,9 @@ end
 function TRB.Classes.OverlaySlot:SetRangeOverlayValue(index, value)
 	local gate = self.rangeOverlayFrames and self.rangeOverlayFrames[index]
 	if not gate then return end
+	if TRB.Classes.BarNode.IsRefusedValue(value) then
+		return
+	end
 	-- A gate is a threshold test, not a fill: easing it would slide the shutter boundary across the
 	-- bar, which reads as the fill growing from the 0 end.
 	gate:SetValue(value, Enum.StatusBarInterpolation.Immediate)

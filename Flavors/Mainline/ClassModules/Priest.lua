@@ -2319,6 +2319,17 @@ local function HandleSpellEvents(self, event, ...)
 		if TRB.Data.character.specId == 2 then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
 			prayerOfMendingSettleAt = GetTime() + spells.prayerOfMending.attributes.chargeSettleDelay
+			-- DIAGNOSTIC (12.2): how far the hand timer is from the moment the game reads full.
+			local log = TRB.Data.countedChargeLog
+			if log ~= nil then
+				local cooldown = TRB.Data.snapshotData.snapshots[spells.prayerOfMending.id].cooldown
+				local info = C_Spell.GetSpellCharges(spells.prayerOfMending.id)
+				if info ~= nil and info["isActive"] == false and cooldown.manualCooldownExpires ~= nil
+					and cooldown.manualCharges == cooldown.manualMaxCharges - 1 then
+					local key = string.format("spec full %.2fs vs the timer", GetTime() - cooldown.manualCooldownExpires)
+					log[key] = (log[key] or 0) + 1
+				end
+			end
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local spellId = ...

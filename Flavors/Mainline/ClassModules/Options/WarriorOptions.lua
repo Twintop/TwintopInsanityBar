@@ -1971,7 +1971,7 @@ local function ProtectionConstructIndicatorColorsPanel(parent)
 		gradientDefs = {
 			{ key = "borderOvercap", label = L["WarriorIndicatorBorderOvercap"], tooltip = L["WarriorIndicatorOvercapTooltip"], colorLabel = L["WarriorIndicatorOvercapColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = TRB.Classes.BarNode.WithoutRefusedBars({
 			{ key = "rageBar", label = L["BarNameRageBar"] },
 			{ key = "defensivesIgnorePainTimeBar", label = L["BarNameDefensivesIgnorePainTimeBar"] },
 			{ key = "defensivesIgnorePainAbsorbBar", label = L["BarNameDefensivesIgnorePainAbsorbBar"] },
@@ -1981,7 +1981,7 @@ local function ProtectionConstructIndicatorColorsPanel(parent)
 				{ key = "overThreshold", label = L["WarriorColorPickerThresholdOver"] },
 				{ key = "overcap", label = L["WarriorColorPickerOvercap"] },
 			}),
-		},
+		}, { defensivesIgnorePainAbsorbBar = true }),
 		ddNamePrefix = "TwintopResourceBar_Warrior_Protection",
 		overcapConfig = {
 			primaryResourceString = L["ResourceRage"],

@@ -1303,7 +1303,7 @@ local function UpdateResourceBar()
 				end
 			end
 
-			if not specSettings.displayBar.secondary.neverShow then
+			if not specSettings.displayBar.secondary.neverShow and not TRB.Classes.BarNode.refusesSecretCounts then
 				refreshText = true
 				-- Soul Fragments bar (Vengeance, 0-6 fragments, 6 independent nodes)
 				local soulFragments = snapshotData.attributes.resource2 or 0
@@ -1963,7 +1963,9 @@ function TRB.Functions.Class:HideResourceBar(force)
 		end
 
 		-- Secondary (Soul Fragments) only for Vengeance (2) and Devourer (3)
-		local hasSecondary = TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3
+		-- 12.2 refuses a bar Vengeance's secret Soul Fragment count, so that bar is hidden there. The read and the
+		-- drawing stay for a later build that allows the count.
+		local hasSecondary = (TRB.Data.character.specId == 2 and not TRB.Classes.BarNode.refusesSecretCounts) or TRB.Data.character.specId == 3
 		local secondaryNodes = nil
 		if hasSecondary then
 			secondaryNodes = TRB.Data.character.specId == 2 and 6 or 1

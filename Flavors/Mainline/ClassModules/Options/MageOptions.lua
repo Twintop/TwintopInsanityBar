@@ -7,6 +7,18 @@ local oUi = TRB.Data.constants.optionsUi
 local ARCANE_MAX_ARCANE_SALVO = TRB.Data.maxResource.mage.arcane.arcaneSalvo
 local FROST_MAX_SHATTER = TRB.Data.maxResource.mage.frost.shatter
 
+-- 12.2 refuses a bar the secret stack count of Shatter and of Arcane Salvo and the secret charge count of Fire Blast,
+-- so none of the three bars is offered there.
+local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
+local hiddenSecretCountBarKeys = { arcaneSalvo = true, arcaneSalvoBar = true, shatterBar = true, fireBlastCharges = true, fireBlastChargesBar = true }
+
+---Drops the hidden bars' entries from a list of tabs or of bar targets.
+---@param list table[]
+---@return table[]
+local function WithoutHiddenSecretCountBars(list)
+	return TRB.Classes.BarNode.WithoutRefusedBars(list, hiddenSecretCountBarKeys)
+end
+
 TRB.Options.Mage = {}
 TRB.Options.Mage.Arcane = {}
 TRB.Options.Mage.Fire = {}
@@ -1075,7 +1087,7 @@ local function ArcaneConstructBarTexturesPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local arcaneSalvoBarDef = registry:Get("arcaneSalvo")
-	if arcaneSalvoBarDef then
+	if arcaneSalvoBarDef and not secretCountBarsHidden then
 		table.insert(customBars, arcaneSalvoBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 8, 1, yCoord, true, L["ResourceArcaneCharges"], false, customBars)
@@ -1094,7 +1106,7 @@ local function ArcaneConstructBarVisibilityPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local arcaneSalvoBarDef = registry:Get("arcaneSalvo")
-	if arcaneSalvoBarDef then
+	if arcaneSalvoBarDef and not secretCountBarsHidden then
 		table.insert(customBars, arcaneSalvoBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 8, 1, yCoord, L["ResourceMana"], "notFull", true, L["ResourceArcaneCharges"], true, nil, customBars)
@@ -1175,7 +1187,7 @@ local function ArcaneConstructIndicatorColorsPanel(parent)
 			{ key = "clearcasting2", label = L["MageArcaneIndicatorClearcasting2"], tooltip = L["MageArcaneIndicatorClearcasting2Tooltip"], colorLabel = L["MageArcaneIndicatorClearcasting2Color"] },
 			{ key = "clearcasting", label = L["MageArcaneIndicatorClearcasting"], tooltip = L["MageArcaneIndicatorClearcastingTooltip"], colorLabel = L["MageArcaneIndicatorClearcastingColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = WithoutHiddenSecretCountBars({
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "arcaneChargesBar", label = L["ResourceArcaneCharges"] },
 			{ key = "arcaneSalvo", label = L["ResourceMageArcaneSalvo"] },
@@ -1183,7 +1195,7 @@ local function ArcaneConstructIndicatorColorsPanel(parent)
 				{ key = "current", label = L["MageColorPickerCurrentMana"] },
 				{ key = "casting", label = L["MageColorPickerCastingMana"] },
 			}),
-		},
+		}),
 		endOfConfigs = {
 			{
 				endOfKey = "arcaneSurge",
@@ -1254,7 +1266,7 @@ local function ArcaneConstructOptionsPanel(cache)
 	TRB.Frames.interfaceSettingsFrameContainer = interfaceSettingsFrame
 	TRB.Frames.interfaceSettingsFrameContainer.controls.mage_arcane = controls
 
-	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, {
+	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, WithoutHiddenSecretCountBars({
 		{ key = "manaBar", label = L["TabMana"], width = oUi.tabWidth.small, constructor = ArcaneConstructManaBarPanel, visibilityKey = "primary" },
 		{ key = "arcaneChargesBar", label = L["TabArcaneCharges"], width = oUi.tabWidth.small, constructor = ArcaneConstructArcaneChargesPanel, visibilityKey = "secondary" },
 		{ key = "arcaneSalvoBar", label = L["TabArcaneSalvo"], width = oUi.tabWidth.medium, constructor = ArcaneConstructArcaneSalvoBarPanel, visibilityKey = "arcaneSalvo" },
@@ -1268,7 +1280,7 @@ local function ArcaneConstructOptionsPanel(cache)
 		{ key = "fontText", label = L["TabFontText"], width = oUi.tabWidth.medium, constructor = ArcaneConstructFontAndTextPanel },
 		{ key = "barText", label = L["TabBarText"], width = oUi.tabWidth.small, constructor = function(scrollChild) ArcaneConstructBarTextDisplayPanel(scrollChild, cache) end },
 		{ key = "resetDefaults", label = L["TabResetDefaults"], width = oUi.tabWidth.medium, constructor = ArcaneConstructResetDefaultsPanel },
-	}, yCoord)
+	}), yCoord)
 end
 
 
@@ -1432,7 +1444,7 @@ local function FireConstructBarTexturesPanel(parent)
 	local controls = interfaceSettingsFrame.controls.mage_fire
 	local yCoord = 5
 
-	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 8, 2, yCoord, true, L["MageFireBlastCharges"])
+	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 8, 2, yCoord, not secretCountBarsHidden, L["MageFireBlastCharges"])
 end
 
 local function FireConstructBarVisibilityPanel(parent)
@@ -1445,7 +1457,7 @@ local function FireConstructBarVisibilityPanel(parent)
 	local controls = interfaceSettingsFrame.controls.mage_fire
 	local yCoord = 5
 
-	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 8, 2, yCoord, L["ResourceMana"], "notFull", true, L["MageFireBlastCharges"], true)
+	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 8, 2, yCoord, L["ResourceMana"], "notFull", not secretCountBarsHidden, L["MageFireBlastCharges"], true)
 end
 
 local function FireConstructFontAndTextPanel(parent)
@@ -1521,14 +1533,14 @@ local function FireConstructIndicatorColorsPanel(parent)
 			{ key = "heatingUp", label = L["MageFireIndicatorHeatingUp"], tooltip = L["MageFireIndicatorHeatingUpTooltip"], colorLabel = L["MageFireIndicatorHeatingUpColor"] },
 			{ key = "combustion", label = L["MageFireIndicatorCombustion"], tooltip = L["MageFireIndicatorCombustionTooltip"], colorLabel = L["MageFireIndicatorCombustionColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = WithoutHiddenSecretCountBars({
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "fireBlastChargesBar", label = L["MageFireBlastCharges"] },
 			TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef({
 				{ key = "current", label = L["MageColorPickerCurrentMana"] },
 				{ key = "casting", label = L["MageColorPickerCastingMana"] },
 			}),
-		},
+		}),
 		endOfConfigs = {
 			{
 				endOfKey = "combustion",
@@ -1599,7 +1611,7 @@ local function FireConstructOptionsPanel(cache)
 	TRB.Frames.interfaceSettingsFrameContainer = interfaceSettingsFrame
 	TRB.Frames.interfaceSettingsFrameContainer.controls.mage_fire = controls
 
-	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, {
+	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, WithoutHiddenSecretCountBars({
 		{ key = "manaBar", label = L["TabMana"], width = oUi.tabWidth.small, constructor = FireConstructManaBarPanel, visibilityKey = "primary" },
 		{ key = "fireBlastCharges", label = L["TabFireBlastCharges"], width = oUi.tabWidth.medium, constructor = FireConstructFireBlastChargesBarPanel, visibilityKey = "secondary" },
 		{ key = "healthBar", label = L["TabHealth"], width = oUi.tabWidth.small, constructor = FireConstructHealthBarPanel, visibilityKey = "health" },
@@ -1612,7 +1624,7 @@ local function FireConstructOptionsPanel(cache)
 		{ key = "fontText", label = L["TabFontText"], width = oUi.tabWidth.medium, constructor = FireConstructFontAndTextPanel },
 		{ key = "barText", label = L["TabBarText"], width = oUi.tabWidth.small, constructor = function(scrollChild) FireConstructBarTextDisplayPanel(scrollChild, cache) end },
 		{ key = "resetDefaults", label = L["TabResetDefaults"], width = oUi.tabWidth.medium, constructor = FireConstructResetDefaultsPanel },
-	}, yCoord)
+	}), yCoord)
 end
 
 -- Frost Option Menus
@@ -1996,7 +2008,7 @@ local function FrostConstructBarTexturesPanel(parent)
 
 	local shatterBarDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("shatter")
 	local customBars = {}
-	if shatterBarDef then
+	if shatterBarDef and not secretCountBarsHidden then
 		table.insert(customBars, shatterBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 8, 3, yCoord, true, L["ResourceIcicles"], false, customBars)
@@ -2014,7 +2026,7 @@ local function FrostConstructBarVisibilityPanel(parent)
 
 	local shatterBarDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("shatter")
 	local customBars = {}
-	if shatterBarDef then
+	if shatterBarDef and not secretCountBarsHidden then
 		table.insert(customBars, shatterBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 8, 3, yCoord, L["ResourceMana"], "notFull", true, L["ResourceIcicles"], true, nil, customBars)
@@ -2092,7 +2104,7 @@ local function FrostConstructIndicatorColorsPanel(parent)
 			{ key = "fingersOfFrost2", label = L["MageFrostIndicatorFingersOfFrost2"], tooltip = L["MageFrostIndicatorFingersOfFrost2Tooltip"], colorLabel = L["MageFrostIndicatorFingersOfFrost2Color"] },
 			{ key = "frostfireEmpowerment", label = L["MageIndicatorFrostfireEmpowerment"], tooltip = L["MageIndicatorFrostfireEmpowermentTooltip"], colorLabel = L["MageIndicatorFrostfireEmpowermentColor"] },
 		},
-		barTargetDefs = {
+		barTargetDefs = WithoutHiddenSecretCountBars({
 			{ key = "manaBar", label = L["BarNameManaBar"] },
 			{ key = "iciclesBar", label = L["TabIcicles"] },
 			{ key = "shatterBar", label = L["TabShatter"] },
@@ -2100,7 +2112,7 @@ local function FrostConstructIndicatorColorsPanel(parent)
 				{ key = "current", label = L["MageColorPickerCurrentMana"] },
 				{ key = "casting", label = L["MageColorPickerCastingMana"] },
 			}),
-		},
+		}),
 		ddNamePrefix = "TwintopResourceBar_Mage_Frost",
 	}))
 
@@ -2161,7 +2173,7 @@ local function FrostConstructOptionsPanel(cache)
 	TRB.Frames.interfaceSettingsFrameContainer = interfaceSettingsFrame
 	TRB.Frames.interfaceSettingsFrameContainer.controls.mage_frost = controls
 
-	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, {
+	yCoord = TRB.Functions.OptionsUi.Tabs:BuildTabGroup(parent, namePrefix, WithoutHiddenSecretCountBars({
 		{ key = "manaBar", label = L["TabMana"], width = oUi.tabWidth.small, constructor = FrostConstructManaBarPanel, visibilityKey = "primary" },
 		{ key = "iciclesBar", label = L["TabIcicles"], width = oUi.tabWidth.small, constructor = FrostConstructIciclesBarPanel, visibilityKey = "secondary" },
 		{ key = "shatterBar", label = L["TabShatter"], width = oUi.tabWidth.small, constructor = FrostConstructShatterBarPanel, visibilityKey = "shatter" },
@@ -2175,7 +2187,7 @@ local function FrostConstructOptionsPanel(cache)
 		{ key = "fontText", label = L["TabFontText"], width = oUi.tabWidth.medium, constructor = FrostConstructFontAndTextPanel },
 		{ key = "barText", label = L["TabBarText"], width = oUi.tabWidth.small, constructor = function(scrollChild) FrostConstructBarTextDisplayPanel(scrollChild, cache) end },
 		{ key = "resetDefaults", label = L["TabResetDefaults"], width = oUi.tabWidth.medium, constructor = FrostConstructResetDefaultsPanel },
-	}, yCoord)
+	}), yCoord)
 end
 
 local function ConstructOptionsPanel(specCache)

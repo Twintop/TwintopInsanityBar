@@ -44,6 +44,11 @@ local elementalBlastBuffNodes = {
 	mastery = { spellKey = "elementalBlastMastery", targetKey = "elementalBlastMasteryBar", frame = "ElementalBlastMastery", variable = "$ebMasteryTime" },
 }
 
+-- 12.2 hides each buff's remaining time from bar text in combat, so the engine draws the default timers there.
+for _, nodeInfo in pairs(elementalBlastBuffNodes) do
+	TRB.Functions.BarText:RegisterEngineTimer(nodeInfo.frame, "{" .. nodeInfo.variable .. "}[" .. nodeInfo.variable .. "]")
+end
+
 ---Node index each enabled Elemental Blast buff landed on after ordering; nil while disabled.
 ---@type table<string, integer?>
 local elementalBlastBuffNodeMapping = {}
@@ -1104,6 +1109,8 @@ local function UpdateElementalBlastBuffs(specSettings)
 				buffNode:SetBackgroundColorFromString(colors.background)
 			end
 			Bar:ApplyNodeIndicators(buffNode, nodeInfo.targetKey)
+
+			TRB.Functions.AuraEngine:SetText(buffNode, TRB.Functions.BarText:GetEngineTimerStyle(TRB.Data.specCache.shaman_elemental.settings.displayText, nodeInfo.frame))
 
 			if not TRB.Functions.AuraEngine:Attach(buffNode, "player", "HELPFUL", spellId) then
 				if not snapshots[spellId].buff.isActive or not cdm:ApplyToBarNode(buffNode, spellId) then

@@ -776,6 +776,8 @@ do
 		thresholdCategories = { metamorphosis = L["ThresholdCategoryMetamorphosis"] },
 	})
 	SpecDescriptor:Declare("demonhunter_vengeance", {
+		-- 12.2 refuses a bar the secret Soul Fragment count.
+		unavailableBars = TRB.Classes.BarNode.refusesSecretCounts and { secondary = true } or nil,
 		secondary = { exportable = true, minMaxMode = "stepped" },
 		barTextAnchorFrames = {
 			secondary = {
