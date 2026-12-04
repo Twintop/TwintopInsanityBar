@@ -1300,7 +1300,67 @@ local function RunCdmItems()
 	ShowResults("TRB Probe cdmitems " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary:gsub(" | ", "\n"))
 end
 
-local validOptions = "/trbprobe cdmitems, /trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe auraduration: whether an item's secret aura instance id buys a duration object in combat. Run it out
+-- of combat first to remember the item frames, then again in combat with a tracked buff up.
+local auraDurationItems = nil
+
+local function RunAuraDuration()
+	if not InCombatLockdown() then
+		auraDurationItems = {}
+		for _, name in ipairs(secretsViewers) do
+			local viewer = _G[name]
+			local ok, frames = pcall(viewer.GetItemFrames, viewer)
+			if ok and type(frames) == "table" then
+				for _, item in ipairs(frames) do auraDurationItems[#auraDurationItems + 1] = item end
+			end
+		end
+		Chat(string.format("auraduration: remembered %d items. Get a tracked buff up, enter combat, and run /trbprobe auraduration again.", #auraDurationItems))
+		return
+	end
+
+	local poolCount, poolNote = 0, "ok"
+	for _, name in ipairs(secretsViewers) do
+		local viewer = _G[name]
+		local ok, err = pcall(function()
+			for _ in viewer.itemFramePool:EnumerateActive() do poolCount = poolCount + 1 end
+		end)
+		if not ok then poolNote = ShortError(err) end
+	end
+
+	local tally = {}
+	local function Bump(key) tally[key] = (tally[key] or 0) + 1 end
+	local withAura = 0
+	local bar = CreateFrame("StatusBar")
+	local text = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	for _, item in ipairs(auraDurationItems or {}) do
+		local instanceId = rawget(item, "auraInstanceID")
+		local unit = rawget(item, "auraDataUnit")
+		if instanceId ~= nil and unit ~= nil then
+			withAura = withAura + 1
+			Bump("instance id " .. SecretClass(instanceId))
+			local ok, duration = pcall(C_UnitAuras.GetAuraDuration, unit, instanceId)
+			if not ok then
+				Bump("GetAuraDuration " .. ShortError(duration))
+			elseif duration == nil then
+				Bump("GetAuraDuration nil")
+			else
+				Bump("GetAuraDuration object")
+				local okRemaining, remaining = pcall(duration.GetRemainingDuration, duration)
+				Bump("GetRemainingDuration " .. (okRemaining and SecretClass(remaining) or "ERROR"))
+				Bump("SetTimerDuration " .. (pcall(bar.SetTimerDuration, bar, duration) and "ok" or "REFUSED"))
+				if okRemaining then
+					Bump("SetFormattedText(%.1f) " .. (pcall(text.SetFormattedText, text, "%.1f", remaining) and "ok" or "REFUSED"))
+				end
+			end
+		end
+	end
+	local summary = string.format("auraduration (in combat): %d remembered items, %d with an aura, pool walk %d items %s | %s",
+		#(auraDurationItems or {}), withAura, poolCount, poolNote, TallyText(tally))
+	Chat(summary)
+	ShowResults("TRB Probe auraduration " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+end
+
+local validOptions = "/trbprobe auraduration, /trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
@@ -1333,6 +1393,8 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = ToggleBlockLog
 	elseif option == "cdmitems" then
 		fn = RunCdmItems
+	elseif option == "auraduration" then
+		fn = RunAuraDuration
 	elseif option == "casttime" then
 		local spellId = tonumber(argument)
 		if castTimeLog ~= nil and argument ~= nil then

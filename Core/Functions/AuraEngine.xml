@@ -4,6 +4,14 @@
 	<Button name="TwintopAuraEngineButtonTemplate" virtual="true">
 		<Frames>
 			<StatusBar parentKey="FillBar" setAllPoints="true"/>
+			<!-- SPIKE (12.2): the countdown's own holder, since a Layers region would draw under FillBar. -->
+			<Frame parentKey="TextHolder" setAllPoints="true">
+				<Layers>
+					<Layer level="OVERLAY">
+						<FontString parentKey="Text" inherits="GameFontHighlightLarge"/>
+					</Layer>
+				</Layers>
+			</Frame>
 		</Frames>
 	</Button>
 </Ui>

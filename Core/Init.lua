@@ -469,7 +469,14 @@ function SlashCmdList.TWINTOP(msg)
 			print("|cFFFF8800TRB CDM:|r Unknown argument '" .. spellArg .. "'. Usage: /trb cdm [spellId]")
 		end
 	elseif cmd == "auraengine" then
-		TRB.Functions.AuraEngine:PrintDiagnostics()
+		-- SPIKE (12.2): /trb auraengine <x> <y> <size> moves and restyles the engine-drawn countdowns.
+		local x, rest = ParseCmdString(subcmd)
+		if tonumber(x) ~= nil then
+			local y, size = ParseCmdString(rest)
+			TRB.Functions.AuraEngine:SpikeText(tonumber(x), tonumber(y) or 0, tonumber((ParseCmdString(size))) or 18)
+		else
+			TRB.Functions.AuraEngine:PrintDiagnostics()
+		end
 	elseif cmd == "otherbars" then
 		TRB.Functions.OtherBars:PrintDiagnostics()
 	elseif cmd == "skyriding" then

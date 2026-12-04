@@ -238,6 +238,56 @@ local function WireButton(button, node, entry)
 	entry.fillBar = fillBar
 	PaintAppearance(entry, fillBar)
 	fillBar:Show()
+
+	-- SPIKE (12.2): engine-drawn countdown, anchored to a frame of ours so it can move after this window closes.
+	local holder = button.TextHolder
+	local text = holder ~= nil and holder.Text or nil
+	if text == nil or button.SetDurationText == nil then
+		entry.textError = string.format("Text=%s SetDurationText=%s", tostring(text ~= nil), tostring(button.SetDurationText ~= nil))
+		return
+	end
+	if entry.textMover == nil then
+		entry.textMover = CreateFrame("Frame", nil, node.frame)
+		entry.textMover:SetSize(1, 1)
+		entry.textMover:SetPoint("CENTER", node.frame, "CENTER", 0, 0)
+	end
+	local ok, err = pcall(function()
+		holder:SetFrameLevel(fillBar:GetFrameLevel() + 1)
+		text:ClearAllPoints()
+		text:SetPoint("CENTER", entry.textMover, "CENTER", 0, 0)
+		local formatter = C_StringUtil.CreateNumericRuleFormatter()
+		formatter:SetBreakpoints({ { threshold = 0, format = "%.1f" } })
+		button:SetDurationText(text, { textFormatter = formatter })
+	end)
+	entry.text = text
+	entry.textError = not ok and tostring(err) or nil
+end
+
+---SPIKE (12.2): moves and restyles every bound countdown after its button was built, and says what the client allowed.
+---@param x number
+---@param y number
+---@param size number
+function AuraEngine:SpikeText(x, y, size)
+	local bound, moved, fontOk, colorOk, firstError = 0, 0, 0, 0, nil
+	for _, record in pairs(records) do
+		local active = record.active
+		if active ~= nil and active.text ~= nil then
+			bound = bound + 1
+			firstError = firstError or active.textError
+			if pcall(active.textMover.SetPoint, active.textMover, "CENTER", active.textMover:GetParent(), "CENTER", x, y) then
+				moved = moved + 1
+			end
+			local ok, err = pcall(active.text.SetFont, active.text, "Fonts\\FRIZQT__.TTF", size, "OUTLINE")
+			if ok then fontOk = fontOk + 1 else firstError = firstError or tostring(err) end
+			ok, err = pcall(active.text.SetTextColor, active.text, 1, 0.8, 0, 1)
+			if ok then colorOk = colorOk + 1 else firstError = firstError or tostring(err) end
+		elseif active ~= nil then
+			firstError = firstError or active.textError
+		end
+	end
+	print(string.format("|cFFFF8800TRB AuraEngine:|r countdowns bound %d, moved %d, SetFont ok %d, SetTextColor ok %d, first error: %s (%s)",
+		bound, moved, fontOk, colorOk, firstError ~= nil and firstError:gsub("|", "||") or "none",
+		InCombatLockdown() and "in combat" or "out of combat"))
 end
 
 ---@param record TRB.AuraEngineRecord
