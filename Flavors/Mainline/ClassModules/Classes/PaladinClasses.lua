@@ -11,6 +11,7 @@ TRB.Classes.Mainline.Paladin = TRB.Classes.Mainline.Paladin or {}
 ---@field divinePurpose TRB.Classes.SpellBase
 ---@field divinePurposeAlt TRB.Classes.SpellBase
 ---@field aurora TRB.Classes.SpellBase
+---@field shieldOfTheRighteous TRB.Classes.SpellBase
 ---@field holyLight TRB.Classes.SpellBase
 TRB.Classes.Mainline.Paladin.HolySpells = setmetatable({}, {__index = TRB.Classes.Mainline.Healer.HealerSpells})
 TRB.Classes.Mainline.Paladin.HolySpells.__index = TRB.Classes.Mainline.Paladin.HolySpells
@@ -41,7 +42,7 @@ function TRB.Classes.Mainline.Paladin.HolySpells:New()
     self.divinePurpose = TRB.Classes.SpellBase:New({
         id = 223819,
         talentId = 223817,
-        spellId = 223819, -- Id the proc's activation overlay is announced under
+        spellId = 223819, -- Id of the buff this spec's talent grants
         isBuff = true,
         duration = 12
     })
@@ -55,6 +56,12 @@ function TRB.Classes.Mainline.Paladin.HolySpells:New()
         id = 439760,
         isTalent = true
     })
+
+	-- Every spec has it, and only Divine Purpose makes it free, so its Holy Power cost tells when the proc is up.
+	self.shieldOfTheRighteous = TRB.Classes.SpellBase:New({
+		id = 53600,
+		baseline = true
+	})
 
 	self.holyLight = TRB.Classes.SpellBase:New({
 		id = 82326,
@@ -110,6 +117,7 @@ end
 ---@field flashOfLight TRB.Classes.SpellBase
 ---@field divinePurpose TRB.Classes.SpellBase
 ---@field divinePurposeAlt TRB.Classes.SpellBase
+---@field shieldOfTheRighteous TRB.Classes.SpellBase
 TRB.Classes.Mainline.Paladin.ProtectionSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
 TRB.Classes.Mainline.Paladin.ProtectionSpells.__index = TRB.Classes.Mainline.Paladin.ProtectionSpells
 
@@ -126,7 +134,7 @@ function TRB.Classes.Mainline.Paladin.ProtectionSpells:New()
 	self.divinePurpose = TRB.Classes.SpellBase:New({
 		id = 223819,
 		talentId = 223817,
-		spellId = 223819, -- Id the proc's activation overlay is announced under
+		spellId = 223819, -- Id of the buff this spec's talent grants
 		isBuff = true,
 		duration = 12
 	})
@@ -134,6 +142,12 @@ function TRB.Classes.Mainline.Paladin.ProtectionSpells:New()
 	self.divinePurposeAlt = TRB.Classes.SpellBase:New({
 		id = 408459,
 		isTalent = true
+	})
+
+	-- Every spec has it, and only Divine Purpose makes it free, so its Holy Power cost tells when the proc is up.
+	self.shieldOfTheRighteous = TRB.Classes.SpellBase:New({
+		id = 53600,
+		baseline = true
 	})
 
     return self
@@ -179,6 +193,7 @@ end
 ---@field divinePurpose TRB.Classes.SpellBase
 ---@field divinePurposeAlt TRB.Classes.SpellBase
 ---@field aurora TRB.Classes.SpellBase
+---@field shieldOfTheRighteous TRB.Classes.SpellBase
 ---@field executionSentence TRB.Classes.SpellBase
 ---@field judgeJuryAndExecutioner TRB.Classes.SpellBase
 ---@field avengingWrath TRB.Classes.SpellBase
@@ -196,7 +211,7 @@ function TRB.Classes.Mainline.Paladin.RetributionSpells:New()
     self.divinePurpose = TRB.Classes.SpellBase:New({
         id = 223819,
         talentId = 408459,
-        spellId = 408458, -- Id the proc's activation overlay is announced under
+        spellId = 408458, -- Id of the buff this spec's talent grants
         isBuff = true,
         duration = 12
     })
@@ -210,6 +225,12 @@ function TRB.Classes.Mainline.Paladin.RetributionSpells:New()
         id = 439760,
         isTalent = true
     })
+
+	-- Every spec has it, and only Divine Purpose makes it free, so its Holy Power cost tells when the proc is up.
+	self.shieldOfTheRighteous = TRB.Classes.SpellBase:New({
+		id = 53600,
+		baseline = true
+	})
 
     self.executionSentence = TRB.Classes.SpellBase:New({
         id = 343527,

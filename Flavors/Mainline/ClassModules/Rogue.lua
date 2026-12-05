@@ -793,20 +793,6 @@ local function ApplyRollTheBonesOutcome(outcome)
 	SetRollTheBonesAttributes(outcome)
 end
 
-local function ExtendRollTheBonesOutcome()
-	local outcome = specCache.rogue_outlaw.snapshotData.attributes.rollTheBonesOutcome --[[@as TRB.Classes.SpellBase?]]
-	if outcome == nil then
-		return
-	end
-	local buff = specCache.rogue_outlaw.snapshotData.snapshots[outcome.id].buff
-	buff:GetRemainingTime()
-	if buff.isActive then
-		local spells = specCache.rogue_outlaw.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
-		buff:AddTimeOrInitializeCustom(spells.keepItRolling.duration)
-		TRB.Data.lookupDirty = true
-	end
-end
-
 local function RollTheBonesEvent(self, event, ...)
 	if TRB.Data.character.specId ~= 2 then
 		return
@@ -861,8 +847,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 		end
 		pendingOutcome = nil
 		pendingOutcomeTime = nil
-	elseif spellId == spells.keepItRolling.id then
-		ExtendRollTheBonesOutcome()
 	end
 end
 

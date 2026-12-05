@@ -1349,7 +1349,7 @@ end
 -- Each spec's built-in indicators by the talent they can't be met without; any one of a list will do.
 local indicatorGates = {
 	affliction = {
-		shardInstability = { "shardInstability", "seedsOfTheirDemise" },
+		shardInstability = "shardInstability",
 	},
 	demonology = {
 		dominionOfArgusEnd = { "dominionOfArgus", "dominionOfArgus2", "dominionOfArgus3" },

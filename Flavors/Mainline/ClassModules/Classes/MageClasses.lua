@@ -6,8 +6,12 @@ TRB.Classes.Mainline.Mage = TRB.Classes.Mainline.Mage or {}
 
 ---@class TRB.Classes.Mainline.Mage.ArcaneSpells : TRB.Classes.SpecializationSpellsBase
 ---@field arcaneSurge TRB.Classes.SpellBase
+---@field arcaneMissiles TRB.Classes.SpellBase
+---@field arcaneExplosion TRB.Classes.SpellBase
+---@field arcanePulse TRB.Classes.SpellBase
 ---@field arcaneSalvo TRB.Classes.SpellBase
 ---@field spellfireSalvo TRB.Classes.SpellBase
+---@field midnightSeason3SetKey string # Key the set's pieces are registered under in TRB.Data.itemSetRegistry
 ---@field clearcasting TRB.Classes.SpellBase
 ---@field improvedClearcasting TRB.Classes.SpellBase
 ---@field prismaticBolt TRB.Classes.SpellBase
@@ -28,6 +32,16 @@ function TRB.Classes.Mainline.Mage.ArcaneSpells:New()
         id = 365350,
         duration = 15
     })
+    -- Arcane Missiles' button glows while any Clearcasting is up, and each of these three casts spends one.
+    self.arcaneMissiles = TRB.Classes.SpellBase:New({
+        id = 5143
+    })
+    self.arcaneExplosion = TRB.Classes.SpellBase:New({
+        id = 1449
+    })
+    self.arcanePulse = TRB.Classes.SpellBase:New({
+        id = 1243460
+    })
 
     -- Mage Class Talents
 
@@ -38,24 +52,23 @@ function TRB.Classes.Mainline.Mage.ArcaneSpells:New()
         id = 44425,
         talentId = 384452,
         isTalent = true,
-        maxStacks = 20
+        maxStacks = 20,
+        -- What the Midnight Season 3 two-piece adds to the maximum.
+        midnightSeason3MaxStacksMod = 5
     })
     self.spellfireSalvo = TRB.Classes.SpellBase:New({
         id = 1260616,
         isTalent = true,
         maxStacksMod = 5
     })
-    -- Each stack count shows its own activation overlay, so the overlay id is the stack count.
+    -- The stack count is a secret in combat, so it is counted in Lua: each gain names the buff on
+    -- SPELL_UPDATE_COOLDOWN, each spending cast takes one, and Arcane Missiles' glow says whether any is up.
     self.clearcasting = TRB.Classes.SpellBase:New({
         id = 1277420,
+        gainEventId = 263725,
         maxStacks = 1,
         -- The Cooldown Manager tracks the buff under its own id, not the overlay's.
-        cdmSpellId = 79684,
-        overlayStacks = {
-            [1277420] = 1,
-            [1277421] = 2,
-            [1277422] = 3
-        }
+        cdmSpellId = 79684
     })
     self.improvedClearcasting = TRB.Classes.SpellBase:New({
         id = 321420,
@@ -79,9 +92,11 @@ function TRB.Classes.Mainline.Mage.ArcaneSpells:New()
         talentId = 1295946,
         duration = 60
     })
+    -- Lights no button: its gain names the buff on SPELL_UPDATE_COOLDOWN, and the next Arcane Missiles spends it.
     self.overpoweredMissiles = TRB.Classes.SpellBase:New({
         id = 1277009,
-        talentId = 1244329
+        talentId = 1244329,
+        duration = 30
     })
 
     return self
@@ -179,6 +194,8 @@ end
 ---@field firedUp TRB.Classes.SpellBase
 ---@field heatingUp TRB.Classes.SpellBase
 ---@field hotStreak TRB.Classes.SpellBase
+---@field pyroblast TRB.Classes.SpellBase
+---@field flamestrike TRB.Classes.SpellBase
 ---@field frostfireBolt TRB.Classes.SpellBase
 ---@field frostfireEmpowerment TRB.Classes.SpellBase
 TRB.Classes.Mainline.Mage.FireSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
@@ -234,6 +251,15 @@ function TRB.Classes.Mainline.Mage.FireSpells:New()
     self.hotStreak = TRB.Classes.SpellBase:New({
         id = 48108,
         duration = 15
+    })
+    -- Hot Streak glows on both buttons, each named by its base spell or by what replaced it.
+    self.pyroblast = TRB.Classes.SpellBase:New({
+        id = 11366,
+        glowIds = { 11366, 460475, 1262863 }
+    })
+    self.flamestrike = TRB.Classes.SpellBase:New({
+        id = 2120,
+        glowIds = { 2120, 460476, 1254851 }
     })
     -- Frostfire Empowerment glows on the Frostfire Bolt button.
     self.frostfireBolt = TRB.Classes.SpellBase:New({
@@ -308,6 +334,8 @@ end
 ---@field wintertide TRB.Classes.SpellBase
 ---@field fingersOfFrost TRB.Classes.SpellBase
 ---@field brainFreeze TRB.Classes.SpellBase
+---@field flurry TRB.Classes.SpellBase
+---@field thermalVoid TRB.Classes.SpellBase
 ---@field polishedFocus TRB.Classes.SpellBase
 ---@field summonWaterElemental TRB.Classes.SpellBase
 ---@field splinteringSorcery TRB.Classes.SpellBase
@@ -367,6 +395,17 @@ function TRB.Classes.Mainline.Mage.FrostSpells:New()
     self.brainFreeze = TRB.Classes.SpellBase:New({
         id = 190446,
         talentId = 190447
+    })
+    -- Brain Freeze glows on the Flurry button.
+    self.flurry = TRB.Classes.SpellBase:New({
+        id = 44614
+    })
+    -- Lights Ice Lance like Fingers of Frost does, until the next Ice Lance. Its gain names the buff on
+    -- SPELL_UPDATE_COOLDOWN.
+    self.thermalVoid = TRB.Classes.SpellBase:New({
+        id = 1247730,
+        talentId = 1247729,
+        duration = 8
     })
     self.polishedFocus = TRB.Classes.SpellBase:New({
         id = 1261082,
@@ -677,6 +716,16 @@ TRB.Data.itemSetRegistry[arcaneMidnightSeason2SetKey] = {
 	chestId = 271567,
 	handId = 271565,
 	legId = 271563,
+}
+-- Midnight Season 3 (12.2), Fury of the Flights: the Arcane two-piece raises the Arcane Salvo maximum.
+TRB.Classes.Mainline.Mage.ArcaneSpells.midnightSeason3SetKey = "mage_arcane_midnightSeason3"
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[TRB.Classes.Mainline.Mage.ArcaneSpells.midnightSeason3SetKey] = {
+	headId = 281865,
+	shoulderId = 281863,
+	chestId = 281868,
+	handId = 281866,
+	legId = 281864,
 }
 
 -- Register audio cue vocabularies

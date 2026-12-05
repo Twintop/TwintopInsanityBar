@@ -421,7 +421,6 @@ TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
 ---@field public jackpot TRB.Classes.SpellBase
 ---@field public dragonBoneDice TRB.Classes.SpellBase
 ---@field public bladeRush TRB.Classes.SpellBase
----@field public keepItRolling TRB.Classes.SpellBase
 ---@field public floatLikeAButterfly TRB.Classes.SpellBase
 ---@field public bladeFlurry TRB.Classes.SpellThreshold
 ---@field public rollTheBones TRB.Classes.SpellThreshold
@@ -566,16 +565,9 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     self.bladeRush = TRB.Classes.SpellBase:New({
         id = 271877,
         isTalent = true,
-        resource = 25,
-        duration = 5,
+        resource = 30,
+        duration = 6,
         cooldown = 45,
-        restlessBlades = true
-    })
-    self.keepItRolling = TRB.Classes.SpellBase:New({
-        id = 381989,
-        isTalent = true,
-        duration = 30,
-        cooldown = 60 * 7,
         restlessBlades = true
     })
     self.killingSpree = TRB.Classes.SpellComboPointThreshold:New({

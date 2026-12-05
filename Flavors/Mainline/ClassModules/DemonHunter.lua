@@ -166,6 +166,8 @@ local function FillSpecializationCache()
 	specCache.demonhunter_devourer.snapshotData.snapshots[spells.collapsingStar.id] = TRB.Classes.Snapshot:New(spells.collapsingStar, nil, "always")
 	---@type TRB.Classes.Snapshot
 	specCache.demonhunter_devourer.snapshotData.snapshots[spells.rollingTorment.id] = TRB.Classes.Snapshot:New(spells.rollingTorment)
+	---@type TRB.Classes.Snapshot
+	specCache.demonhunter_devourer.snapshotData.snapshots[spells.starRemnant.id] = TRB.Classes.Snapshot:New(spells.starRemnant, nil, "always")
 end
 
 local function Setup_Havoc()
@@ -510,6 +512,56 @@ local function RefreshLookupData_Vengeance()
 	TRB.Data.lookupLogic = lookupLogic
 end
 
+---Soul Fragments a Collapsing Star needs; the Midnight Season 3 2pc lowers it.
+---@param spells TRB.Classes.Mainline.DemonHunter.DevourerSpells
+---@return integer
+local function GetCollapsingStarCost(spells)
+	local cost = spells.collapsingStarThreshold.resource
+	if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.DemonHunter.DevourerSpells.midnightSeason3SetKey, 2) then
+		cost = cost + spells.midnightSeason3SetBonus.attributes.twoPieceResourceMod
+	end
+	return cost
+end
+
+---The Star Remnant buff of the loaded Devourer spell set, nil on another spec.
+---@return TRB.Classes.SnapshotBuff?
+local function GetStarRemnantBuff()
+	local spellsData = TRB.Data.spellsData
+	local snapshotData = TRB.Data.snapshotData
+	if spellsData == nil or snapshotData == nil then
+		return nil
+	end
+	local spells = spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
+	if spells == nil or spells.starRemnant == nil then
+		return nil
+	end
+	local snapshot = snapshotData.snapshots[spells.starRemnant.id]
+	return snapshot ~= nil and snapshot.buff or nil
+end
+
+---Clears the Star Remnant count, for the moments the game removes the aura.
+local function ResetStarRemnant()
+	local buff = GetStarRemnantBuff()
+	if buff ~= nil and buff.isActive then
+		buff:Reset(nil, true)
+		TRB.Data.lookupDirty = true
+	end
+end
+
+---Corrects the Star Remnant hand count from the aura, which reads plain only while auras are unrestricted.
+local function SyncStarRemnant()
+	if InCombatLockdown() or (C_Secrets ~= nil and C_Secrets.ShouldAurasBeSecret ~= nil and C_Secrets.ShouldAurasBeSecret() == true) then
+		return
+	end
+	local buff = GetStarRemnantBuff()
+	if buff ~= nil then
+		-- A hand count skips the aura read, so drop the mark for this one read.
+		buff.isCustom = false
+		buff:Refresh()
+		TRB.Data.lookupDirty = true
+	end
+end
+
 local function RefreshLookupData_Devourer()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
@@ -608,7 +660,7 @@ local function RefreshLookupData_Devourer()
 		end
 
 		local _voidRayUsable = (not snapshotData.snapshots[spells.metamorphosis.id].buff.isActive) and (spells.voidRay:IsUsable())
-		local _collapsingStarUsable = snapshotData.snapshots[spells.collapsingStar.id].buff.applications >= spells.collapsingStarThreshold.resource
+		local _collapsingStarUsable = snapshotData.snapshots[spells.collapsingStar.id].buff.applications >= GetCollapsingStarCost(spells)
 
 		lookupLogic["$soulFragments"] = _soulFragments
 		lookupLogic["$comboPoints"] = _soulFragments
@@ -654,6 +706,18 @@ local function RefreshLookupData_Devourer()
 		lookup["$voidRayUsable"] = ""
 		lookup["$collapsingStarUsable"] = ""
 		lookup["$collapsingStarsUsable"] = ""
+	end
+
+	-- Block C: Star Remnant ($starRemnantStacks, $starRemnantMaxStacks)
+	if not activeVars or activeVars["$starRemnantStacks"] or activeVars["$starRemnantMaxStacks"] then
+		local _starRemnantStacks = snapshotData.snapshots[spells.starRemnant.id].buff.applications or 0
+		lookupLogic["$starRemnantStacks"] = _starRemnantStacks
+		lookupLogic["$starRemnantMaxStacks"] = spells.starRemnant.maxStacks
+
+		if lookupChanged(prevState, "$starRemnantStacks", _starRemnantStacks) then
+			lookup["$starRemnantStacks"] = string.format("%s", _starRemnantStacks)
+		end
+		lookup["$starRemnantMaxStacks"] = spells.starRemnant.maxStacks
 	end
 
 	TRB.Data.lookup = lookup
@@ -810,6 +874,24 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				end
 			end
 			UpdateCastingResourceFinal_Devourer()
+		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+			local starRemnantBuff = snapshotData.snapshots[spells.starRemnant.id].buff
+			if spellId == spells.collapsingStarThreshold.id then
+				if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.DemonHunter.DevourerSpells.midnightSeason3SetKey, 4) then
+					if starRemnantBuff.isActive then
+						starRemnantBuff:AddStack()
+					else
+						starRemnantBuff:InitializeCustomSimple(true)
+					end
+					TRB.Data.lookupDirty = true
+				end
+			elseif spellId == spells.consume.id then
+				-- Each Consume once Void Metamorphosis is over calls down one Star Remnant.
+				if starRemnantBuff.isActive and not snapshotData.snapshots[spells.metamorphosis.id].buff.isActive then
+					starRemnantBuff:RemoveStack()
+					TRB.Data.lookupDirty = true
+				end
+			end
 		end
 	end
 end
@@ -877,6 +959,17 @@ local function DemonHunterEvent(self, event, ...)
 				end
 			end
 		end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		SyncStarRemnant()
+	elseif event == "ENCOUNTER_START" then
+		-- The game removes Star Remnant when a raid encounter starts.
+		local _, instanceType = IsInInstance()
+		if instanceType == "raid" then
+			ResetStarRemnant()
+		end
+	elseif event == "CHALLENGE_MODE_START" or event == "TRAIT_CONFIG_UPDATED" then
+		-- So does the start of a Mythic+ run, and a talent change.
+		ResetStarRemnant()
 	end
 end
 local spellEventFrame = CreateFrame("Frame")
@@ -927,6 +1020,12 @@ local function UpdateSnapshot_Devourer()
 	local collapsingStarBuff = snapshotData.snapshots[spells.collapsingStar.id].buff
 	local soulFragmentsBuff = snapshotData.snapshots[spells.soulFragments.id].buff
 	local previousResource2 = snapshotData.attributes.resource2
+
+	-- A Star Remnant count the aura layer read is kept by hand from there: a read in combat finds nothing and would clear it.
+	local starRemnantBuff = snapshotData.snapshots[spells.starRemnant.id].buff
+	if starRemnantBuff.isActive and not starRemnantBuff.isCustom then
+		starRemnantBuff.isCustom = true
+	end
 
 	-- Context flag for custom thresholds: secondary bar shows Collapsing Star stacks while active,
 	-- Soul Fragments otherwise. Read by the custom-threshold sub-target visibility gate.
@@ -1396,7 +1495,8 @@ local function UpdateResourceBar()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
 		local metaActive = snapshots[spells.metamorphosis.id].buff.isActive
 		local metaUsable = snapshotData.snapshots[spells.soulFragments.id].buff.applications >= snapshotData.attributes.maxResource2
-		local collapsingStarUsable = snapshots[spells.collapsingStar.id].buff.applications >= spells.collapsingStarThreshold.resource
+		local collapsingStarCost = GetCollapsingStarCost(spells)
+		local collapsingStarUsable = snapshots[spells.collapsingStar.id].buff.applications >= collapsingStarCost
 
 		if snapshotData.attributes.isTracking then
 
@@ -1595,7 +1695,7 @@ local function UpdateResourceBar()
 							if metaActive and talents:IsTalentActive(spells.collapsingStar) then
 								showThreshold = true
 								local collapsingStarSnapshot = snapshots[spells.collapsingStar.id]
-								local resourceAmount = spells.collapsingStarThreshold.resource
+								local resourceAmount = collapsingStarCost
 
 								-- Determine usability based on buff applications
 								if collapsingStarSnapshot.buff.applications >= resourceAmount then
@@ -1697,6 +1797,10 @@ local function SwitchSpec()
 	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
 	spellEventFrame:UnregisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
+	spellEventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
+	spellEventFrame:UnregisterEvent("ENCOUNTER_START")
+	spellEventFrame:UnregisterEvent("CHALLENGE_MODE_START")
+	spellEventFrame:UnregisterEvent("TRAIT_CONFIG_UPDATED")
 	
 	if TRB.Data.character.specId == 1 then
 		specCache.demonhunter_havoc.talents:GetTalents()
@@ -1789,8 +1893,15 @@ local function SwitchSpec()
 		lookup["#voidMeta"] = spells.metamorphosis.icon
 		lookup["#voidRay"] = spells.voidRay.icon
 		lookup["#rollingTorment"] = spells.rollingTorment.icon
+		lookup["#starRemnant"] = spells.starRemnant.icon
 		TRB.Data.lookup = lookup
 		TRB.Data.lookupLogic = {}
+
+		-- Star Remnant: the out-of-combat correction, and the moments the game removes the aura.
+		spellEventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+		spellEventFrame:RegisterEvent("ENCOUNTER_START")
+		spellEventFrame:RegisterEvent("CHALLENGE_MODE_START")
+		spellEventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
 
 		snapshotData.snapshots[spells.soulFragments.id].buff:Refresh()
 
@@ -2039,8 +2150,12 @@ do
 		return talents:IsTalentActive(spells.collapsingStar) and TRB.Data.snapshotData.snapshots[spells.collapsingStar.id].buff.isActive
 	end
 	local collapsingStarUsableFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.collapsingStar.id].buff.applications >= spells.collapsingStarThreshold.resource
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
+		return TRB.Data.snapshotData.snapshots[spells.collapsingStar.id].buff.applications >= GetCollapsingStarCost(spells)
+	end
+	local starRemnantFn = function()
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
+		return TRB.Data.snapshotData.snapshots[spells.starRemnant.id].buff.isActive
 	end
 	local devourer = {
 		["$comboPoints"] = true, ["$comboPointsMax"] = true,
@@ -2053,6 +2168,7 @@ do
 			return (not sd.snapshots[spells.metamorphosis.id].buff.isActive) and (spells.voidRay:IsUsable())
 		end,
 		["$collapsingStarUsable"] = collapsingStarUsableFn, ["$collapsingStarsUsable"] = collapsingStarUsableFn,
+		["$starRemnantStacks"] = starRemnantFn, ["$starRemnantMaxStacks"] = true,
 		["$metamorphosisTime"] = metaFn, ["$metaTime"] = metaFn,
 		["$voidMetaTime"] = metaFn, ["$voidMetamorphosisTime"] = metaFn,
 		["$health"] = true, ["$healthMax"] = true, ["$healthPercent"] = true,

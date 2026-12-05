@@ -843,39 +843,74 @@ function TRB.Functions.Class:SpellCast(event, spellId, ...)
 	end
 end
 
+---Is an Essence Burst button glowing, leaving out the one a hide event names?
+---@param glowButtons table<integer, boolean>
+---@param exceptSpellId integer?
+---@return boolean
+local function IsEssenceBurstButtonLit(glowButtons, exceptSpellId)
+	local IsSpellOverlayed = C_SpellActivationOverlay.IsSpellOverlayed
+	for buttonId in pairs(glowButtons) do
+		if buttonId ~= exceptSpellId and IsSpellOverlayed(buttonId) then
+			return true
+		end
+	end
+	return false
+end
+
+---Sets Essence Burst up or down from its buttons' glow, the one plain sign of the proc in combat.
+---@param snapshotData TRB.Classes.SnapshotData
+---@param essenceBurstBuff TRB.Classes.SnapshotBuff
+---@param isGlowing boolean
+local function SetEssenceBurstGlow(snapshotData, essenceBurstBuff, isGlowing)
+	if isGlowing then
+		-- Gated on the sound flag alone rather than on isActive, which the Cooldown Manager
+		-- may already have set from the same proc a tick earlier.
+		local specSettings = TRB.Data.settings.evoker[TRB.Data.character.specName]
+		TRB.Functions.AudioCues:FireOnEvent(specSettings, snapshotData, "essenceBurst")
+
+		-- No stacks or duration knowable from a glow; active until it ends.
+		essenceBurstBuff:InitializeCustomSimple(true)
+	else
+		essenceBurstBuff:Reset()
+		TRB.Functions.AudioCues:ResetLatch(snapshotData, "essenceBurst")
+	end
+	TRB.Data.lookupDirty = true
+end
+
+---Reads the glow itself after a loading screen, which can pass with the proc gained or gone and no glow event.
+local function SyncEssenceBurstGlow()
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.DevastationSpells|TRB.Classes.Mainline.Evoker.PreservationSpells|TRB.Classes.Mainline.Evoker.AugmentationSpells]]
+	local essenceBurstSnapshot = snapshotData.snapshots[spells.essenceBurst.id]
+	if essenceBurstSnapshot == nil then return end
+
+	local isGlowing = IsEssenceBurstButtonLit(spells.essenceBurst.attributes.glowButtons, nil)
+	if isGlowing ~= (essenceBurstSnapshot.buff.isActive == true) then
+		SetEssenceBurstGlow(snapshotData, essenceBurstSnapshot.buff, isGlowing)
+	end
+end
+
 ---Updates data based on spell events
 local function HandleSpellEvents(self, event, ...)
+	-- Essence Burst lights the buttons it makes free. The screen overlay's spell id is a secret in combat.
+	local spellId = ...
+	if issecretvalue(spellId) then return end
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.DevastationSpells|TRB.Classes.Mainline.Evoker.PreservationSpells|TRB.Classes.Mainline.Evoker.AugmentationSpells]]
+	local essenceBurstSpell = spells.essenceBurst
+	if essenceBurstSpell == nil then return end
+	local glowButtons = essenceBurstSpell.attributes.glowButtons
+	if not glowButtons[spellId] then return end
+
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local essenceBurstSpells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.DevastationSpells|TRB.Classes.Mainline.Evoker.PreservationSpells|TRB.Classes.Mainline.Evoker.AugmentationSpells]]
-	local essenceBurstSpell = essenceBurstSpells.essenceBurst
-	local essenceBurstDetectionId = essenceBurstSpell.id
-	local essenceBurstSnapshot = snapshotData.snapshots[essenceBurstDetectionId]
+	local essenceBurstSnapshot = snapshotData.snapshots[essenceBurstSpell.id]
+	if essenceBurstSnapshot == nil then return end
 
-	if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if spellId == essenceBurstDetectionId then -- Essence Burst
-			if essenceBurstSnapshot ~= nil then
-				-- Gated on the sound flag alone rather than on isActive, which the Cooldown Manager
-				-- may already have set from the same proc a tick earlier.
-				local specSettings = TRB.Data.settings.evoker[TRB.Data.character.specName]
-				TRB.Functions.AudioCues:FireOnEvent(specSettings, snapshotData, "essenceBurst")
-
-				-- No stacks or duration knowable from an overlay; active until HIDE.
-				essenceBurstSnapshot.buff:InitializeCustomSimple(true)
-				TRB.Data.lookupDirty = true
-			end
-		end
-	elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if spellId == essenceBurstDetectionId then -- Essence Burst
-			if essenceBurstSnapshot ~= nil then
-				essenceBurstSnapshot.buff:Reset()
-				TRB.Data.lookupDirty = true
-			end
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "essenceBurst")
-		end
+	if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+		SetEssenceBurstGlow(snapshotData, essenceBurstSnapshot.buff, true)
+	elseif not IsEssenceBurstButtonLit(glowButtons, spellId) then
+		-- Each lit button sends its own hide; the proc is over once none is left lit.
+		SetEssenceBurstGlow(snapshotData, essenceBurstSnapshot.buff, false)
 	end
 end
 
@@ -884,13 +919,13 @@ local spellEventFrame = CreateFrame("Frame")
 spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
 
 function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 end
 
 function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 end
 
 local function UpdateSnapshot()
@@ -913,13 +948,13 @@ local function UpdateEssenceBurst(spells)
 	local cdm = TRB.Functions.CooldownManager
 	local trackedId = cdm:ResolveTrackedSpellId(cdm.SourceGroup.BUFF, spells.essenceBurst.id)
 	if trackedId == nil then
-		-- Nothing tracking it, so the activation overlay is the only signal left. It carries no
+		-- Nothing tracking it, so the button glow is the only signal left. It carries no
 		-- stacks or duration, which is what the bar text renders as "??".
 		return
 	end
 
 	-- Once the Cooldown Manager holds the buff it is authoritative: its item follows the real aura,
-	-- while the overlay stays lit unchanged across refreshes and stack changes. The applications
+	-- while the glow stays lit unchanged across refreshes and stack changes. The applications
 	-- read doubles as the up-signal, since Blizzard drops the cached record the moment the aura ends.
 	local wasActive = essenceBurstBuff.isActive
 	local stacksOk, stacks = cdm:Read(trackedId, cdm.Signal.APPLICATIONS, cdm.SourceGroup.BUFF)
@@ -940,7 +975,7 @@ local function UpdateEssenceBurst(spells)
 		end
 	elseif wasActive then
 		essenceBurstBuff:Reset()
-		-- The overlay arms the sound and its hide event disarms it; rearm here when the Cooldown
+		-- The glow arms the sound and its hide event disarms it; rearm here when the Cooldown
 		-- Manager is the one that sees the buff end.
 		TRB.Functions.AudioCues:ResetLatch(snapshotData, "essenceBurst")
 	end
@@ -1526,7 +1561,7 @@ local function SwitchSpec()
 		TRB.Data.lookupLogic = {}
 
 		if TRB.Data.barConstructedForSpec ~= "evoker_preservation" then
-			talents = specCache.evoker_devastation.talents
+			talents = specCache.evoker_preservation.talents
 			TRB.Functions.Class:EventRegistration()
 			TRB.Data.barConstructedForSpec = "evoker_preservation"
 			ConstructResourceBar(specCache.evoker_preservation.settings)
@@ -1565,6 +1600,10 @@ local function SwitchSpec()
 	end
 	
 	TRB.Functions.Class:EventRegistration()
+
+	if TRB.Data.barConstructedForSpec ~= nil then
+		SyncEssenceBurstGlow()
+	end
 
 	C_Timer.After(0, function()
 		C_Timer.After(0.05, function()

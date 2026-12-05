@@ -115,6 +115,7 @@ local function FillSpecializationCache()
 	specCache.druid_feral.snapshotData.attributes.resourceRegen = 0
 	specCache.druid_feral.snapshotData.attributes.comboPoints = 0
 	specCache.druid_feral.snapshotData.attributes.clearcastingActive = false
+	specCache.druid_feral.snapshotData.attributes.voidSlashActive = false
 	specCache.druid_feral.snapshotData.attributes.berserkComboPointsSpent = 0
 	specCache.druid_feral.snapshotData.attributes.berserkWindowActive = false
 	specCache.druid_feral.snapshotData.attributes.berserkPreviousComboPoints = 0
@@ -423,43 +424,27 @@ local function DruidPowerEvent(self, event, ...)
 end
 local druidPowerFrame = CreateFrame("Frame")
 
-local function HandleSpellEvents(self, event, ...)
-	if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-		local snapshotData = TRB.Data.snapshotData
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 2 or TRB.Data.character.specId == 4 then
-			local spells = TRB.Data.spellsData.spells
-			if spellId == spells.clearcasting.id then
-				snapshotData.attributes.clearcastingActive = true
-				TRB.Data.lookupDirty = true
-			end
-		end
-	elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-		local snapshotData = TRB.Data.snapshotData
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 2 or TRB.Data.character.specId == 4 then
-			local spells = TRB.Data.spellsData.spells
-			if spellId == spells.clearcasting.id then
-				snapshotData.attributes.clearcastingActive = false
-				TRB.Data.lookupDirty = true
-			end
-		end
+---Any player aura change may be Void Slash coming or going, and that it replaces Swipe is the plain sign of it.
+function TRB.Functions.Class:OnPlayerUnitAura()
+	if TRB.Data.character.specId ~= 2 then
+		return
 	end
-end
 
-local spellEventFrame = CreateFrame("Frame")
-spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData?]]
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells?]]
+	if snapshotData == nil or spells == nil or spells.voidSlash == nil then
+		return
+	end
 
-function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-end
-
-function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	local active = false
+	if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason3SetKey, 2) then
+		local overrideId = C_Spell.GetOverrideSpell(spells.swipe.id)
+		if issecretvalue(overrideId) then
+			return
+		end
+		active = overrideId == spells.voidSlash.id
+	end
+	snapshotData.attributes.voidSlashActive = active
 end
 
 ---@param specId integer|nil
@@ -1526,6 +1511,30 @@ local function UpdateCastingResourceFinal_Restoration()
 	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
 end
 
+---Adds a Starfall application. Dream Torrent's free Starfall may also arrive as its own cast beside the Dreamsurge
+---that caused it; both spells sit on the global cooldown, so two events inside the pair window are one Starfall.
+---@param spells TRB.Classes.Mainline.Druid.BalanceSpells
+---@param snapshotData TRB.Classes.SnapshotData
+---@param currentTime number
+---@param fromDreamsurge boolean # Counted from a Dreamsurge cast, not from a Starfall cast
+local function AddStarfallApplication(spells, snapshotData, currentTime, fromDreamsurge)
+	local attributes = snapshotData.attributes
+	local pairedKey = fromDreamsurge and "starfallCastTime" or "dreamsurgeStarfallTime"
+	local pairedTime = attributes[pairedKey]
+	if pairedTime ~= nil and currentTime - pairedTime < spells.dreamTorrent.attributes.starfallPairWindow then
+		attributes[pairedKey] = nil
+		return
+	end
+	attributes[fromDreamsurge and "dreamsurgeStarfallTime" or "starfallCastTime"] = currentTime
+
+	local duration = spells.starfall.baseDuration
+	if talents:IsTalentActive(spells.meteorStorm) then
+		duration = duration * spells.meteorStorm.attributes.durationMod
+	end
+
+	snapshotData.snapshots[spells.starfall.id].buff:AddIndependentStack(duration, currentTime)
+end
+
 ---Handles UNIT_SPELLCAST_ events for the class
 ---@param event trbSpellCastType
 ---@param spellId integer
@@ -1582,13 +1591,12 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 
 				snapshotData.snapshots[spells.incarnationChosenOfElune.id].buff:InitializeCustom(duration, currentTime)
 			elseif spellId == spells.starfall.id then
-				local duration = spells.starfall.baseDuration
-
-				if talents:IsTalentActive(spells.meteorStorm) then
-					duration = duration * spells.meteorStorm.attributes.durationMod
+				AddStarfallApplication(spells, snapshotData, currentTime, false)
+			elseif spellId == spells.dreamsurge.id then
+				-- Dream Torrent makes Dreamsurge cast a Starfall as well.
+				if talents:IsTalentActive(spells.dreamTorrent) then
+					AddStarfallApplication(spells, snapshotData, currentTime, true)
 				end
-
-				snapshotData.snapshots[spells.starfall.id].buff:AddIndependentStack(duration, currentTime)
 			end
 		end
 	elseif TRB.Data.character.specId == 2 then
@@ -1777,6 +1785,14 @@ local function UpdateSnapshot_Feral()
 	end
 	snapshotData.snapshots[spells.halazzisFury.id].buff:GetRemainingTime(currentTime)
 
+	-- Clearcasting lights no button, so the only sign of it in combat is Shred costing nothing.
+	local clearcastingActive = talents:IsTalentActive(spells.omenOfClarity)
+		and spells.shred:GetPrimaryResourceCost(true) == 0 and spells.shred:IsFree()
+	if snapshotData.attributes.clearcastingActive ~= clearcastingActive then
+		snapshotData.attributes.clearcastingActive = clearcastingActive
+		TRB.Data.lookupDirty = true
+	end
+
 	local currentApcCost = spells.ferociousBiteMinimum:GetPrimaryResourceCost(true) or 0
 	if currentApcCost > 0 then
 		local baseEnergyCost = spells.apexPredatorsCraving.attributes.baseEnergyCost
@@ -1808,6 +1824,18 @@ end
 
 local function UpdateSnapshot_Restoration()
 	UpdateSnapshot()
+
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+
+	-- Tree of Life lights Regrowth too and Nature's Swiftness makes it free; only Clearcasting does both.
+	local clearcastingActive = talents:IsTalentActive(spells.omenOfClarity)
+		and spells.regrowth:GetPrimaryResourceCost(true) == 0 and spells.regrowth:IsFree()
+		and C_SpellActivationOverlay.IsSpellOverlayed(spells.regrowth.id) == true
+	if snapshotData.attributes.clearcastingActive ~= clearcastingActive then
+		snapshotData.attributes.clearcastingActive = clearcastingActive
+		TRB.Data.lookupDirty = true
+	end
 end
 
 
@@ -3433,7 +3461,6 @@ function TRB.Functions.Class:CheckCharacter()
 end
 
 function TRB.Functions.Class:EventRegistration()
-	TRB.Functions.Class:DisableEvents()
 	local primaryResourceToken
 	-- For Druids, we need to track ALL power types simultaneously for form-based switching
 	-- The actual displayed resource will be determined by current form in UpdateResourceBar
@@ -3450,7 +3477,6 @@ function TRB.Functions.Class:EventRegistration()
 		TRB.Data.resourceMana = Enum.PowerType.Mana
 		TRB.Data.resourceComboPoints = Enum.PowerType.ComboPoints
 	elseif TRB.Data.character.specId == 2 and TRB.Data.settings.core.enabled.druid.feral == true then
-		TRB.Functions.Class:EnableEvents()
 		TRB.Data.specSupported = true
 		TRB.Data.resource = Enum.PowerType.Energy -- Primary spec resource
 		TRB.Data.resourceFactor = ENERGY_RESOURCE_FACTOR
@@ -3474,7 +3500,6 @@ function TRB.Functions.Class:EventRegistration()
 		TRB.Data.resourceAstralPower = Enum.PowerType.LunarPower
 		TRB.Data.resourceComboPoints = Enum.PowerType.ComboPoints
 	elseif TRB.Data.character.specId == 4 and TRB.Data.settings.core.enabled.druid.restoration then
-		TRB.Functions.Class:EnableEvents()
 		TRB.Data.specSupported = true
 		TRB.Data.resource = Enum.PowerType.Mana -- Primary spec resource
 		TRB.Data.resourceFactor = MANA_RESOURCE_FACTOR

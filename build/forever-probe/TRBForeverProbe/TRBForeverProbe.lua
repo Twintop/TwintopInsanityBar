@@ -1605,12 +1605,93 @@ local function ToggleProcsLog(ids)
 	end
 end
 
-local validOptions = "/trbprobe procs <spell ids>, /trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe usable <spell ids...>: whether a spell's cost, usable state, and recharging flag read plain in combat,
+-- and which event each change arrives with. A free cast (a proc) and an empty charge spell would both show here.
+local usableFrame = CreateFrame("Frame")
+local usableState = nil
+
+---One read as tally text: a plain value as itself, anything else by what went wrong.
+local function UsableText(ok, value)
+	if not ok then return ShortError(value) end
+	if value == nil then return "nil" end
+	if IsSecret(value) then return "secret" end
+	return tostring(value)
+end
+
+usableFrame:SetScript("OnEvent", function(_, event, a, _, c)
+	local state = usableState
+	if state == nil or not InCombatLockdown() then return end
+	local function Bump(key) state.tally[key] = (state.tally[key] or 0) + 1 end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if IsSecret(c) or not state.ids[c] then return end
+		Bump("cast " .. ProcSpellText(c))
+	end
+	for _, id in ipairs(state.order) do
+		local okCost, costs = pcall(C_Spell.GetSpellPowerCost, id)
+		---@type any
+		local cost = costs
+		if okCost and type(costs) == "table" then
+			-- The first cost row is the resource the spell spends.
+			cost = costs[1] ~= nil and costs[1].cost or nil
+		end
+		local okUsable, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+		local okCharges, charges = pcall(C_Spell.GetSpellCharges, id)
+		---@type any
+		local recharging = charges
+		if okCharges and type(charges) == "table" then
+			recharging = charges.isActive
+		end
+		local now = {
+			cost = UsableText(okCost, cost),
+			usable = UsableText(okUsable, usable),
+			noPower = UsableText(okUsable, noPower),
+			recharging = UsableText(okCharges, recharging),
+		}
+		local last = state.last[id]
+		for _, field in ipairs(state.fields) do
+			if last == nil then
+				Bump(id .. " " .. field .. " starts " .. now[field])
+			elseif last[field] ~= now[field] then
+				Bump(id .. " " .. field .. " " .. last[field] .. " -> " .. now[field] .. " at " .. event)
+			end
+		end
+		state.last[id] = now
+	end
+end)
+
+---@param ids integer[]
+local function ToggleUsableLog(ids)
+	if usableState == nil then
+		usableState = { ids = {}, order = ids, tally = {}, last = {}, fields = { "cost", "usable", "noPower", "recharging" } }
+		local names = {}
+		for i, id in ipairs(ids) do
+			usableState.ids[id] = true
+			names[i] = ProcSpellText(id)
+		end
+		usableState.names = table.concat(names, ", ")
+		usableFrame:RegisterEvent("SPELL_UPDATE_USABLE")
+		usableFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+		usableFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
+		usableFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+		usableFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+		usableFrame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+		usableFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		Chat(string.format("usable log ON for %s. In combat, gain and spend what makes it free several times, or spend its charges to none and let them return, then /trbprobe usable again.", usableState.names))
+	else
+		usableFrame:UnregisterAllEvents()
+		local summary = string.format("usable (%s): %s", usableState.names, TallyText(usableState.tally))
+		usableState = nil
+		Chat(summary)
+		ShowResults("TRB Probe usable " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary)
+	end
+end
+
+local validOptions = "/trbprobe usable <spell ids>, /trbprobe procs <spell ids>, /trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 	local option, argument = strsplit(" ", strtrim(msg or ""):lower(), 2)
-	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and option ~= "description" and option ~= "procs" and argument ~= nil then
+	if option ~= "casttime" and option ~= "charges" and option ~= "tooltip" and option ~= "description" and option ~= "procs" and option ~= "usable" and argument ~= nil then
 		print("|cFFFF0000TRB Forever Probe:|r '" .. option .. "' takes no argument. Valid: " .. validOptions)
 		return
 	end
@@ -1656,6 +1737,20 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 			return
 		end
 		fn = function() ToggleProcsLog(ids) end
+	elseif option == "usable" then
+		local ids = {}
+		for id in (argument or ""):gmatch("%d+") do
+			ids[#ids + 1] = tonumber(id)
+		end
+		if usableState ~= nil and #ids > 0 then
+			print("|cFFFF0000TRB Forever Probe:|r a usable log is running; type /trbprobe usable with no IDs to stop it first.")
+			return
+		end
+		if usableState == nil and #ids == 0 then
+			print("|cFFFF0000TRB Forever Probe:|r usable needs the spell IDs to watch, such as /trbprobe usable 85673 108853. Run it again with no IDs to stop.")
+			return
+		end
+		fn = function() ToggleUsableLog(ids) end
 	elseif option == "description" then
 		local spellId = tonumber(argument)
 		if spellId == nil then

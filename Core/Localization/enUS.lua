@@ -4572,3 +4572,5 @@ L["ForeverPriestIndicatorShadowformTooltip"] = "Changes to this color while you 
 L["ForeverPriestIndicatorShadowformColor"] = "In Shadowform"
 L["IndicatorTargetText"] = "Text"
 L["MonkBrewmasterIndicatorTargetStaggerText"] = "Stagger text"
+L["DemonHunterDevourerBarTextVariable_starRemnantStacks"] = "Number of Star Remnant stacks"
+L["DemonHunterDevourerBarTextVariable_starRemnantMaxStacks"] = "Maximum number of Star Remnant stacks"

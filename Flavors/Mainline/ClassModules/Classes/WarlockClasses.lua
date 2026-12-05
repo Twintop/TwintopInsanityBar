@@ -8,7 +8,6 @@ TRB.Classes.Mainline.Warlock = TRB.Classes.Mainline.Warlock or {}
 ---@field public darkHarvest TRB.Classes.SpellBase
 ---@field public shadowOfDeath TRB.Classes.SpellBase
 ---@field public shardInstability TRB.Classes.SpellBase
----@field public seedsOfTheirDemise TRB.Classes.SpellBase
 TRB.Classes.Mainline.Warlock.AfflictionSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
 TRB.Classes.Mainline.Warlock.AfflictionSpells.__index = TRB.Classes.Mainline.Warlock.AfflictionSpells
 
@@ -41,11 +40,6 @@ function TRB.Classes.Mainline.Warlock.AfflictionSpells:New()
         isTalent = true,
         buffId = 1260269,
         maxStacks = 3
-    })
-    -- Hellcaller: Blackened Soul damage can grant Shard Instability.
-    self.seedsOfTheirDemise = TRB.Classes.SpellBase:New({
-        id = 440055,
-        isTalent = true
     })
 
     return self

@@ -386,6 +386,7 @@ end
 ---@field public revolvingWhirl TRB.Classes.SpellBase
 ---@field public combatWisdom TRB.Classes.SpellBase
 ---@field public heartOfTheJadeSerpent TRB.Classes.SpellBase
+---@field public yulonsAvatar TRB.Classes.SpellBase
 ---@field public communionWithWind TRB.Classes.SpellBase
 ---@field public whirlingDragonPunch TRB.Classes.SpellBase
 ---@field public hitCombo TRB.Classes.SpellBase
@@ -595,7 +596,12 @@ function TRB.Classes.Mainline.Monk.WindwalkerSpells:New()
 		id = 443421,
 		talentId = 443294,
 		isTalent = true,
-		duration = 6
+		duration = 6 -- 8 seconds on the buff (443421), less the 2 the Windwalker passive (1258122) takes off
+	})
+	self.yulonsAvatar = TRB.Classes.SpellBase:New({
+		id = 1262667,
+		isTalent = true,
+		heartOfTheJadeSerpentDuration = 4
 	})
 
 	return self

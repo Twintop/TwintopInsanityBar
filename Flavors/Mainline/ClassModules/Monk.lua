@@ -1002,8 +1002,9 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				cooldown = cooldown * (cachedGcd / 1.5)
 				snapshotData.snapshots[spells.strikeOfTheWindlord.id].cooldown:InitializeCustom(cooldown, currentTime)
 
+				-- A new application adds its length to one already running.
 				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) then
-					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:InitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
+					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
 				end
 			elseif spellId == spells.whirlingDragonPunch.id then
 				local cooldown = spells.whirlingDragonPunch.cooldown
@@ -1015,8 +1016,14 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				cooldown = cooldown * (cachedGcd / 1.5)
 				snapshotData.snapshots[spells.whirlingDragonPunch.id].cooldown:InitializeCustom(cooldown, currentTime)
 
+				-- A new application adds its length to one already running.
 				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) then
-					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:InitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
+					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
+				end
+			elseif spellId == spells.zenith.id then
+				-- Yu'lon's Avatar: Zenith brings a shorter Heart of the Jade Serpent of its own.
+				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) and talents:IsTalentActive(spells.yulonsAvatar) then
+					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.yulonsAvatar.attributes.heartOfTheJadeSerpentDuration, currentTime)
 				end
 			end
 		end

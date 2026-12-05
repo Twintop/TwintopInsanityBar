@@ -20,7 +20,9 @@ function TRB.Classes.Mainline.Evoker.DevastationSpells:New()
         id = 359618,
 		isBuff = true,
 		duration = 15,
-		maxStacks = 2
+		maxStacks = 2,
+		-- Buttons the proc lights: Disintegrate (both ids) and Pyre.
+		glowButtons = { [356995] = true, [369093] = true, [357211] = true }
     })
 	
     -- Devastation Spec Talents
@@ -82,7 +84,7 @@ function TRB.Classes.Mainline.Evoker.DevastationSpells.FillBarTextVariables(spec
 
 		{ variable = "$dragonrageTime", description = L["EvokerDevastationBarTextVariable_dragonrageTime"], printInSettings = true, color = false },
 
-		-- The activation overlay says the proc is up but carries no numbers; these render "??".
+		-- The button glow says the proc is up but carries no numbers; these render "??".
 		{ variable = "$essenceBurstTime", description = L["EvokerDevastationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$essenceBurstStacks", description = L["EvokerDevastationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	})
@@ -128,7 +130,9 @@ function TRB.Classes.Mainline.Evoker.PreservationSpells:New()
         talentId = 369297,
 		isBuff = true,
 		duration = 15,
-		maxStacks = 2
+		maxStacks = 2,
+		-- Buttons the proc lights: Disintegrate, Echo, and Emerald Blossom (both ids of each).
+		glowButtons = { [356995] = true, [369093] = true, [364343] = true, [364446] = true, [355913] = true, [373766] = true }
     })
     -- A full Temporal Compression grants Essence Burst.
     self.sparkOfInsight = TRB.Classes.SpellBase:New({
@@ -184,7 +188,7 @@ function TRB.Classes.Mainline.Evoker.PreservationSpells.FillBarTextVariables(spe
 		{ variable = "$essenceMax", description = L["EvokerPreservationBarTextVariable_essenceMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 
-		-- The activation overlay says the proc is up but carries no numbers; these render "??".
+		-- The button glow says the proc is up but carries no numbers; these render "??".
 		{ variable = "$essenceBurstTime", description = L["EvokerPreservationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$essenceBurstStacks", description = L["EvokerPreservationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	})
@@ -219,7 +223,9 @@ function TRB.Classes.Mainline.Evoker.AugmentationSpells:New()
         talentId = 396187,
 		isBuff = true,
 		duration = 15,
-		maxStacks = 2
+		maxStacks = 2,
+		-- Buttons the proc lights: Eruption, its triggered copy, and its replacement.
+		glowButtons = { [395160] = true, [438653] = true, [1259172] = true }
     })
     -- Prescience can grant Essence Burst.
     self.anachronism = TRB.Classes.SpellBase:New({
@@ -267,7 +273,7 @@ function TRB.Classes.Mainline.Evoker.AugmentationSpells.FillBarTextVariables(spe
 
 		{ variable = "$ebonMightTime", description = L["EvokerAugmentationBarTextVariable_ebonMightTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, category = varCategory.RESOURCE },
 
-		-- The activation overlay says the proc is up but carries no numbers; these render "??".
+		-- The button glow says the proc is up but carries no numbers; these render "??".
 		{ variable = "$essenceBurstTime", description = L["EvokerAugmentationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$essenceBurstStacks", description = L["EvokerAugmentationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	})

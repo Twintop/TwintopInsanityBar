@@ -138,6 +138,8 @@ end
 ---@field public starsurge3 TRB.Classes.SpellThreshold
 ---@field public starfall TRB.Classes.SpellThreshold
 ---@field public meteorStorm TRB.Classes.SpellBase
+---@field public dreamsurge TRB.Classes.SpellBase
+---@field public dreamTorrent TRB.Classes.SpellBase
 TRB.Classes.Mainline.Druid.BalanceSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Druid.DruidBaseSpells})
 TRB.Classes.Mainline.Druid.BalanceSpells.__index = TRB.Classes.Mainline.Druid.BalanceSpells
 
@@ -286,6 +288,18 @@ function TRB.Classes.Mainline.Druid.BalanceSpells:New()
         id = 1240262,
         isTalent = true,
         durationMod = 0.5
+    })
+
+    -- Keeper of the Grove
+    -- Replaces Starsurge at the same cost while its proc is up.
+    self.dreamsurge = TRB.Classes.SpellBase:New({
+        id = 1320129
+    })
+    -- Makes Dreamsurge cast a Starfall as well. A Starfall cast event this close to the Dreamsurge's is that same Starfall.
+    self.dreamTorrent = TRB.Classes.SpellBase:New({
+        id = 1321950,
+        isTalent = true,
+        starfallPairWindow = 0.3
     })
 
     -- Elune's Chosen
@@ -459,6 +473,8 @@ TRB.Classes.Mainline.Druid.BalanceSpells.thresholdSnowflakes = {
 ---@field public halazzisFury TRB.Classes.SpellBase
 ---@field public midnightSeason2SetBonus TRB.Classes.SpellBase
 ---@field public midnightSeason2SetKey string # Key the set's pieces are registered under in TRB.Data.itemSetRegistry
+---@field public voidSlash TRB.Classes.SpellBase
+---@field public midnightSeason3SetKey string # Key the set's pieces are registered under in TRB.Data.itemSetRegistry
 TRB.Classes.Mainline.Druid.FeralSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Druid.DruidBaseSpells})
 TRB.Classes.Mainline.Druid.FeralSpells.__index = TRB.Classes.Mainline.Druid.FeralSpells
 
@@ -614,6 +630,11 @@ function TRB.Classes.Mainline.Druid.FeralSpells:New()
     self.midnightSeason2SetBonus = TRB.Classes.SpellBase:New({
         fourPieceDuration = 10
     })
+    -- Midnight Season 3 2pc: replaces Swipe while a charge is up, at its own lower cost.
+    self.voidSlash = TRB.Classes.SpellBase:New({
+        id = 1326642,
+        primaryResourceType = Enum.PowerType.Energy
+    })
 
     return self
 end
@@ -754,9 +775,8 @@ TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
 		if not line.spell.attributes.isClearcasting then
 			return false
 		end
-		local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
-		local applications = line.state.snapshotData.snapshots[spells.clearcasting.id].buff.applications
-		return applications ~= nil and applications > 0
+		-- The buff itself can't be read in combat; the flag comes from Shred's cost.
+		return line.state.snapshotData.attributes.clearcastingActive == true
 	end,
 	spells = {
 		ferociousBiteMinimum = function(line)
@@ -795,7 +815,15 @@ TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
 				line:ColorByUsable()
 			end
 		end,
-		swipe = TRB.Classes.ThresholdLine.ColorByUsable,
+		swipe = function(line)
+			-- Void Slash replaces Swipe at a lower cost, so the line moves to what the button costs.
+			if line.state.snapshotData.attributes.voidSlashActive then
+				local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
+				line.resourceAmount = spells.voidSlash:GetPrimaryResourceCost()
+				line.usable = spells.voidSlash:IsUsable()
+			end
+			line:ColorByUsable()
+		end,
 		frenziedRegeneration = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
 			if not line.data.talents:IsTalentActive(spells.empoweredShapeshifting) then
@@ -1083,6 +1111,7 @@ TRB.Classes.Mainline.Druid.GuardianSpells.thresholdSnowflakes = {
 ---@field public cenariusGuidance TRB.Classes.SpellBase
 ---@field public clearcasting TRB.Classes.SpellBase
 ---@field public omenOfClarity TRB.Classes.SpellBase
+---@field public regrowth TRB.Classes.SpellBase
 TRB.Classes.Mainline.Druid.RestorationSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Druid.DruidBaseSpells})
 TRB.Classes.Mainline.Druid.RestorationSpells.__index = TRB.Classes.Mainline.Druid.RestorationSpells
 
@@ -1141,6 +1170,11 @@ function TRB.Classes.Mainline.Druid.RestorationSpells:New()
     self.omenOfClarity = TRB.Classes.SpellBase:New({
         id = 113043,
         isTalent = true
+    })
+    -- Clearcasting makes it free and lights its button.
+    self.regrowth = TRB.Classes.SpellBase:New({
+        id = 8936,
+        primaryResourceType = Enum.PowerType.Mana
     })
 
     return self
@@ -1531,6 +1565,15 @@ TRB.Data.itemSetRegistry[TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason2S
 	chestId = 271531,
 	handId = 271529,
 	legId = 271527,
+}
+TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason3SetKey = "druid_feral_midnightSeason3"
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason3SetKey] = {
+	headId = 281829,
+	shoulderId = 281827,
+	chestId = 281832,
+	handId = 281830,
+	legId = 281828,
 }
 
 -- Register audio cue vocabularies

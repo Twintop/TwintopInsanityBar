@@ -422,6 +422,9 @@ TRB.Classes.Mainline.DemonHunter.VengeanceSpells.thresholdSnowflakes = {
 ---@field public surrenderToTheVoid TRB.Classes.SpellBase
 ---@field public rollingTorment TRB.Classes.SpellBase
 ---@field public celestialEcoes TRB.Classes.SpellBase
+---@field public starRemnant TRB.Classes.SpellBase
+---@field public midnightSeason3SetBonus TRB.Classes.SpellBase
+---@field public midnightSeason3SetKey string # Key the set's pieces are registered under in TRB.Data.itemSetRegistry
 ---@field public collapsingStarThreshold TRB.Classes.SpellThreshold
 ---@field public voidRay TRB.Classes.SpellThreshold
 TRB.Classes.Mainline.DemonHunter.DevourerSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
@@ -506,6 +509,17 @@ function TRB.Classes.Mainline.DemonHunter.DevourerSpells:New()
 		isTalent = true,
 		resourceMod = 2
 	})
+	-- Midnight Season 3 4pc: one stack per Collapsing Star cast; a Consume outside Void Metamorphosis spends one.
+	-- The aura is secret in combat, so the stacks are counted by hand.
+	self.starRemnant = TRB.Classes.SpellBase:New({
+		id = 1334252,
+		maxStacks = 5
+	})
+	-- Midnight Season 3 set bonus (2pc lowers the Soul Fragments a Collapsing Star needs, 4pc grants starRemnant).
+	-- The set's piece ids live in TRB.Data.itemSetRegistry at the bottom of this file.
+	self.midnightSeason3SetBonus = TRB.Classes.SpellBase:New({
+		twoPieceResourceMod = -5
+	})
 
 	--PvP
 	self.surrenderToTheVoid = TRB.Classes.SpellBase:New({
@@ -536,6 +550,7 @@ function TRB.Classes.Mainline.DemonHunter.DevourerSpells.FillBarTextVariables(sp
 		{ variable = "#voidMeta", icon = spells.metamorphosis.icon, description = spells.metamorphosis.name, printInSettings = false },
 		{ variable = "#voidRay", icon = spells.voidRay.icon, description = spells.voidRay.name, printInSettings = true },
 		{ variable = "#rollingTorment", icon = spells.rollingTorment.icon, description = spells.rollingTorment.name, printInSettings = true },
+		{ variable = "#starRemnant", icon = spells.starRemnant.icon, description = spells.starRemnant.name, printInSettings = true },
 	})
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
@@ -560,6 +575,8 @@ function TRB.Classes.Mainline.DemonHunter.DevourerSpells.FillBarTextVariables(sp
 		{ variable = "$collapsingStarUsable", description = L["DemonHunterDevourerBarTextVariable_collapsingStarUsable"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$collapsingStarsUsable", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$rollingTormentFury", description = L["DemonHunterDevourerBarTextVariable_rollingTormentFury"], printInSettings = true, color = false },
+		{ variable = "$starRemnantStacks", description = L["DemonHunterDevourerBarTextVariable_starRemnantStacks"], printInSettings = true, color = false },
+		{ variable = "$starRemnantMaxStacks", description = L["DemonHunterDevourerBarTextVariable_starRemnantMaxStacks"], printInSettings = true, color = false },
 	})
 end
 
@@ -766,6 +783,19 @@ TRB.Data.castbarTickProfilesRegistry["demonhunter_devourer"] = TRB.Classes.Mainl
 -- Register built-in castbar tick modifiers (talent/buff-conditional bonus ticks)
 TRB.Data.castbarTickModifiersRegistry = TRB.Data.castbarTickModifiersRegistry or {}
 TRB.Data.castbarTickModifiersRegistry["demonhunter_havoc"] = TRB.Classes.Mainline.DemonHunter.HavocSpells.GetCastbarTickModifiers
+
+-- Register class sets whose bonuses the addon reacts to. Functions\Item.lua counts the equipped pieces of
+-- every registered set once per gear change and caches it.
+TRB.Classes.Mainline.DemonHunter.DevourerSpells.midnightSeason3SetKey = "demonhunter_devourer_midnightSeason3"
+TRB.Data.itemSetRegistry = TRB.Data.itemSetRegistry or {}
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[TRB.Classes.Mainline.DemonHunter.DevourerSpells.midnightSeason3SetKey] = {
+	headId = 281838,
+	shoulderId = 281836,
+	chestId = 281841,
+	handId = 281839,
+	legId = 281837,
+}
 
 -- Spec descriptors: the traits Core needs to know about these specs (see Core\Classes\SpecDescriptor.lua).
 -- Everything class-specific that shared code used to hard-code by class/spec id is declared here instead.

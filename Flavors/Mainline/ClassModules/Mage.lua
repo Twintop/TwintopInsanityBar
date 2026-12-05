@@ -29,6 +29,10 @@ local arcaneSalvoAppliedMax = nil
 -- so all three bars are hidden there. The reads and the drawing stay for a later build that allows the count.
 local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
 
+-- 12.2 hides the screen-overlay ids in combat, and Heating Up lights no button and is lost to a non-crit with no
+-- other sign, so it is not tracked there. Its overlay handler stays for a build that names the ids again.
+local heatingUpUntracked = hassecrettag ~= nil
+
 Global_TwintopResourceBar = {}
 
 ---@type table<string, TRB.Classes.SpecCache>
@@ -144,7 +148,7 @@ local function FillSpecializationCache()
 	-- The charge count is a secret in combat, so it is counted in Lua from SPELL_UPDATE_USES instead.
 	specCache.mage_frost.snapshotData.snapshots[frostSpells.fingersOfFrost.id].buff:InitializeProcCharges()
 	-- Simple mode, or the UNIT_AURA-driven RefreshAllBuffs would run GetRemainingTime against the nil
-	-- endTime an overlay-tracked proc has and clear isActive between procs.
+	-- endTime a glow-tracked proc has and clear isActive between procs.
 	specCache.mage_frost.snapshotData.snapshots[frostSpells.brainFreeze.id] = TRB.Classes.Snapshot:New(frostSpells.brainFreeze, nil, "always")
 	specCache.mage_frost.snapshotData.snapshots[frostSpells.frostfireEmpowerment.id] = TRB.Classes.Snapshot:New(frostSpells.frostfireEmpowerment, nil, "always")
 
@@ -513,7 +517,7 @@ local function ConstructResourceBar(settings)
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
----True when an overlay-tracked proc is up and the Cooldown Manager supplied its time left.
+---True when a glow-tracked proc is up and the Cooldown Manager supplied its time left.
 ---@param buff TRB.Classes.SnapshotBuff
 ---@return boolean
 local function IsProcTimeKnown(buff)
@@ -521,7 +525,7 @@ local function IsProcTimeKnown(buff)
 	return buff.isActive == true and (properties.remaining ~= nil or properties.remainingText ~= nil)
 end
 
----Renders an overlay-tracked proc's Cooldown Manager time. Proc down is a known zero; proc up with
+---Renders a glow-tracked proc's Cooldown Manager time. Proc down is a known zero; proc up with
 ---nothing tracking it is unknown.
 ---@param buff TRB.Classes.SnapshotBuff
 ---@return string
@@ -538,7 +542,7 @@ local function GetProcTimeDisplay(buff)
 	return TRB.Functions.BarText:UnknownTimerValue()
 end
 
----Starts an overlay-tracked proc's manual timer. The overlay alone decides when the proc ends, so a
+---Starts a glow-tracked proc's manual timer. The glow alone decides when the proc ends, so a
 ---re-show of a proc already up keeps its timer.
 ---@param snapshot TRB.Classes.Snapshot?
 ---@param duration number
@@ -552,7 +556,7 @@ local function StartProcTimer(snapshot, duration)
 	snapshot.buff.attributes.endTime = GetTime() + duration
 end
 
----Time left on an overlay-tracked proc's manual timer, held at zero if the overlay outlasts it.
+---Time left on a glow-tracked proc's manual timer, held at zero if the glow outlasts it.
 ---@param buff TRB.Classes.SnapshotBuff
 ---@param currentTime number
 ---@return number
@@ -994,10 +998,128 @@ local arcaneSurgeCastDuration = nil
 ---@type table<integer, boolean>
 local descriptionParseWarned = {}
 
--- Clearcasting overlays currently up, by spell id. A stack change swaps one count's overlay for the
--- next within a frame, in either order, so the count is the highest overlay still up.
----@type table<integer, boolean>
-local clearcastingVisibleOverlays = {}
+-- DIAGNOSTIC (12.2): /trb chargelog tallies what the proc trackers see and decide.
+---@param label string
+---@param a any?
+---@param b any?
+local function LogProc(label, a, b)
+	local log = TRB.Data.countedChargeLog
+	if log == nil then return end
+	local key = label
+	if a ~= nil then key = key .. " " .. tostring(a) end
+	if b ~= nil then key = key .. " " .. tostring(b) end
+	log[key] = (log[key] or 0) + 1
+end
+
+-- When Arcane Missiles' glow last counted Clearcasting's first stack, so that proc's own gain event is not counted too.
+---@type number?
+local clearcastingShownAt = nil
+
+-- When Thermal Void, which lights Ice Lance as Fingers of Frost does, runs out. Nil once an Ice Lance has taken it.
+---@type number?
+local thermalVoidEndsAt = nil
+
+---Is this spell's button glowing?
+---@param spellId integer
+---@return boolean
+local function IsButtonLit(spellId)
+	return C_SpellActivationOverlay.IsSpellOverlayed(spellId) == true
+end
+
+---Is this one of the ids the spell's button goes by?
+---@param spell TRB.Classes.SpellBase
+---@param spellId integer?
+---@return boolean
+local function IsGlowId(spell, spellId)
+	local glowIds = spell.attributes.glowIds
+	for i = 1, #glowIds do
+		if glowIds[i] == spellId then
+			return true
+		end
+	end
+	return false
+end
+
+---Is the spell's button glowing under any of its ids, leaving one id out?
+---@param spell TRB.Classes.SpellBase
+---@param exceptId integer?
+---@return boolean
+local function IsGlowLit(spell, exceptId)
+	local glowIds = spell.attributes.glowIds
+	for i = 1, #glowIds do
+		if glowIds[i] ~= exceptId and IsButtonLit(glowIds[i]) then
+			return true
+		end
+	end
+	return false
+end
+
+---A cast of Arcane Missiles, Arcane Explosion, or Arcane Pulse takes one Clearcasting, and Arcane Missiles takes
+---Overpowered Missiles with it.
+---@param spells TRB.Classes.Mainline.Mage.ArcaneSpells
+---@param spellId integer
+local function SpendArcaneProcs(spells, spellId)
+	local snapshots = TRB.Data.snapshotData.snapshots
+	local clearcasting = snapshots[spells.clearcasting.id]
+	if clearcasting ~= nil and clearcasting.buff.isActive then
+		-- The glow's hide takes the last stack, so a count that ran low never ends the proc early.
+		local stacks = clearcasting.buff.applications or 1
+		clearcasting.buff.applications = math.max(stacks - 1, 1)
+		LogProc("clearcasting spend at", stacks)
+		TRB.Data.lookupDirty = true
+	end
+
+	local overpoweredMissiles = snapshots[spells.overpoweredMissiles.id]
+	if spellId == spells.arcaneMissiles.id and overpoweredMissiles ~= nil and overpoweredMissiles.buff.isActive then
+		overpoweredMissiles.buff:Reset()
+		LogProc("overpowered missiles spent")
+		TRB.Data.lookupDirty = true
+	end
+end
+
+---Tells the Fingers of Frost count whether Ice Lance's glow says a charge is up.
+---@param spells TRB.Classes.Mainline.Mage.FrostSpells
+---@param isLit boolean
+local function SetFingersOfFrostGlow(spells, isLit)
+	local snapshot = TRB.Data.snapshotData.snapshots[spells.fingersOfFrost.id]
+	if snapshot == nil then return end
+
+	if thermalVoidEndsAt ~= nil and GetTime() >= thermalVoidEndsAt then
+		thermalVoidEndsAt = nil
+	end
+	-- Thermal Void lights the button too, so while it is up the glow says nothing and the count stands.
+	if isLit and thermalVoidEndsAt ~= nil then
+		isLit = snapshot.buff.isActive == true
+	end
+	snapshot.buff:SetProcOverlay(isLit)
+end
+
+---Picks up the procs already on the buttons after a loading screen, which resets them and sends no new glow show.
+local function SeedProcsFromGlow()
+	local specId = TRB.Data.character.specId
+	local snapshots = TRB.Data.snapshotData.snapshots
+	if specId == 1 then
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
+		if IsButtonLit(spells.arcaneMissiles.id) then
+			-- Never GetRemainingTime this buff: there is no endTime behind it to expire against.
+			snapshots[spells.clearcasting.id].buff:InitializeCustomSimple(true)
+		end
+	elseif specId == 2 then
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
+		if IsGlowLit(spells.pyroblast) or IsGlowLit(spells.flamestrike) then
+			StartProcTimer(snapshots[spells.hotStreak.id], spells.hotStreak.duration)
+		end
+	elseif specId == 3 then
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
+		if IsButtonLit(spells.flurry.id) then
+			snapshots[spells.brainFreeze.id].buff:InitializeCustomSimple(false)
+		end
+		-- An unlit button is left alone: a false here would settle a real count to none.
+		if IsButtonLit(spells.iceLance.id) then
+			SetFingersOfFrostGlow(spells, true)
+		end
+	end
+end
 
 ---Reads a spell's advertised duration off its spell description, which carries the Savor the Moment
 ---extension the secret Spellfire Sphere count cannot be read for. Nil when the description has none.
@@ -1071,6 +1193,9 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				arcaneSurgeCasting = false
 				arcaneSurgeCastDuration = nil
 			end
+		elseif event == "UNIT_SPELLCAST_SUCCEEDED" and spells ~= nil and spells.arcaneMissiles ~= nil
+			and (spellId == spells.arcaneMissiles.id or spellId == spells.arcaneExplosion.id or spellId == spells.arcanePulse.id) then
+			SpendArcaneProcs(spells, spellId)
 		end
 	end
 
@@ -1095,6 +1220,11 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				and snapshotData.snapshots[spells.fingersOfFrost.id]
 			if snapshot ~= nil then
 				snapshot.buff:ArmProcSpend()
+			end
+			-- The cast takes Thermal Void with it, so the glow speaks for Fingers of Frost again.
+			if thermalVoidEndsAt ~= nil then
+				thermalVoidEndsAt = nil
+				SetFingersOfFrostGlow(spells, IsButtonLit(spells.iceLance.id))
 			end
 		elseif spells ~= nil and spells.glacialSpike ~= nil and spellId == spells.glacialSpike.id then
 			local snapshot = spells.fingersOfFrost and snapshotData.snapshots
@@ -1132,8 +1262,8 @@ local function RefreshArcaneSalvoStacks()
 	snapshotData.attributes.arcaneSalvoStacks = C_Spell.GetSpellCastCount(spells.arcaneSalvo.id) or 0
 end
 
----Refreshes an overlay-tracked proc's time left from the Cooldown Manager. The activation overlay owns
----whether the proc is up, so this only ever supplies the number the overlay cannot carry.
+---Refreshes a glow-tracked proc's time left from the Cooldown Manager. The button glow owns
+---whether the proc is up, so this only ever supplies the number the glow cannot carry.
 ---@param snapshot TRB.Classes.Snapshot?
 ---@param spellId integer
 local function RefreshProcTimeFromCdm(snapshot, spellId)
@@ -1182,6 +1312,14 @@ local function UpdateSnapshot_Arcane()
 	local prismaticBolt = snapshots[spells.prismaticBolt.id]
 	if prismaticBolt ~= nil then
 		prismaticBolt.buff:GetRemainingTime(currentTime)
+	end
+
+	-- Nothing announces Overpowered Missiles running out unspent.
+	local overpoweredMissiles = snapshots[spells.overpoweredMissiles.id]
+	if overpoweredMissiles ~= nil and overpoweredMissiles.buff.isActive
+		and currentTime >= (overpoweredMissiles.buff.attributes.endTime or 0) then
+		overpoweredMissiles.buff:Reset()
+		TRB.Data.lookupDirty = true
 	end
 
 	RefreshProcTimeFromCdm(snapshots[spells.clearcasting.id], spells.clearcasting.attributes.cdmSpellId)
@@ -1559,6 +1697,9 @@ local indicatorGates = {
 		frostfireEmpowerment = "frostfireEmpowerment",
 	},
 }
+if heatingUpUntracked then
+	indicatorGates[2].heatingUp = false
+end
 
 -- Reused per-tick scratch tables for UpdateResourceBar (see conditionMap/barColorMap sites).
 -- Held in one table so UpdateResourceBar gains a single upvalue rather than one per site.
@@ -2113,11 +2254,12 @@ local function SwitchSpec()
 		-- Manual tracking only runs while Arcane is played, so anything banked is stale by now.
 		snapshotData.snapshots[spells.arcaneSurge.id].buff:Reset()
 		snapshotData.snapshots[spells.clearcasting.id].buff:Reset()
-		wipe(clearcastingVisibleOverlays)
+		clearcastingShownAt = nil
 		snapshotData.snapshots[spells.prismaticBolt.id].buff:Reset()
 		snapshotData.snapshots[spells.overpoweredMissiles.id].buff:Reset()
 		arcaneSurgeCasting = false
 		arcaneSurgeCastDuration = nil
+		SeedProcsFromGlow()
 
 		-- Ensure resource snapshots are initialized before bar construction.
 		TRB.Functions.Class:EventRegistration()
@@ -2157,6 +2299,7 @@ local function SwitchSpec()
 		snapshotData.snapshots[spells.heatingUp.id].buff:Reset()
 		snapshotData.snapshots[spells.hotStreak.id].buff:Reset()
 		snapshotData.snapshots[spells.frostfireEmpowerment.id].buff:Reset()
+		SeedProcsFromGlow()
 
 		-- Ensure resource snapshots are initialized before bar construction.
 		TRB.Functions.Class:EventRegistration()
@@ -2201,6 +2344,8 @@ local function SwitchSpec()
 		snapshotData.snapshots[spells.fingersOfFrost.id].buff:ResetProcCharges()
 		snapshotData.snapshots[spells.brainFreeze.id].buff:Reset()
 		snapshotData.snapshots[spells.frostfireEmpowerment.id].buff:Reset()
+		thermalVoidEndsAt = nil
+		SeedProcsFromGlow()
 
 		-- Ensure resource snapshots are initialized before bar construction.
 		TRB.Functions.Class:EventRegistration()
@@ -2302,85 +2447,139 @@ local function HandleArcaneSalvoEvent(spellId)
 end
 
 -- Every Fingers of Frost charge change fires SPELL_UPDATE_USES on Ice Lance, not on the buff itself.
-local function HandleFingersOfFrostEvent(spellId)
+---@param spellId integer?
+---@param baseSpellId integer?
+local function HandleFingersOfFrostEvent(spellId, baseSpellId)
 	if TRB.Data.character.specId ~= 3 then return end
 
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
 	if not (spells and spells.iceLance and spells.fingersOfFrost) then return end
-	if spellId ~= spells.iceLance.id then return end
+	-- The event names the button by Ice Lance or by what replaced it.
+	if spellId ~= spells.iceLance.id and baseSpellId ~= spells.iceLance.id then return end
 
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshot = snapshotData and snapshotData.snapshots and snapshotData.snapshots[spells.fingersOfFrost.id]
 	if snapshot == nil then return end
 
-	snapshot.buff:HandleProcChargeEvent()
+	local outcome = snapshot.buff:HandleProcChargeEvent()
+	LogProc("fingers of frost counts a", outcome)
+	-- While Thermal Void holds the glow, the count is all the tracker has to go on.
+	if thermalVoidEndsAt ~= nil then
+		SetFingersOfFrostGlow(spells, IsButtonLit(spells.iceLance.id))
+	end
 
 	TRB.Data.lookupDirty = true
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
----Clears Clearcasting once a frame has passed with none of its overlays re-shown.
-local function ConfirmClearcastingLoss()
-	if TRB.Data.character.specId ~= 1 or next(clearcastingVisibleOverlays) ~= nil then return end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
-	local snapshot = TRB.Data.snapshotData.snapshots[spells.clearcasting.id]
-	if snapshot == nil or not snapshot.buff.isActive then return end
-
-	snapshot.buff:Reset()
-	TRB.Data.lookupDirty = true
-	TRB.Functions.Class:TriggerResourceBarUpdates()
-end
-
----Tracks Clearcasting and Overpowered Missiles from their activation overlays.
+---Ice Lance glows while any Fingers of Frost charge is up, which is what separates a full loss from a spend.
 ---@param spellId integer?
 ---@param isShow boolean
-local function HandleArcaneOverlayEvent(spellId, isShow)
+local function HandleFingersOfFrostGlowEvent(spellId, isShow)
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
+	if not (spells and spells.iceLance and spells.fingersOfFrost) then return end
+	if spellId ~= spells.iceLance.id then return end
+
+	-- Flag only: the charge count and the spend arm stay with SPELL_UPDATE_USES, so a misread here can wipe neither.
+	SetFingersOfFrostGlow(spells, isShow)
+	LogProc("ice lance glow", isShow and "show" or "hide", thermalVoidEndsAt ~= nil and "under thermal void" or nil)
+end
+
+---Thermal Void names its buff on SPELL_UPDATE_COOLDOWN when gained, and lights Ice Lance until the next one.
+---@param spellId integer
+local function HandleThermalVoidGainEvent(spellId)
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
+	if not (spells and spells.thermalVoid and spells.iceLance and spells.fingersOfFrost) then return end
+	if spellId ~= spells.thermalVoid.id then return end
+
+	thermalVoidEndsAt = GetTime() + spells.thermalVoid.duration
+	SetFingersOfFrostGlow(spells, IsButtonLit(spells.iceLance.id))
+	LogProc("thermal void gain")
+end
+
+---Brain Freeze shows as Flurry's glow.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleBrainFreezeGlowEvent(spellId, isShow)
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
+	if not (spells and spells.flurry and spells.brainFreeze) then return end
+	if spellId ~= spells.flurry.id then return end
+
+	local snapshots = TRB.Data.snapshotData and TRB.Data.snapshotData.snapshots
+	local snapshot = snapshots and snapshots[spells.brainFreeze.id]
+	if snapshot == nil then return end
+
+	if isShow then
+		-- Never GetRemainingTime this buff: there is no endTime behind it to expire against.
+		snapshot.buff:InitializeCustomSimple(false)
+	else
+		snapshot.buff:Reset()
+	end
+
+	TRB.Data.lookupDirty = true
+	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Arcane Missiles glows while any Clearcasting is up: a show with none counted is the first stack, and a hide is
+---the last one gone.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleClearcastingGlowEvent(spellId, isShow)
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
+	if not (spells and spells.arcaneMissiles and spells.clearcasting) then return end
+	if spellId ~= spells.arcaneMissiles.id then return end
+
+	local snapshots = TRB.Data.snapshotData and TRB.Data.snapshotData.snapshots
+	local snapshot = snapshots and snapshots[spells.clearcasting.id]
+	if snapshot == nil then return end
+
+	if not isShow then
+		snapshot.buff:Reset()
+	elseif not snapshot.buff.isActive then
+		-- Never GetRemainingTime this buff: there is no endTime behind it to expire against.
+		snapshot.buff:InitializeCustomSimple(true)
+		clearcastingShownAt = GetTime()
+	else
+		return
+	end
+
+	TRB.Data.lookupDirty = true
+	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Clearcasting and Overpowered Missiles each name their buff on SPELL_UPDATE_COOLDOWN when gained. For
+---Clearcasting that is the only sign of a stack past the first; for Overpowered Missiles, of the proc at all.
+---@param spellId integer
+local function HandleArcaneProcGainEvent(spellId)
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
 	if not (spells and spells.clearcasting and spells.overpoweredMissiles) then return end
 
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData and snapshotData.snapshots
+	local snapshots = TRB.Data.snapshotData and TRB.Data.snapshotData.snapshots
 	if snapshots == nil then return end
 
-	local overlayStacks = spells.clearcasting.attributes.overlayStacks
-	if (spellId == nil and not isShow) or overlayStacks[spellId] ~= nil then
+	if spellId == spells.clearcasting.attributes.gainEventId then
 		local snapshot = snapshots[spells.clearcasting.id]
 		if snapshot == nil then return end
 
-		if spellId == nil then
-			-- A hide-all re-shows whatever is still up within the same frame.
-			if next(clearcastingVisibleOverlays) == nil then return end
-			wipe(clearcastingVisibleOverlays)
-		else
-			clearcastingVisibleOverlays[spellId] = isShow or nil
-		end
-
-		local stacks = 0
-		for overlayId in pairs(clearcastingVisibleOverlays) do
-			stacks = math.max(stacks, overlayStacks[overlayId])
-		end
-
-		if stacks == 0 then
-			-- A spend hides the old count before showing the new one, so the loss waits a frame for that show.
-			C_Timer.After(0, ConfirmClearcastingLoss)
+		-- The first stack is the glow's to count, whichever of the two lands first.
+		local buff = snapshot.buff
+		if not buff.isActive or clearcastingShownAt == GetTime() then
+			LogProc("clearcasting gain left to the glow")
 			return
 		end
 
-		-- Never GetRemainingTime this buff: there is no endTime behind it to expire against.
-		snapshot.buff:InitializeCustomSimple(true)
-		snapshot.buff.applications = stacks
-	elseif spellId == nil then
-		-- A hide-all re-shows Overpowered Missiles if it is still up, so the hide itself means nothing.
-		return
+		local stacks = buff.applications or 1
+		LogProc("clearcasting gain at", stacks)
+		if stacks >= (TRB.Data.character.clearcastingMaxStacks or spells.clearcasting.maxStacks) then return end
+		buff.applications = stacks + 1
 	elseif spellId == spells.overpoweredMissiles.id then
 		local snapshot = snapshots[spells.overpoweredMissiles.id]
-		if snapshot == nil then return end
-		if isShow then
-			snapshot.buff:InitializeCustomSimple(false)
-		else
-			snapshot.buff:Reset()
-		end
+		if snapshot == nil or not talents:IsTalentActive(spells.overpoweredMissiles) then return end
+
+		-- Never GetRemainingTime this buff: the snapshot update ends it by this clock.
+		snapshot.buff:InitializeCustomSimple(false)
+		snapshot.buff.attributes.endTime = GetTime() + spells.overpoweredMissiles.duration
+		LogProc("overpowered missiles gain")
 	else
 		return
 	end
@@ -2411,39 +2610,79 @@ local function HandlePrismaticBoltGlowEvent(spellId, isShow)
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
----Tracks Heating Up and Hot Streak from their activation overlays. Neither refreshes while up, and a
----Heating Up hide that is really the step up to Hot Streak arrives with Hot Streak's own show.
+---Tracks Heating Up from its activation overlay, on a client that names the overlay. It does not refresh while
+---up, and its step up to Hot Streak is ended by Hot Streak's own glow.
 ---@param spellId integer?
 ---@param isShow boolean
-local function HandleFireOverlayEvent(spellId, isShow)
+local function HandleHeatingUpOverlayEvent(spellId, isShow)
+	if heatingUpUntracked then return end
 	-- A hide-all carries no spell id and is always followed by a re-show of whatever is still up.
 	if spellId == nil then return end
 
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
-	if not (spells and spells.heatingUp and spells.hotStreak) then return end
-
-	local duration
-	if spellId == spells.heatingUp.id then
-		local heatingUp = spells.heatingUp
-		duration = heatingUp.duration * Character:GetCurrentGCDTime() / heatingUp.attributes.baseGcd
-	elseif spellId == spells.hotStreak.id then
-		duration = spells.hotStreak.duration
-	else
-		return
-	end
+	if not (spells and spells.heatingUp) then return end
+	if spellId ~= spells.heatingUp.id then return end
 
 	local snapshots = TRB.Data.snapshotData and TRB.Data.snapshotData.snapshots
 	local snapshot = snapshots and snapshots[spellId]
 	if snapshot == nil then return end
 
 	if isShow then
-		StartProcTimer(snapshot, duration)
+		local heatingUp = spells.heatingUp
+		StartProcTimer(snapshot, heatingUp.duration * Character:GetCurrentGCDTime() / heatingUp.attributes.baseGcd)
 	else
 		snapshot.buff:Reset()
 	end
 
 	TRB.Data.lookupDirty = true
 	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Hot Streak shows as the glow on Pyroblast and Flamestrike. It does not refresh while up.
+---@param spellId integer?
+---@param isShow boolean
+local function HandleHotStreakGlowEvent(spellId, isShow)
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
+	if not (spells and spells.hotStreak and spells.pyroblast and spells.flamestrike) then return end
+	if not (IsGlowId(spells.pyroblast, spellId) or IsGlowId(spells.flamestrike, spellId)) then return end
+
+	local snapshots = TRB.Data.snapshotData and TRB.Data.snapshotData.snapshots
+	local snapshot = snapshots and snapshots[spells.hotStreak.id]
+	if snapshot == nil then return end
+
+	LogProc("hot streak glow", isShow and "show" or "hide", spellId)
+	if isShow then
+		StartProcTimer(snapshot, spells.hotStreak.duration)
+		local heatingUp = snapshots[spells.heatingUp.id]
+		if heatingUp ~= nil then
+			heatingUp.buff:Reset()
+		end
+	elseif IsGlowLit(spells.pyroblast, spellId) or IsGlowLit(spells.flamestrike, spellId) then
+		-- A hide for one name can leave another lit.
+		return
+	else
+		snapshot.buff:Reset()
+	end
+
+	TRB.Data.lookupDirty = true
+	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+-- DIAGNOSTIC (12.2): whether Heating Up and Hot Streak name their buff on SPELL_UPDATE_COOLDOWN, and whether a loss
+-- does too, to weigh against the Hot Streak glow tallies.
+---@param spellId integer
+local function LogFireProcCooldownEvent(spellId)
+	if TRB.Data.countedChargeLog == nil then return end
+
+	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
+	if not (spells and spells.heatingUp and spells.hotStreak) then return end
+
+	if spellId == spells.heatingUp.id then
+		LogProc("cooldown event names heating up")
+	elseif spellId == spells.hotStreak.id then
+		local snapshot = TRB.Data.snapshotData.snapshots[spells.hotStreak.id]
+		LogProc("cooldown event names hot streak", snapshot ~= nil and snapshot.buff.isActive and "tracked up" or "tracked down")
+	end
 end
 
 ---Tracks Frostfire Empowerment, on Fire or Frost, from the glow on the Frostfire Bolt button.
@@ -2470,75 +2709,49 @@ end
 
 ---Updates data based on spell events
 local function HandleSpellEvents(self, event, ...)
-	if event == "SPELL_UPDATE_CHARGES" then
+	-- First because it fires far more often than the rest.
+	if event == "SPELL_UPDATE_COOLDOWN" then
+		local spellId = ...
+		if issecretvalue(spellId) or spellId == nil then return end
+		if TRB.Data.character.specId == 1 then
+			HandleArcaneProcGainEvent(spellId)
+		elseif TRB.Data.character.specId == 2 then
+			HandleFiredUpEvent(spellId)
+			LogFireProcCooldownEvent(spellId)
+		elseif TRB.Data.character.specId == 3 then
+			HandleThermalVoidGainEvent(spellId)
+		end
+	elseif event == "SPELL_UPDATE_CHARGES" then
 		local spellId = ...
 		HandleFireBlastChargesEvent(spellId)
-	elseif event == "SPELL_UPDATE_COOLDOWN" then
-		local spellId = ...
-		HandleFiredUpEvent(spellId)
 	elseif event == "SPELL_UPDATE_USES" then
-		local spellId = ...
+		local spellId, baseSpellId = ...
+		if issecretvalue(spellId) or issecretvalue(baseSpellId) then return end
 		if TRB.Data.character.specId == 1 then
 			HandleArcaneSalvoEvent(spellId)
 		elseif TRB.Data.character.specId == 3 then
-			HandleFingersOfFrostEvent(spellId)
+			HandleFingersOfFrostEvent(spellId, baseSpellId)
 		end
 	elseif event == "SPELL_ACTIVATION_OVERLAY_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
 		local spellId = ...
 		if issecretvalue(spellId) then return end
-		local isShow = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
-		if TRB.Data.character.specId == 1 then
-			HandleArcaneOverlayEvent(spellId, isShow)
-			return
-		elseif TRB.Data.character.specId == 2 then
-			HandleFireOverlayEvent(spellId, isShow)
-			return
-		elseif TRB.Data.character.specId ~= 3 then
-			return
+		if TRB.Data.character.specId == 2 then
+			HandleHeatingUpOverlayEvent(spellId, event == "SPELL_ACTIVATION_OVERLAY_SHOW")
 		end
-
-		-- A hide-all carries no spell id and is always followed by a re-show of whatever is still up,
-		-- so only an explicit id match counts.
-		if spellId == nil then return end
-
-		local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
-		if not (spells and spells.brainFreeze and spells.fingersOfFrost) then return end
-
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local snapshots = snapshotData and snapshotData.snapshots
-		if snapshots == nil then return end
-
-		if spellId == spells.brainFreeze.id then -- Brain Freeze
-			local snapshot = snapshots[spells.brainFreeze.id]
-			if snapshot == nil then return end
-			if isShow then
-				-- Never GetRemainingTime this buff: there is no endTime behind it to expire against.
-				snapshot.buff:InitializeCustomSimple(false)
-			else
-				snapshot.buff:Reset()
-			end
-		elseif spellId == spells.fingersOfFrost.id then -- Fingers of Frost
-			-- Flag only: a hide never means a partial spend, but leaving the charge count and the spend
-			-- arm to SPELL_UPDATE_USES keeps a misread here from being able to wipe either.
-			local snapshot = snapshots[spells.fingersOfFrost.id]
-			if snapshot ~= nil then
-				snapshot.buff:SetProcOverlay(isShow)
-			end
-			return
-		else
-			return
-		end
-
-		TRB.Data.lookupDirty = true
-		TRB.Functions.Class:TriggerResourceBarUpdates()
 	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
 		local spellId = ...
 		if issecretvalue(spellId) then return end
 		local isShow = event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
 		if TRB.Data.character.specId == 1 then
 			HandlePrismaticBoltGlowEvent(spellId, isShow)
-		elseif TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3 then
+			HandleClearcastingGlowEvent(spellId, isShow)
+		elseif TRB.Data.character.specId == 2 then
 			HandleFrostfireEmpowermentGlowEvent(spellId, isShow)
+			HandleHotStreakGlowEvent(spellId, isShow)
+		elseif TRB.Data.character.specId == 3 then
+			HandleFrostfireEmpowermentGlowEvent(spellId, isShow)
+			HandleFingersOfFrostGlowEvent(spellId, isShow)
+			HandleBrainFreezeGlowEvent(spellId, isShow)
 		end
 	end
 end
@@ -2570,6 +2783,10 @@ function TRB.Functions.Class:CheckCharacter()
 		local arcaneSalvoMaxStacks = spells.arcaneSalvo.maxStacks or 20
 		if arcaneTalents ~= nil and arcaneTalents:IsTalentActive(spells.spellfireSalvo) then
 			arcaneSalvoMaxStacks = arcaneSalvoMaxStacks + (spells.spellfireSalvo.attributes.maxStacksMod or 5)
+		end
+		-- So does the Midnight Season 3 two-piece.
+		if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Mage.ArcaneSpells.midnightSeason3SetKey, 2) then
+			arcaneSalvoMaxStacks = arcaneSalvoMaxStacks + (spells.arcaneSalvo.attributes.midnightSeason3MaxStacksMod or 5)
 		end
 		TRB.Data.character.arcaneSalvoMaxStacks = arcaneSalvoMaxStacks
 
@@ -2642,21 +2859,21 @@ end
 function TRB.Functions.Class:EnableEvents()
 	if TRB.Data.character.specId == 1 then
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_USES")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	elseif TRB.Data.character.specId == 2 then
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+		if not heatingUpUntracked then
+			spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
+			spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+		end
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	elseif TRB.Data.character.specId == 3 then
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_USES")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	end

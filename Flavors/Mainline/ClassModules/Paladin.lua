@@ -667,12 +667,57 @@ local function RetributionSpellCastSucceeded(spellId)
 	end
 end
 
+---Whether a spell's Holy Power cost is waived right now.
+---@param spellId integer
+---@return boolean? # nil when the spell has no Holy Power cost, or the cost can't be read
+local function IsHolyPowerCostFree(spellId)
+	local costs = C_Spell.GetSpellPowerCost(spellId)
+	if costs == nil or issecrettable(costs) then
+		return nil
+	end
+
+	local free = nil
+	for i = 1, #costs do
+		local cost = costs[i]
+		-- A cost tied to a talent the player lacks is never paid.
+		if cost.type == Enum.PowerType.HolyPower and (cost.requiredAuraID == 0 or cost.hasRequiredAura) then
+			if issecretvalue(cost.cost) then
+				return nil
+			end
+			if cost.cost > 0 then
+				return false
+			end
+			free = true
+		end
+	end
+	return free
+end
+
+---Restarts the Divine Purpose timer when a Holy Power spender is cast under it. The cast either used the proc, and
+---the aura change that follows ends it, or rolled a new one, which no cost change shows.
+---@param spellId integer
+local function DivinePurposeSpenderCast(spellId)
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells]]
+	local divinePurposeSnapshot = spells.divinePurpose ~= nil and snapshotData.snapshots[spells.divinePurpose.id] or nil
+	if divinePurposeSnapshot == nil or not divinePurposeSnapshot.buff.isActive or IsHolyPowerCostFree(spellId) == nil then
+		return
+	end
+
+	divinePurposeSnapshot.buff:InitializeCustom(spells.divinePurpose.duration, GetTime())
+	TRB.Functions.BarText:MarkLookupDirty()
+end
+
 ---Handles UNIT_SPELLCAST_ events for the class
 ---@param event trbSpellCastType
 ---@param spellId integer
 function TRB.Functions.Class:SpellCast(event, spellId)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local casting = snapshotData.casting
+
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		DivinePurposeSpenderCast(spellId)
+	end
 
 	if TRB.Data.character.specId == 1 then
 		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
@@ -694,7 +739,7 @@ local function UpdateSnapshot()
 	--local currentTime = GetTime()
 end
 
----Ages the event-driven Divine Purpose timer. The color indicator reads isActive directly, so the
+---Ages the Divine Purpose timer. The color indicator reads isActive directly, so the
 ---timer has to be aged here rather than in the bar text, which is skipped when no bar text uses it.
 ---@param spells TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells
 ---@param currentTime number
@@ -708,7 +753,7 @@ local function UpdateDivinePurpose(spells, currentTime)
 	local wasActive = divinePurposeSnapshot.buff.isActive
 	divinePurposeSnapshot.buff:GetRemainingTime(currentTime)
 	if wasActive and not divinePurposeSnapshot.buff.isActive then
-		-- Expiry can beat the overlay's hide, so rearm the cue here to keep the next proc audible.
+		-- Expiry can beat the aura change that ends the proc, so rearm the cue here to keep the next proc audible.
 		TRB.Functions.AudioCues:ResetLatch(snapshotData, "divinePurpose")
 		TRB.Functions.BarText:MarkLookupDirty()
 	end
@@ -763,62 +808,6 @@ local function ProcessHolyPowerAudioCues(specSettings)
 	TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "holyPower", snapshotData.attributes.resource2 or 0)
 end
 
-local function HandleSpellEvents(self, event, ...)
-	if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells]]
-			if spellId == spells.divinePurpose.spellId then
-				local currentTime = GetTime()
-				local divinePurposeSnapshot = snapshotData.snapshots[spells.divinePurpose.id]
-				local wasActive = divinePurposeSnapshot ~= nil and divinePurposeSnapshot.buff.isActive
-
-				if not wasActive then
-					local specSettings = TRB.Data.settings.paladin[TRB.Data.character.specName]
-					TRB.Functions.AudioCues:FireOnEvent(specSettings, snapshotData, "divinePurpose")
-				end
-
-				-- Timed from the spell definition: the aura is secret, and a proc is always a full
-				-- duration because spending it is what would have to roll the next one.
-				if divinePurposeSnapshot ~= nil then
-					divinePurposeSnapshot.buff:InitializeCustom(spells.divinePurpose.duration, currentTime)
-				end
-				TRB.Functions.BarText:MarkLookupDirty()
-			end
-		end
-	elseif event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells]]
-			if spellId == spells.divinePurpose.spellId then
-				local divinePurposeSnapshot = snapshotData.snapshots[spells.divinePurpose.id]
-				if divinePurposeSnapshot ~= nil then
-					divinePurposeSnapshot.buff:Reset()
-				end
-				TRB.Functions.AudioCues:ResetLatch(snapshotData, "divinePurpose")
-				TRB.Functions.BarText:MarkLookupDirty()
-			end
-		end
-	end
-end
-
-local spellEventFrame = CreateFrame("Frame")
-spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
-
-function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-end
-
-function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-end
-
 
 -- Each spec's built-in indicators by the talent they can't be met without; any one of a list will do.
 local indicatorGates = {
@@ -836,6 +825,58 @@ local indicatorGates = {
 		avengingWrathEnd = { "avengingWrath", "radiantGlory" },
 	},
 }
+
+---Starts and ends Divine Purpose from Shield of the Righteous's Holy Power cost, which only the proc waives.
+---No event names the proc in combat and it lights no button, so every player aura change re-reads the cost.
+local function CheckDivinePurpose()
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells]]
+	-- The spec name lags the spell data for a moment after a specialization change.
+	local gates = indicatorGates[TRB.Data.character.specName]
+	local divinePurposeSnapshot = spells.divinePurpose ~= nil and snapshotData.snapshots[spells.divinePurpose.id] or nil
+	if divinePurposeSnapshot == nil or gates == nil then
+		return
+	end
+
+	local wasActive = divinePurposeSnapshot.buff.isActive
+	if not wasActive then
+		-- Without a talent that grants the proc there is nothing to find.
+		local talented = false
+		for _, key in ipairs(gates.divinePurpose) do
+			if spells[key] ~= nil and talents:IsTalentActive(spells[key]) then
+				talented = true
+				break
+			end
+		end
+		if not talented then
+			return
+		end
+	end
+
+	local free = IsHolyPowerCostFree(spells.shieldOfTheRighteous.id)
+	if free == nil or free == wasActive then
+		return
+	end
+
+	if free then
+		local specSettings = TRB.Data.settings.paladin[TRB.Data.character.specName]
+		TRB.Functions.AudioCues:FireOnEvent(specSettings, snapshotData, "divinePurpose")
+		-- Timed from the spell definition: the aura is secret, and a proc found here is taken as new.
+		divinePurposeSnapshot.buff:InitializeCustom(spells.divinePurpose.duration, GetTime())
+	else
+		divinePurposeSnapshot.buff:Reset()
+		TRB.Functions.AudioCues:ResetLatch(snapshotData, "divinePurpose")
+	end
+	TRB.Functions.BarText:MarkLookupDirty()
+end
+
+---Generic player-aura hook invoked by Functions/Aura.lua on every player UNIT_AURA.
+---@param info UnitAuraUpdateInfo?
+function TRB.Functions.Class:OnPlayerUnitAura(info)
+	if TRB.Data.specSupported and talents ~= nil then
+		CheckDivinePurpose()
+	end
+end
 
 -- Reused per-tick scratch tables for UpdateResourceBar (see conditionMap/barColorMap sites).
 -- Held in one table so UpdateResourceBar gains a single upvalue rather than one per site.
@@ -1339,21 +1380,18 @@ end
 
 function TRB.Functions.Class:EventRegistration()
 	if TRB.Data.character.specId == 1 and TRB.Data.settings.core.enabled.paladin.holy then
-		TRB.Functions.Class:EnableEvents()
 		TRB.Data.specSupported = true
 		TRB.Data.resource = Enum.PowerType.Mana
 		TRB.Data.resourceFactor = 1
 		TRB.Data.resource2 = Enum.PowerType.HolyPower
 		TRB.Data.resource2Factor = 1
 	elseif TRB.Data.character.specId == 2 and TRB.Data.settings.core.enabled.paladin.protection then
-		TRB.Functions.Class:EnableEvents()
 		TRB.Data.specSupported = true
 		TRB.Data.resource = Enum.PowerType.Mana
 		TRB.Data.resourceFactor = 1
 		TRB.Data.resource2 = Enum.PowerType.HolyPower
 		TRB.Data.resource2Factor = 1
 	elseif TRB.Data.character.specId == 3 and TRB.Data.settings.core.enabled.paladin.retribution then
-		TRB.Functions.Class:EnableEvents()
 		TRB.Data.specSupported = true
 		TRB.Data.resource = Enum.PowerType.Mana
 		TRB.Data.resourceFactor = 1
@@ -1361,7 +1399,6 @@ function TRB.Functions.Class:EventRegistration()
 		TRB.Data.resource2Factor = 1
 	else -- This should never happen
 		TRB.Data.specSupported = false
-		TRB.Functions.Class:DisableEvents()
 	end
 
 	Character:EventRegistration()
