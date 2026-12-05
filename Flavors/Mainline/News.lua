@@ -8,6 +8,72 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 12.2.0.0-beta02 (2026-12-05)
+## Demon Hunter
+### Devourer
+
+- [#1069](#1069) Collapsing Star needs 5 fewer Soul Fragments with the Midnight Season 3 two-piece.
+- [#1069](#1069) Add Star Remnant tracking for the Midnight Season 3 four-piece, with the `$starRemnantStacks` and `$starRemnantMaxStacks` bar text variables and the `#starRemnant` icon.
+
+## Druid
+### Balance
+
+- [#1070](#1070) Dreamsurge now adds a Starfall with Dream Torrent.
+
+### Feral
+
+- [#1070](#1070) Fix Clearcasting tracking in combat.
+- [#1070](#1070) Swipe's threshold line now uses Void Slash's cost while Void Slash replaces Swipe.
+
+### Restoration
+
+- [#1070](#1070) Fix Clearcasting tracking in combat.
+
+## Evoker
+
+- [#1071](#1071) Fix Essence Burst tracking in combat.
+
+### Preservation
+
+- [#1071](#1071) Fix the Essence Burst Color Indicator being treated as unlearned.
+
+## Mage
+### Arcane
+
+- [#1073](#1073) Fix Clearcasting and Overpowered Missiles tracking in combat.
+- [#1073](#1073) Arcane Salvo's maximum is 5 higher with the Midnight Season 3 two-piece.
+
+### Fire
+
+- [#1073](#1073) Fix Hot Streak tracking in combat.
+- [#1073](#1073) Remove Heating Up tracking.
+
+### Frost
+
+- [#1073](#1073) Fix Brain Freeze and Fingers of Frost tracking in combat.
+
+## Monk
+### Windwalker
+
+- [#1074](#1074) Strike of the Windlord and Whirling Dragon Punch now extend Heart of the Jade Serpent instead of restarting it.
+- [#1074](#1074) Zenith now starts or extends Heart of the Jade Serpent with Yu'lon's Avatar.
+
+## Paladin
+
+- [#1075](#1075) Fix Divine Purpose tracking in combat.
+
+## Rogue
+### Outlaw
+
+- [#1077](#1077) Remove Keep It Rolling.
+
+## Warlock
+### Affliction
+
+- [#1079](#1079) Seeds of Their Demise no longer makes the Shard Instability Color Indicator available.
+
+---
+
 # 12.2.0.0-beta01 (2026-12-04)
 ## General
 

@@ -19,8 +19,8 @@
 ## Author: Twintop
 ## X-AuthorServer: Frostmourne-US/OCE
 ## Version: 12.2.0.0
-## X-ReleaseType: beta01
-## X-ReleaseDate: 2026-12-04
+## X-ReleaseType: beta02
+## X-ReleaseDate: 2026-12-05
 ## SavedVariables: TwintopInsanityBarSettings
 ## IconTexture: Interface\AddOns\TwintopInsanityBar\Images\Icon.blp
 ## DefaultState: enabled
