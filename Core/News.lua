@@ -18,7 +18,8 @@ TRB.Details.coreNewsContent = [====[
 
 ## Edit Mode
 
-- [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings. Bars follow Edit Mode's own Snap setting.
+- [#1083](#1083) Bars dragged in Edit Mode follow Edit Mode's own Snap setting.
+- [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings.
 
 ---
 

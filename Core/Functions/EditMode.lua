@@ -1250,7 +1250,7 @@ local POSITION_PRECISION = 2
 ---Gets the default position for a tree root's wrapper
 ---Uses NormalizePosition to capture the actual current position if the wrapper exists
 ---@param rootBarKey string? # The root bar key (defaults to "primary")
----@return table # Default position table with point, x, y
+---@return table # Default position table with point, x, y, and precision
 function TRB.Functions.EditMode:GetDefaultPosition(rootBarKey)
 	rootBarKey = rootBarKey or "primary"
 
