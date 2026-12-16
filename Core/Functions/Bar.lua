@@ -2328,19 +2328,31 @@ end
 
 ---Applies the per-node Color Indicator effects: Border Glow, and the end cap color (flat or gradient),
 ---which outranks the cap's useBorderColor follow. Call once per node each frame, after ApplyIndicatorColors.
----@param node TRB.Classes.BarNode
----@param barKey string # The indicator target key for this bar (e.g. "insanityBar", "runesBar")
+---@param node TRB.Classes.BarNode?
+---@param barKey string? # The indicator target key for this bar (e.g. "insanityBar", "runesBar")
 ---@param endCapElement string? # A bar with an End Cap per segment: this node's End Cap target element
 ---@param endCapColor string? # With endCapElement: the flat color the bar resolved for that element
 function TRB.Functions.Bar:ApplyNodeIndicators(node, barKey, endCapElement, endCapColor)
-	TRB.Functions.Glow:ApplyIndicatorGlow(node, barKey)
+	if node == nil then
+		return
+	end
+	local resolved = TRB.Data.resolvedIndicators
+	-- What another specialization resolved reads as nothing resolved.
+	local isCurrent = barKey ~= nil and resolved.compositeKey == TRB.Data.character.compositeKey
+	local frame = node.frame
+	local gradientGlows = isCurrent and resolved.gradientGlows[barKey] or nil
+	-- Only a glow claimed for the bar, or one still on the frame, needs the glow pass.
+	if frame ~= nil and (frame.trbGlows ~= nil or frame.trbGradientGlowHosts ~= nil
+		or (isCurrent and resolved.barGlows[barKey] ~= nil) or (gradientGlows ~= nil and gradientGlows.count > 0)) then
+		TRB.Functions.Glow:ApplyIndicatorGlow(node, barKey)
+	end
 
-	if node == nil or node.endCapConfig == nil then
+	if node.endCapConfig == nil then
 		return
 	end
 	local Color = TRB.Functions.Color
 
-	local gradients = Color:GetResolvedGradients(barKey)
+	local gradients = isCurrent and resolved.gradients[barKey] or nil
 	local gradient = gradients and gradients[endCapElement or "endCap"]
 	if gradient ~= nil and TRB.Data.resource ~= nil then
 		local curve = Color:BuildResolvedGradientCurve(gradient, node.endCapConfig.color)
@@ -2354,7 +2366,7 @@ function TRB.Functions.Bar:ApplyNodeIndicators(node, barKey, endCapElement, endC
 		node:ApplyEndCapIndicator(endCapColor, nil)
 		return
 	end
-	local barEndCaps = TRB.Data.resolvedIndicators.barEndCaps
+	local barEndCaps = resolved.barEndCaps
 	node:ApplyEndCapIndicator(barEndCaps and barEndCaps[barKey] or nil, nil)
 end
 
