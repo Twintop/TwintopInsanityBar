@@ -3,7 +3,7 @@ local lib
 if ns.LibEditMode then
 	lib = ns.LibEditMode
 else
-	local MINOR = 19
+	local MINOR = 20
 	local prevMinor
 	lib, prevMinor = LibStub('LibEditMode')
 	if prevMinor > MINOR then
@@ -41,7 +41,7 @@ end
 local function set(data)
 	data.set(lib:GetActiveLayoutName(), data.value, false)
 
-	data.widget:GetParent():GetParent():RefreshWidgets()
+	data.widget:GetParent():GetParent():RefreshWidgets(true)
 end
 
 local dropdownMixin = {}
@@ -53,7 +53,7 @@ function dropdownMixin:Setup(data)
 	if data.generator then
 		-- let the user have full control
 		self.Dropdown:SetupMenu(function(owner, rootDescription)
-			pcall(data.generator, owner, rootDescription, data)
+			securecallfunction(data.generator, owner, rootDescription, data)
 		end)
 	elseif data.values then
 		self.Dropdown:SetupMenu(function(_, rootDescription)

@@ -3,7 +3,7 @@ local lib
 if ns.LibEditMode then
 	lib = ns.LibEditMode
 else
-	local MINOR = 19
+	local MINOR = 20
 	local prevMinor
 	lib, prevMinor = LibStub('LibEditMode')
 	if prevMinor > MINOR then
@@ -31,9 +31,11 @@ function sliderMixin:Setup(data)
 	self.formatters = {}
 	self.formatters[MinimalSliderWithSteppersMixin.Label.Right] = CreateMinimalSliderFormatter(MinimalSliderWithSteppersMixin.Label.Right, data.formatter)
 
+	local minValue = data.minValue or 0
+	local maxValue = data.maxValue or 1
 	local stepSize = data.valueStep or 1
-	local steps = (data.maxValue - data.minValue) / stepSize
-	self.Slider:Init(data.get(lib:GetActiveLayoutName()) or data.default, data.minValue or 0, data.maxValue or 1, steps, self.formatters)
+	local steps = (maxValue - minValue) / stepSize
+	self.Slider:Init(data.get(lib:GetActiveLayoutName()) or data.default, minValue, maxValue, steps, self.formatters)
 	self.initInProgress = false
 end
 
@@ -56,7 +58,7 @@ function sliderMixin:OnSliderValueChanged(value)
 	if not self.initInProgress then
 		self.setting.set(lib:GetActiveLayoutName(), value, false)
 
-		self:GetParent():GetParent():RefreshWidgets()
+		self:GetParent():GetParent():RefreshWidgets(true)
 	end
 end
 
@@ -120,7 +122,7 @@ lib.internal:CreatePool(lib.SettingType.Slider, function()
 	Mixin(frame, sliderMixin)
 
 	frame:SetHeight(32)
-	frame.Slider:SetWidth(200)
+	frame.Slider:SetWidth(180)
 	frame.Slider.MinText:Hide()
 	frame.Slider.MaxText:Hide()
 	frame.Label:SetPoint('LEFT')

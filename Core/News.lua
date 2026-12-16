@@ -13,6 +13,13 @@ TRB.Details.coreNewsContent = [====[
 - [#1060](#1060) Improve bar text update performance, primarily for text on hidden bars.
 - [#1061](#1061) Improve Color Indicator update performance while no indicator is changing.
 - [#1063](#1063) Improve bar text update performance for text on showing bars.
+- [#1065](#1065) Improve resource bar update performance while no Border Glow is active.
+- [#1083](#1083) Update LibEditMode to version 20.
+
+## Edit Mode
+
+- [#1083](#1083) Bars dragged in Edit Mode follow Edit Mode's own Snap setting.
+- [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings.
 
 ---
 

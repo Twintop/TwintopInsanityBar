@@ -3,7 +3,7 @@ local lib
 if ns.LibEditMode then
 	lib = ns.LibEditMode
 else
-	local MINOR = 19
+	local MINOR = 20
 	local prevMinor
 	lib, prevMinor = LibStub('LibEditMode')
 	if prevMinor > MINOR then
@@ -19,9 +19,19 @@ local CENTER = {
 
 local internal = lib.internal
 
+local MIN_SCROLL_HEIGHT = 100
+local MAX_DIALOG_HEIGHT = 600
+local SCROLL_BAR_GUTTER = 16 -- room reserved for the scroll bar when the settings overflow
+local COORDS_SPACING = 8 -- gap between the dialog and the coords frame above it
+local COORDS_ARROW_OVERHANG = 10 -- how far the up arrow sticks out above the coords frame
+
 -- replica of EditModeSystemSettingsDialog
 local dialogMixin = {}
 function dialogMixin:Update(selection, point, x, y)
+	if self.selection ~= selection then
+		self.SettingsScroll:SetVerticalScroll(0)
+	end
+
 	self.selection = selection
 
 	self.Coords:Update(selection, point, x, y)
@@ -29,25 +39,57 @@ function dialogMixin:Update(selection, point, x, y)
 	self:UpdateSettings()
 	self:UpdateButtons()
 
-	-- show and update layout
+	-- skip BaseLayoutMixin's layout on show, we lay out right after
+	local skipLayoutOnShow = self.skipLayoutOnShow
+	self.skipLayoutOnShow = true
 	self:Show()
+	self.skipLayoutOnShow = skipLayoutOnShow
 	self:Layout()
 end
 
-function dialogMixin:RefreshWidgets()
+function dialogMixin:Layout()
+	-- fit the scroll frame to the settings, but cap its height so the dialog stays within
+	-- MAX_DIALOG_HEIGHT, and never grows beyond the screen (including the coords frame above it)
+	local settings = self.Settings
+	settings:Layout()
+
+	local scroll = self.SettingsScroll
+	scroll:SetSize(settings:GetSize())
+	ResizeLayoutMixin.Layout(self)
+
+	local maxHeight = math.min(MAX_DIALOG_HEIGHT, UIParent:GetHeight() - self.coordsInset)
+	local overflow = self:GetHeight() - maxHeight
+	if overflow > 0 then
+		scroll:SetSize(settings:GetWidth() + SCROLL_BAR_GUTTER, math.max(settings:GetHeight() - overflow, MIN_SCROLL_HEIGHT))
+		ResizeLayoutMixin.Layout(self)
+	end
+end
+
+function dialogMixin:RefreshWidgets(layoutIfVisibilityChanges, targets)
+	local needsLayout = not layoutIfVisibilityChanges
 	for _, widget in next, self.Settings.widgets do
-		if widget.Refresh then
-			widget:Refresh()
+		local isTarget = targets and targets[widget.setting]
+		if isTarget or widget.Refresh then
+			local wasShown = not needsLayout and widget:IsShown()
+			if isTarget then
+				widget:Setup(widget.setting)
+			else
+				widget:Refresh()
+			end
+
+			if not needsLayout and wasShown ~= widget:IsShown() then
+				needsLayout = true
+			end
 		end
 	end
 
-	if self:IsShown() then
+	if needsLayout and self:IsShown() then
 		self:Layout()
 	end
 end
 
 function dialogMixin:UpdateSettings()
-	internal.ReleaseAllPools()
+	internal:ReleaseAllPools()
 
 	self.Settings.widgets = table.wipe(self.Settings.widgets or {})
 
@@ -77,8 +119,16 @@ function dialogMixin:Reset()
 	self:SetPoint('BOTTOMRIGHT', UIParent, -250, 250)
 end
 
-local function closeEnough(a, b)
-	return math.abs(a - b) < 0.01
+function dialogMixin:ClearEditFocus()
+	-- only necessary on Classic, retail already clears keyboard focus on outside clicks
+	self.Coords.XEditBox:ClearFocus()
+	self.Coords.YEditBox:ClearFocus()
+
+	for _, widget in next, self.Settings.widgets do
+		if widget.EditBox then
+			widget.EditBox:ClearFocus()
+		end
+	end
 end
 
 local function isDefaultPosition(parent)
@@ -88,7 +138,15 @@ local function isDefaultPosition(parent)
 		default = CopyTable(CENTER)
 	end
 
-	return point == default.point and closeEnough(x, default.x) and closeEnough(y, default.y)
+	-- round both to the frame's precision, which also drops any float imprecision from GetPoint
+	x, y = internal:RoundPosition(parent, x, y)
+	local defaultX, defaultY = internal:RoundPosition(parent, default.x, default.y)
+	return point == default.point and x == defaultX and y == defaultY
+end
+
+function dialogMixin:UpdatePosition(point, x, y)
+	self.Coords:Update(self.selection, point, x, y)
+	self.Buttons.ResetPositionButton:SetEnabled(not isDefaultPosition(self.selection.parent))
 end
 
 function dialogMixin:UpdateButtons()
@@ -178,9 +236,26 @@ function internal:CreateDialog()
 	end)
 	dialog.Close = dialogClose
 
-	local dialogSettings = CreateFrame('Frame', nil, dialog, 'VerticalLayoutFrame')
-	dialogSettings:SetPoint('TOP', dialogTitle, 'BOTTOM', 0, -12)
+	local dialogScroll = CreateFrame('ScrollFrame', nil, dialog)
+	dialogScroll:SetPoint('TOP', dialogTitle, 'BOTTOM', 0, -12)
+	dialog.SettingsScroll = dialogScroll
+
+	-- widgets call RefreshWidgets on their grandparent, which is now this scroll frame
+	dialogScroll.RefreshWidgets = function(_, ...)
+		return dialog:RefreshWidgets(...)
+	end
+
+	local dialogScrollBar = CreateFrame('EventFrame', nil, dialogScroll, 'MinimalScrollBar')
+	dialogScrollBar:SetPoint('TOPRIGHT', dialogScroll)
+	dialogScrollBar:SetPoint('BOTTOMRIGHT', dialogScroll)
+	dialogScrollBar:SetHideIfUnscrollable(true)
+	ScrollUtil.InitScrollFrameWithScrollBar(dialogScroll, dialogScrollBar)
+	dialogScrollBar:Update()
+	dialogScroll.ScrollBar = dialogScrollBar
+
+	local dialogSettings = CreateFrame('Frame', nil, dialogScroll, 'VerticalLayoutFrame')
 	dialogSettings.spacing = 2
+	dialogScroll:SetScrollChild(dialogSettings)
 	dialog.Settings = dialogSettings
 
 	local resetSettingsButton = CreateFrame('Button', nil, dialogSettings, 'EditModeSystemSettingsDialogButtonTemplate')
@@ -194,14 +269,18 @@ function internal:CreateDialog()
 	dialogSettings.Divider = divider
 
 	local dialogButtons = CreateFrame('Frame', nil, dialog, 'VerticalLayoutFrame')
-	dialogButtons:SetPoint('TOP', dialogSettings, 'BOTTOM', 0, -12)
+	dialogButtons:SetPoint('TOP', dialogScroll, 'BOTTOM', 0, -12)
 	dialogButtons.spacing = 2
 	dialog.Buttons = dialogButtons
 
 	local coords = self:CreateCoords(dialog)
-	coords:SetPoint('BOTTOM', dialog, 'TOP', 0, 8)
+	coords:SetPoint('BOTTOM', dialog, 'TOP', 0, COORDS_SPACING)
 	coords.ignoreInLayout = true
 	dialog.Coords = coords
+
+	-- extend the clamp rect so the coords frame is kept on screen too
+	dialog.coordsInset = coords:GetHeight() + COORDS_SPACING + COORDS_ARROW_OVERHANG
+	dialog:SetClampRectInsets(0, 0, dialog.coordsInset, 0)
 
 	dialog:Reset()
 
