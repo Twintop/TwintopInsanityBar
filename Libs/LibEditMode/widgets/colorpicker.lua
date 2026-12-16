@@ -3,7 +3,7 @@ local lib
 if ns.LibEditMode then
 	lib = ns.LibEditMode
 else
-	local MINOR = 19
+	local MINOR = 20
 	local prevMinor
 	lib, prevMinor = LibStub('LibEditMode')
 	if prevMinor > MINOR then
@@ -88,7 +88,7 @@ function colorPickerMixin:OnColorChanged(color)
 	self.colorInfo.b = b
 	self.colorInfo.opacity = a
 
-	self:GetParent():GetParent():RefreshWidgets()
+	self:GetParent():GetParent():RefreshWidgets(true)
 end
 
 function colorPickerMixin:SetEnabled(enabled)
