@@ -1,6 +1,6 @@
-﻿## Interface: 16001
-## X-TargetInterface: 16001
-## X-VersionCheck: disabled
+﻿## Interface: 16002
+## X-TargetInterface: 16002
+## X-VersionCheck: enabled
 ## X-Flavor: forever
 ## X-FlavorCheck: enabled
 ## Title: Twintop's Resource Bar
