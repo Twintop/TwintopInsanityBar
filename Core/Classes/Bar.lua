@@ -148,6 +148,7 @@ local barNodeCounter = 0
 ---@field public valueEpoch integer # A fresh number on every write to the frame's value, range, timer, or texture
 ---@field public rangeMax number? # The frame's max as last set when plain; nil when secret or unknown
 ---@field public painted TRB.Classes.BarNode.Painted # What Bar:PaintNode last drew; any other write to a color, size, texture, End Cap, or icon drops it
+---@field public paintedUninterruptible boolean? # Whether a cast bar's node was last painted for a cast that can't be interrupted
 TRB.Classes.BarNode = {}
 TRB.Classes.BarNode.__index = TRB.Classes.BarNode
 
