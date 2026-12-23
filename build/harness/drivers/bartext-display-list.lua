@@ -185,6 +185,12 @@ function hooks.afterEvents(ctx)
 	Rebuild()
 	Pass()
 	check("an added entry draws", Reads(5, "e", true), Text(5))
+	list[6] = Entry("UIParent", "f")
+	Pass()
+	check("an entry added with nothing rebuilt draws", Reads(6, "f", true) and Reads(1, "a", true), Text(6))
+	list[6] = nil
+	Rebuild()
+	Pass()
 	check("the entries before it draw again after the rebuild", Reads(1, "a", true) and Reads(3, "c", true) and Reads(4, "d", true))
 
 	-- Entries reordered in place, which only the text frame rebuild announces.
@@ -215,6 +221,53 @@ function hooks.afterEvents(ctx)
 	TRB.Data.cache.values.frame = {}
 	Pass()
 	check("a reset frame cache rewrites every showing entry", Reads(1, "a", false) and Reads(4, "d", false), Text(1) .. " | " .. Text(4))
+	Blank(1)
+	Blank(4)
+	TRB.Data.barTextVisibilityRefreshNeeded = true
+	Pass()
+	check("a pass after a bar came back on screen rewrites every showing entry", Reads(1, "a", false) and Reads(4, "d", false), Text(1) .. " | " .. Text(4))
+
+	-- A compiled condition that raises, as a truth test on a secret does, leaves its entry to the legacy resolver.
+	local isValidVariable = TRB.Functions.Class.IsValidVariableForSpec
+	screenA.text = "{$inCombat}[a=on][a=off]"
+	screenC.text = "{$haste}[c=on][c=off]"
+	Rebuild()
+	Combat(true)
+	Pass()
+	check("conditional entries draw", string.find(Text(1), "a=on", 1, true) ~= nil and string.find(Text(3), "c=o", 1, true) ~= nil, Text(1) .. " | " .. Text(3))
+	local raises = 0
+	TRB.Functions.Class.IsValidVariableForSpec = function(self, var)
+		if var == "$haste" then
+			if string.find(desktop.debug.getinfo(2, "S").short_src, "^%[string") ~= nil then
+				raises = raises + 1
+				error("condition unavailable")
+			end
+			return false
+		end
+		return isValidVariable(self, var)
+	end
+	local passed = pcall(Combat, false)
+	check("a raising condition does not stop the pass", passed == true and raises > 0 and string.find(Text(1), "a=off", 1, true) ~= nil and Reads(5, "e", false),
+		tostring(passed) .. " " .. raises .. " " .. Text(1) .. " | " .. Text(5))
+	check("and its entry draws what the legacy resolver gives", string.find(Text(3), "c=off", 1, true) ~= nil, Text(3))
+	TRB.Functions.Class.IsValidVariableForSpec = isValidVariable
+	screenA.text, screenC.text = "a=$inCombat", "c=$inCombat"
+	Rebuild()
+	Pass()
+
+	-- A cleared text cache: the variables an entry can name may have changed with it.
+	screenA.text = "a=$driverValue"
+	Rebuild()
+	Pass()
+	check("an unknown variable draws as its name", string.find(Text(1), "a=$driverValue", 1, true) ~= nil, Text(1))
+	table.insert(TRB.Data.barTextVariables.values, { variable = "$driverValue", description = "", printInSettings = false })
+	TRB.Data.lookup["$driverValue"] = "seven"
+	BarText:ClearBarTextCacheHash()
+	Pass()
+	check("and as its value once the variables name it", string.find(Text(1), "a=seven", 1, true) ~= nil, Text(1))
+	screenA.text = "a=$inCombat"
+	Rebuild()
+	Pass()
 
 	-- The width limit follows the bound bar's width on every pass.
 	resourceD.constrainToParent = true
@@ -260,17 +313,106 @@ function hooks.afterEvents(ctx)
 	barGroups.castbar:GetNode(1):Show()
 	Pass()
 	check("and draws once the node shows", Reads(2, "b", false), Text(2))
-	-- An anchor the class reports as not enabled is hidden, whatever it reports of its visibility.
-	local resolveEnabledAnchor = TRB.Functions.Class.GetBarTextFrame
-	local classFunctions = TRB.Functions.Class --[[@as table]]
-	classFunctions.GetBarTextFrame = function()
-		return nil, false, true
-	end
+	-- A cast bar's icon shows and hides on its own while its bar stays.
+	local castbarNode = barGroups.castbar:GetNode(1)
+	local iconBefore = castbarNode.icon
+	local icon = CreateFrame("Frame")
+	castbarNode.icon = icon --[[@as TRB.Classes.BarNode.Icon]]
+	castbarB.position.relativeToFrame = "CastBarIcon"
+	Rebuild()
 	Combat(true)
-	classFunctions.GetBarTextFrame = resolveEnabledAnchor
+	check("an entry on a cast bar's icon draws", Reads(2, "b", true), Text(2))
+	icon:Hide()
+	Combat(false)
+	check("and holds its text once the icon hides", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	icon:Show()
+	Pass()
+	check("and draws once the icon is back", Reads(2, "b", false), Text(2))
+	castbarNode.icon = iconBefore
+	-- A totem slot's text follows its totem from node to node, with none showing or hiding.
+	local totemsBefore, getSlotNodeIndex = barGroups.totems, TRB.Functions.Totems.GetSlotNodeIndex
+	local slotNodeIndex = 1 --[[@as integer?]]
+	TRB.Functions.Totems.GetSlotNodeIndex = function() return slotNodeIndex end
+	barGroups.totems = barGroups.primary
+	castbarB.position.relativeToFrame = "TotemSlot1"
+	Rebuild()
+	Combat(true)
+	check("an entry on a totem slot draws while a node shows its totem", Reads(2, "b", true), Text(2))
+	slotNodeIndex = 99
+	Combat(false)
+	check("and holds its text once none does", Reads(2, "b", true) and Reads(1, "a", false), Text(2))
+	slotNodeIndex = 1
+	Pass()
+	check("and draws once one does again", Reads(2, "b", false), Text(2))
+	barGroups.totems, TRB.Functions.Totems.GetSlotNodeIndex = totemsBefore, getSlotNodeIndex
+	castbarB.position.relativeToFrame = "CastBar"
+	Rebuild()
+	Pass()
+	-- Preview Mode writes the entries' names, whatever their values do.
+	local isShowingAllBars = TRB.Functions.EditMode.IsShowingAllBars
+	TRB.Functions.EditMode.IsShowingAllBars = function() return true end
+	Pass()
+	local shownName = Text(1)
+	check("an entry shows its name in Preview Mode", string.find(shownName, screenA.name, 1, true) ~= nil and not Reads(1, "a", false), shownName)
+	Combat(true)
+	check("and keeps it when a value changes", Text(1) == shownName, Text(1))
+	TRB.Functions.EditMode.IsShowingAllBars = isShowingAllBars
+	TRB.Data.barTextVisibilityRefreshNeeded = true
+	Pass()
+	check("and its value once Preview Mode ends", Reads(1, "a", true), Text(1))
+	Combat(false)
+
+	-- An anchor the class reports as not enabled is hidden, whatever it reports of its visibility.
+	local classFunctions = TRB.Functions.Class --[[@as table]]
+	local resolveClassAnchor = classFunctions.GetBarTextFrame
+	---Resolves the anchors a class owns with this function, or with the class's own again without one.
+	---@param resolver (fun(): Frame?, boolean, boolean)?
+	local function ResolveClassAnchorsWith(resolver)
+		classFunctions.GetBarTextFrame = resolver or resolveClassAnchor
+	end
+	local anchorEnabled = true
+	ResolveClassAnchorsWith(function()
+		return barGroups.primary:GetNode(1):GetFrame(), anchorEnabled, true
+	end)
+	resourceD.position.relativeToFrame = "ComboPoint1"
+	Rebuild()
+	Combat(false)
+	check("an entry on an anchor of the class's own draws", Reads(4, "d", false), Text(4))
+	-- A class's answer moves only with its bars, so each change here comes with one that hides or shows.
+	anchorEnabled = false
+	ShowGroup("castbar", false)
+	Combat(true)
 	check("an entry on an anchor that is not enabled holds its text", Reads(4, "d", false) and Reads(1, "a", true), Text(4))
+	anchorEnabled = true
+	ShowGroup("castbar", true)
 	Pass()
 	check("and draws once the anchor is enabled", Reads(4, "d", true), Text(4))
+
+	-- A charge that starts or stops refilling shows or hides the anchor on it, with no bar or node changing.
+	barGroups.primary:EnableChargeTracker()
+	ResolveClassAnchorsWith(function()
+		local rechargeFrame = barGroups.primary:GetChargeRechargeFrame()
+		return rechargeFrame, true, barGroups.primary.isVisible and rechargeFrame ~= nil and rechargeFrame:IsShown()
+	end)
+	Rebuild()
+	Combat(false)
+	check("an entry on a refilling charge is not drawn while none refills", not Reads(4, "d", false) and Reads(1, "a", false), Text(4))
+	barGroups.primary:SetChargeRechargeDuration({})
+	Pass()
+	check("and draws once one does", Reads(4, "d", false), Text(4))
+	barGroups.primary:SetChargeRechargeDuration(nil)
+	Combat(true)
+	check("and holds its text once it is full", Reads(4, "d", false) and Reads(1, "a", true), Text(4))
+
+	-- The bars every class has are resolved without it.
+	resourceD.position.relativeToFrame = "Resource"
+	ResolveClassAnchorsWith(function()
+		error("asked the class")
+	end)
+	Rebuild()
+	Combat(false)
+	ResolveClassAnchorsWith(nil)
+	check("an entry on the main bar draws without asking the class", Reads(4, "d", false), Text(4))
 	-- A bar's container is an anchor only for a specialization that offers it. Each answer is kept, so the two use two bars.
 	resourceD.position.relativeToFrame = "Container::castbar"
 	Rebuild()
@@ -302,39 +444,45 @@ function hooks.afterEvents(ctx)
 	Combat(true)
 	check("an entry on a container the specialization offers draws", Reads(4, "d", true), Text(4))
 	Character.GetSpecBarGroupConfig, Character.GetResourceTypeDefinition = getSpecBarGroupConfig, getResourceTypeDefinition
-	resourceD.position.relativeToFrame = "Resource"
+
+	-- A pass that fails partway through sorting the anchors leaves no partial sort behind.
+	local function ResolveOnMainBar()
+		return barGroups.primary:GetNode(1):GetFrame(), true, barGroups.primary.isVisible
+	end
+	ResolveClassAnchorsWith(ResolveOnMainBar)
+	resourceD.position.relativeToFrame = "ComboPoint1"
 	Rebuild()
 	ShowGroup("castbar", false)
 	Combat(false)
-
-	-- A pass that fails partway through sorting the anchors leaves no partial sort behind.
 	ShowGroup("castbar", true)
 	Combat(true)
-	local resolveClassAnchor = TRB.Functions.Class.GetBarTextFrame
-	TRB.Functions.Class.GetBarTextFrame = function()
+	ResolveClassAnchorsWith(function()
 		error("anchor unavailable")
-	end
+	end)
 	ShowGroup("castbar", false)
 	ShowGroup("castbar", true)
 	local passed = pcall(Combat, false)
-	TRB.Functions.Class.GetBarTextFrame = resolveClassAnchor
+	ResolveClassAnchorsWith(ResolveOnMainBar)
 	check("a pass can fail while it sorts the anchors", passed == false)
 	Combat(false)
 	check("the pass after a failed sort draws every showing entry", Reads(1, "a", false) and Reads(2, "b", false) and Reads(3, "c", false) and Reads(4, "d", false),
 		Text(1) .. " | " .. Text(2) .. " | " .. Text(4))
-	-- Another table of bar groups, holding a showing bar that nothing showed since the sort.
+	-- Another table of bar groups, without a bar that shows in this one.
 	local replaced = {}
 	for key, value in pairs(barGroups) do
 		replaced[key] = value
 	end
-	local castbarGroup = barGroups.castbar
-	castbarGroup.containerFrame:Show()
-	castbarGroup.isVisible = true
-	castbarGroup:GetNode(1):Show()
+	replaced.castbar = nil
 	TRB.Frames.barGroups = replaced
-	Pass()
-	check("a replaced table of bars draws the entries on its showing bars", Reads(2, "b", false), Text(2))
+	Combat(true)
+	check("a replaced table of bars holds the text on a bar it lacks", Reads(2, "b", false) and Reads(1, "a", true), Text(2))
 	TRB.Frames.barGroups = barGroups
+	Pass()
+	check("and the text draws once the table with its bar is back", Reads(2, "b", true), Text(2))
+	Combat(false)
+	ResolveClassAnchorsWith(nil)
+	resourceD.position.relativeToFrame = "Resource"
+	Rebuild()
 	Pass()
 
 	-- The strata reaches text on a hidden bar too.
@@ -401,6 +549,39 @@ function hooks.afterEvents(ctx)
 	ShowGroup("castbar", true)
 	Pass()
 	check("a color edited while its bar was hidden is drawn when the bar shows", Colored(2, "FF060606"), Text(2))
+	-- An edit first seen by a pass that draws only the screen's text.
+	Open(optionsFrame)
+	castbarB.color.color = "FF0A0A0A"
+	optionsFrame:Hide()
+	Pass(false)
+	Pass(false)
+	Pass()
+	check("a color edited while no bar renders is drawn when one does", Colored(2, "FF0A0A0A"), Text(2))
+	-- The width limit and a class's anchor read settings too.
+	castbarB.constrainToParent = true
+	castbarB.maxWidthPercent = 50
+	resourceD.position.relativeToFrame = "ComboPoint1"
+	local optionOn = true
+	ResolveClassAnchorsWith(function()
+		return barGroups.primary:GetNode(1):GetFrame(), optionOn, true
+	end)
+	Rebuild()
+	local limited = TRB.Frames.textFrames[2]
+	limited:GetParent():SetWidth(200)
+	Combat(true)
+	check("a limited entry takes half its bar", limited.font.trbConstrainWidth == 100, limited.font.trbConstrainWidth)
+	Open(optionsFrame)
+	castbarB.maxWidthPercent = 25
+	optionOn = false
+	optionsFrame:Hide()
+	Combat(false)
+	check("an edited width limit is applied", limited.font.trbConstrainWidth == 50, limited.font.trbConstrainWidth)
+	check("an anchor its class turns off in the options holds its text", Reads(4, "d", true) and Colored(2, "FF0A0A0A"), Text(4))
+	castbarB.constrainToParent = nil
+	resourceD.position.relativeToFrame = "Resource"
+	ResolveClassAnchorsWith(nil)
+	Rebuild()
+	Pass()
 	-- An options window first seen after it was used.
 	local laterFrame = CreateFrame("Frame")
 	laterFrame:Show()
@@ -424,6 +605,28 @@ function hooks.afterEvents(ctx)
 	Pass()
 	check("a color restored as the picker closes is drawn", Colored(1, "FF090909"), Text(1))
 	TRB.Frames.optionsFrame = optionsBefore
+
+	-- Custom threshold lines on a tick with nothing new for bar text. With every entry deleted before a login they keep
+	-- following a bar that runs on its own, out of combat too.
+	local Threshold = TRB.Functions.Threshold
+	local updateLines, lineUpdates = Threshold.UpdateCustomThresholdLines, 0
+	Threshold.UpdateCustomThresholdLines = function() lineUpdates = lineUpdates + 1 end
+	---@param inCombat boolean
+	---@return integer # How many of two idle ticks redrew the lines
+	local function IdleLineUpdates(inCombat)
+		Combat(inCombat)
+		lineUpdates = 0
+		BarText:UpdateResourceBarText(settings, true)
+		BarText:UpdateResourceBarText(settings, true)
+		return lineUpdates
+	end
+	check("in combat, custom threshold lines are redrawn on every tick", IdleLineUpdates(true) == 2, lineUpdates)
+	check("out of combat, a tick with nothing new leaves them alone", IdleLineUpdates(false) == 0, lineUpdates)
+	displayText.barText = {}
+	TRB.Frames.textFrames = {}
+	TRB.Data.activeVariables = nil
+	check("with no bar text at all they are redrawn on every tick out of combat too", IdleLineUpdates(false) == 2, lineUpdates)
+	Threshold.UpdateCustomThresholdLines = updateLines
 
 	print(string.format("DRIVER bartext-display-list: %d failures", errors))
 	return errors
