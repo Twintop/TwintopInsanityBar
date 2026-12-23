@@ -1088,7 +1088,6 @@ local function UpdateResourceBar()
 		local stealthActive = TRB.Data.character.isStealthed == true or stealthViaBuff
 		local energyBarColors = scratch.energyBarColors2
 		local comboPointsColors = scratch.comboPointsColors2
-		local rollTheBonesLevel = snapshotData.attributes.rollTheBonesLevel
 		local rollTheBonesOutcome = snapshotData.attributes.rollTheBonesOutcome --[[@as TRB.Classes.SpellBase?]]
 		local rollTheBonesEndMet = false
 		if rollTheBonesOutcome ~= nil then
@@ -1105,10 +1104,10 @@ local function UpdateResourceBar()
 		conditionMap.borderStealth = stealthActive
 		conditionMap.borderOvercap = not stealthActive
 		conditionMap.rollTheBonesEnd = rollTheBonesEndMet
-		conditionMap.oneOfAKind = rollTheBonesLevel == spells.oneOfAKind.attributes.outcomeLevel
-		conditionMap.doubleTrouble = rollTheBonesLevel == spells.doubleTrouble.attributes.outcomeLevel
-		conditionMap.tripleThreat = rollTheBonesLevel == spells.tripleThreat.attributes.outcomeLevel
-		conditionMap.jackpot = rollTheBonesLevel == spells.jackpot.attributes.outcomeLevel
+		conditionMap.oneOfAKind = rollTheBonesOutcome == spells.oneOfAKind
+		conditionMap.doubleTrouble = rollTheBonesOutcome == spells.doubleTrouble
+		conditionMap.tripleThreat = rollTheBonesOutcome == spells.tripleThreat
+		conditionMap.jackpot = rollTheBonesOutcome == spells.jackpot
 		local indicatorTargets = ApplyIndicatorColorsToBarMap(specSettings, conditionMap, scratch.barColorMap2, energyBarColors, comboPointsColors, scratch.indicatorTargets2, scratch.targetFlags2)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 

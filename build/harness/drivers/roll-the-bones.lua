@@ -7,7 +7,7 @@ local parity = desktop.require("drivers.parity")
 local hooks = {}
 local ROLL_THE_BONES = 1214909
 local ONE_OF_A_KIND, DOUBLE_TROUBLE, TRIPLE_THREAT, JACKPOT = 1214933, 1214934, 1214935, 1214937
-local BASE, BAD, GOOD, ENDING = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456"
+local BASE, BAD, GOOD, ENDING, JACKPOT_COLOR = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456", "FF654321"
 
 -- The test clock and the border colors a draw painted.
 local drv = { now = 1000, borders = {} }
@@ -113,13 +113,24 @@ function hooks.afterEvents(ctx)
 	check("Triple Threat paints the good color", attributes.rollTheBonesLevel == 3 and Border(0, GOOD))
 	Roll(JACKPOT)
 	check("Jackpot paints the good color", attributes.rollTheBonesLevel == 4 and Border(0, GOOD))
+	rows.jackpot.color = JACKPOT_COLOR
+	TRB.Functions.Color:InvalidateIndicatorPass()
+	check("from its own row, not Triple Threat's", Border(0, JACKPOT_COLOR))
+	Roll(TRIPLE_THREAT)
+	check("and Triple Threat from its own", Border(0, GOOD))
+	Roll(JACKPOT)
 
-	spec.endOf.rollTheBones.mode = "time"
-	spec.endOf.rollTheBones.timeMax = 3
 	rows.rollTheBonesEnd.color = ENDING
 	rows.rollTheBonesEnd.targets.energyBar.border = true
 	TRB.Functions.Color:InvalidateIndicatorPass()
-	check("Ending stays off outside its window", Border(26, GOOD))
+	local gcdWindow = TRB.Functions.Character:GetCurrentGCDTime() * 2
+	check("the GCD window has a length", gcdWindow > 0 and gcdWindow < 20)
+	check("counted in GCDs, Ending stays off outside its window", Border(29 - gcdWindow, JACKPOT_COLOR))
+	check("and turns on inside it", Border(1, ENDING))
+	Roll(JACKPOT)
+	spec.endOf.rollTheBones.mode = "time"
+	spec.endOf.rollTheBones.timeMax = 3
+	check("counted in seconds, Ending stays off outside its window", Border(26, JACKPOT_COLOR))
 	check("Ending wins over the outcome inside it", Border(1.5, ENDING))
 	check("and both end with the outcome", Border(3, BASE) and attributes.rollTheBonesLevel == 0)
 
