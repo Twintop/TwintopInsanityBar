@@ -75,6 +75,18 @@ local barNodeCounter = 0
 ---@field public trbCastbarOverlays table? # Castbar overlay texture pool, rebuilt when the frame changes
 ---@field public trbTargetStageLines table? # Target cast bar empower stage line pool
 
+---What Bar:PaintNode last drew on a node. false for a color means something else paints that element.
+---@class TRB.Classes.BarNode.Painted
+---@field public valid boolean # Whether the node still wears it
+---@field public pass integer? # resolvedIndicators.passVersion it was drawn under
+---@field public barKey string?
+---@field public fill string|table|false|nil
+---@field public border string|false|nil
+---@field public background string|false|nil
+---@field public endCapElement string?
+---@field public endCapColor string?
+---@field public source table? # The settings a shared bar's colors came from, nil while a gradient row colors its border or background
+
 ---@class TRB.Classes.BarNode
 ---@field public frame TRB.Classes.BarNode.Frame # The single consolidated StatusBar frame
 ---@field public resourceKey string # Color cache keys for this node's fill, border, background, and gradient
@@ -128,6 +140,7 @@ local barNodeCounter = 0
 ---@field public appliedFillWrites integer? # fillWrites right after that draw
 ---@field public valueEpoch integer # A fresh number on every write to the frame's value, range, timer, or texture
 ---@field public rangeMax number? # The frame's max as last set when plain; nil when secret or unknown
+---@field public painted TRB.Classes.BarNode.Painted # What Bar:PaintNode last drew; any other write to a color, size, texture, End Cap, or icon drops it
 TRB.Classes.BarNode = {}
 TRB.Classes.BarNode.__index = TRB.Classes.BarNode
 
@@ -190,6 +203,7 @@ function TRB.Classes.BarNode:New(parent, name, index)
 	-- Initialize the frame's thresholds array for compatibility
 	self.frame.thresholds = self.thresholds
 	self.valueEpoch = NextValueEpoch()
+	self.painted = { valid = false }
 
 	return self
 end
@@ -305,6 +319,7 @@ function TRB.Classes.BarNode:SetColor(colorString)
 	if cached ~= nil and colorString ~= nil and cached.source == colorString then
 		return
 	end
+	self.painted.valid = false
 	TRB.Functions.Color:SetStatusBarColorFromRGBAString(self.frame, self.resourceKey, colorString)
 	self.appearanceVersion = self.appearanceVersion + 1
 end
@@ -314,6 +329,10 @@ end
 function TRB.Classes.BarNode:SetColorCurve(colorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	-- A curve painting over its own element leaves the rest of the record standing.
+	if self.painted.fill ~= false then
+		self.painted.valid = false
 	end
 	self:ClearGradient()
 	TRB.Data.cache.colors.bar[self.resourceKey] = nil
@@ -336,6 +355,7 @@ function TRB.Classes.BarNode:SetColorGradient(color1String, color2String, direct
 	if cached and cached.color1 == color1String and cached.color2 == color2String and cached.direction == direction then
 		return
 	end
+	self.painted.valid = false
 
 	local Color = TRB.Functions.Color
 	local r1, g1, b1, a1 = Color:GetRGBAFromString(color1String, true)
@@ -366,6 +386,7 @@ end
 ---Clears any active gradient on the bar fill texture, resetting it to a neutral white-to-white gradient.
 function TRB.Classes.BarNode:ClearGradient()
 	if not self.gradientActive then return end
+	self.painted.valid = false
 	local texture = self.frame:GetStatusBarTexture()
 	if texture then
 		local white = CreateColor(1, 1, 1, 1)
@@ -398,6 +419,7 @@ function TRB.Classes.BarNode:SetBorderColor(colorString)
 	-- The setter's own cache check, inlined: an unchanged color, the usual per-tick case, makes no call.
 	local cached = TRB.Data.cache.colors.border[self.borderKey]
 	if cached == nil or colorString == nil or cached.source ~= colorString then
+		self.painted.valid = false
 		TRB.Functions.Color:SetBackdropBorderColorFromRGBAString(self.frame, self.borderKey, colorString)
 	end
 
@@ -421,6 +443,9 @@ end
 function TRB.Classes.BarNode:SetBorderColorCurve(colorResult, endCapColorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	if self.painted.border ~= false then
+		self.painted.valid = false
 	end
 	TRB.Data.cache.colors.border[self.borderKey] = nil
 	self.borderWrites = self.borderWrites + 1
@@ -459,6 +484,7 @@ end
 ---@param b number # Blue (0-1)
 ---@param a number # Alpha (0-1)
 function TRB.Classes.BarNode:SetBackgroundColor(r, g, b, a)
+	self.painted.valid = false
 	TRB.Functions.Color:SetBackdropColor(self.frame, self.backgroundKey, r, g, b, a)
 
 	-- The side ability icon's background is part of the same bar, so it tracks every background recolor
@@ -470,6 +496,9 @@ end
 function TRB.Classes.BarNode:SetBackgroundColorCurve(colorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	if self.painted.background ~= false then
+		self.painted.valid = false
 	end
 	TRB.Data.cache.colors.backdrop[self.backgroundKey] = nil
 	self.frame:SetBackdropColor(colorResult:GetRGBA())
@@ -502,6 +531,7 @@ end
 function TRB.Classes.BarNode:SetDimensions(width, height, border)
 	self.width = width
 	self.height = height
+	self.painted.valid = false
 	local borderChanged = border ~= nil and border ~= self.border
 	if border then
 		self.border = border
@@ -570,6 +600,7 @@ function TRB.Classes.BarNode:SetFillDirection(fillDirection)
 	end
 	self.fillDirection = fillDirection
 	self.appearanceVersion = self.appearanceVersion + 1
+	self.painted.valid = false
 
 	local Bar = TRB.Functions.Bar
 	local orientation = Bar:GetOrientationFromFillDirection(fillDirection)
@@ -603,6 +634,7 @@ function TRB.Classes.BarNode:SetTextures(resourceTexture, borderTexture, backgro
 	self.fillWrites = self.fillWrites + 1
 	self.borderWrites = self.borderWrites + 1
 	self.appearanceVersion = self.appearanceVersion + 1
+	self.painted.valid = false
 	-- Lower the fill texture to BORDER,-1 so it draws above the backdrop background
 	-- (BACKGROUND,0) but below the backdrop edge/border (BORDER,0).
 	local fillTexture = self.frame:GetStatusBarTexture()
@@ -686,6 +718,7 @@ function TRB.Classes.BarNode:ApplyEndCap(endCapEntry, defaultBorderColor)
 	self._ecUseBC = entryUseBC
 	self._ecUseBCED = entryUseBCED
 	self._ecDefaultBorder = defaultBorderColor
+	self.painted.valid = false
 
 	if not enabled then
 		self.endCapConfig = nil
@@ -728,12 +761,15 @@ function TRB.Classes.BarNode:ApplyEndCapIndicator(flatColor, gradientResult)
 	end
 
 	if gradientResult ~= nil then
+		self.painted.valid = false
 		slot:SetEndCapColorResult(gradientResult)
 		self.endCapIndicatorActive = true
 	elseif flatColor ~= nil then
+		self.painted.valid = false
 		slot:SetEndCapColor(flatColor)
 		self.endCapIndicatorActive = true
 	elseif self.endCapIndicatorActive then
+		self.painted.valid = false
 		self.endCapIndicatorActive = false
 		if not config.useBorderColor then
 			slot:SetEndCapColor(config.color)
@@ -854,6 +890,7 @@ function TRB.Classes.BarNode:EnsureIcon()
 		self.icon = icon
 		self._iconBorderR = nil
 		self._iconBackgroundR = nil
+		self.painted.valid = false
 	end
 	return self.icon
 end
@@ -1055,6 +1092,7 @@ function TRB.Classes.BarNode:ApplyIconBackdrop()
 	end
 	icon:SetBackdrop(backdrop)
 	self.borderWrites = self.borderWrites + 1
+	self.painted.valid = false
 	self._iconBorderR = nil
 	self._iconBackgroundR = nil
 	-- SetBackdrop resets both colors to white; restore whatever the bar is currently at so the icon keeps
@@ -1083,6 +1121,7 @@ function TRB.Classes.BarNode:SetIconBorderColorString(colorString)
 	if self.icon == nil or colorString == nil then
 		return
 	end
+	self.painted.valid = false
 	local r, g, b, a = TRB.Functions.Color:GetRGBAFromString(colorString, true)
 	self:_SetIconBorderColor(r, g, b, a)
 end
@@ -1106,6 +1145,7 @@ function TRB.Classes.BarNode:SetIconBackgroundColorString(colorString)
 	if self.icon == nil or colorString == nil then
 		return
 	end
+	self.painted.valid = false
 	local r, g, b, a = TRB.Functions.Color:GetRGBAFromString(colorString, true)
 	self:_SetIconBackgroundColor(r, g, b, a)
 end

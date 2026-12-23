@@ -32,9 +32,14 @@ local eventFrame = CreateFrame("Frame")
 local activeVersion = 0
 -- How many slots hold a totem that hasn't run out, recounted on each of those changes.
 local activeCount = 0
+-- Bumped with any slot's version, so one compare says whether any slot changed.
+local slotsVersion = 0
 -- What each node was last given, and each group's layout count; weak, so rebuilt bars drop theirs.
 local appliedByNode = setmetatable({}, { __mode = "k" })
 local layoutVersions = setmetatable({}, { __mode = "k" })
+-- Each group's slotsVersion as of its last full draw. A layout drops the paint of every node it shows, so it needs no record.
+---@type table<TRB.Classes.BarGroup, integer>
+local drawnSlots = setmetatable({}, { __mode = "k" })
 
 ---@param record TRB.Functions.Totems.Slot
 ---@return boolean
@@ -76,6 +81,7 @@ local function GetRecord(slot)
 		if record.occupied and not record.ended then
 			record.ended = true
 			record.version = record.version + 1
+			slotsVersion = slotsVersion + 1
 			OnActiveChanged()
 		end
 	end)
@@ -107,6 +113,7 @@ local function ReadSlot(slot)
 		record.iconText = string.format("|T%s:0|t", icon)
 	end
 	record.version = record.version + 1
+	slotsVersion = slotsVersion + 1
 
 	local widget = record.endWidget
 	widget:Clear()
@@ -144,6 +151,7 @@ local function ClearAllSlots()
 		record.iconText = nil
 		record.version = record.version + 1
 	end
+	slotsVersion = slotsVersion + 1
 	OnActiveChanged()
 end
 
@@ -512,6 +520,41 @@ local function GetSlotColor(colors, slot)
 	return colors.bar or "FFFFFFFF"
 end
 
+---Paints the Ending color over a node, clear outside the window so the fill's own color shows through until then.
+---@param node TRB.Classes.BarNode
+---@param record TRB.Functions.Totems.Slot
+---@param endingCurve table? # nil while the Ending color is off
+local function PaintEnding(node, record, endingCurve)
+	local ending = node:GetOverlaySlot(ENDING_SLOT)
+	if ending == nil then
+		return
+	end
+	if endingCurve ~= nil and IsActive(record) and record.duration ~= nil then
+		ending:SetFillTintColorResult(record.duration:EvaluateRemainingDuration(endingCurve))
+		ending:SetFillTintShown(true)
+	else
+		ending:SetFillTintShown(false)
+	end
+end
+
+---Whether every node still shows what the last full draw gave it.
+---@param group TRB.Classes.BarGroup
+---@param source table # The spec cache colors
+---@return boolean
+local function IsDrawHeld(group, source)
+	if drawnSlots[group] ~= slotsVersion then
+		return false
+	end
+	local Bar = TRB.Functions.Bar
+	for i = 1, group.nodeCount do
+		local node = group.nodes[i]
+		if node == nil or not Bar:IsSharedPaintHeld(node, source) then
+			return false
+		end
+	end
+	return true
+end
+
 ---Draws the Totems bar. Binds a node only when its slot changed, and paints the Ending color every tick while it's on.
 ---@param barGroups table<string, TRB.Classes.BarGroup>?
 ---@param settings table # The spec cache settings
@@ -528,18 +571,31 @@ function Totems:Render(barGroups, settings)
 		return false
 	end
 
-	if self:GetVisibleNodeCount(groupSettings) ~= group.nodeCount then
+	local held = IsDrawHeld(group, settings.colors)
+	if not held and self:GetVisibleNodeCount(groupSettings) ~= group.nodeCount then
 		self:LayoutGroup(group, groupSettings, colors)
 	end
 
 	local endingSeconds = GetEndingSeconds(colors.ending)
+	local endingCurve = nil
+	if endingSeconds ~= nil and (activeCount > 0 or not held) then
+		endingCurve = TRB.Functions.Color:BuildRemainingTimeCurve(endingSeconds, colors.ending.color, "00000000")
+	end
+	if held then
+		-- Only the Ending color still moves, with each totem's remaining time.
+		if endingCurve ~= nil then
+			for i = 1, group.nodeCount do
+				local record = slots[self:GetNodeSlot(i, colors)]
+				if record ~= nil then
+					PaintEnding(group.nodes[i], record, endingCurve)
+				end
+			end
+		end
+		return false
+	end
+
+	local Bar = TRB.Functions.Bar
 	local layoutVersion = layoutVersions[group] or 0
-	local Color = TRB.Functions.Color
-	-- Clear outside the window, so the fill's own color shows through until then.
-	local endingCurve = endingSeconds ~= nil and Color:BuildRemainingTimeCurve(endingSeconds, colors.ending.color, "00000000") or nil
-	local indicators = Color:GetResolvedIndicators("totemsBar")
-	local borderColor = (indicators and indicators.border) or colors.border.color
-	local backgroundColor = (indicators and indicators.background) or colors.background.color
 	for i = 1, group.nodeCount do
 		local node = group.nodes[i]
 		local slot = self:GetNodeSlot(i, colors)
@@ -576,22 +632,11 @@ function Totems:Render(barGroups, settings)
 				end
 			end
 
-			Color:ApplyFillColor(node, GetSlotColor(colors, slot))
-			local ending = node:GetOverlaySlot(ENDING_SLOT)
-			if ending ~= nil then
-				if active and endingCurve ~= nil and record.duration ~= nil then
-					ending:SetFillTintColorResult(record.duration:EvaluateRemainingDuration(endingCurve))
-					ending:SetFillTintShown(true)
-				else
-					ending:SetFillTintShown(false)
-				end
-			end
-			Color:ApplyResolvedBorderOrBackground(node, "totemsBar", "border", borderColor)
-			Color:ApplyResolvedBorderOrBackground(node, "totemsBar", "background", backgroundColor)
-			Color:ApplyResolvedEndCap(node, "totemsBar")
-			TRB.Functions.Glow:ApplyIndicatorGlow(node, "totemsBar")
+			Bar:PaintSharedNode(node, "totemsBar", settings.colors, GetSlotColor(colors, slot), colors.border.color, colors.background.color)
+			PaintEnding(node, record, endingCurve)
 		end
 	end
+	drawnSlots[group] = slotsVersion
 	return false
 end
 

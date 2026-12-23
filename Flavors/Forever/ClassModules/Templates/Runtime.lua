@@ -431,8 +431,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				refreshText = true
 				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-				Color:ApplyNodeGradientColors(primaryNode, barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
+				Color:ApplyNodeGradientColors(primaryNode, "resourceBar", barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				local thresholdMax = TRB.Data.character.maxResourceUnmodified
 				-- A secret maximum leaves nothing to place the lines against.
@@ -499,8 +498,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 								end
 							end
 						end
-						Bar:ApplyNodeIndicators(node, "comboPointsBar")
-						Color:ApplyNodeGradientColors(node, nodeColors, gradientTargets, powerType, specSettings.overcap)
+						Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
 					end
 				end
 			end

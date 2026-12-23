@@ -18,6 +18,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1087](#1087) Improve bar text update performance, primarily in combat for text whose values aren't changing.
 - [#1088](#1088) Improve bar text update performance, primarily while no cast bar, Timer Bar, pet, or totem is active.
 - [#1089](#1089) Improve threshold line update performance, primarily for lines that are hidden or turned off.
+- [#1090](#1090) Improve bar update performance, primarily for bars whose colors aren't changing.
 
 ## Edit Mode
 

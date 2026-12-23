@@ -107,7 +107,7 @@ function hooks.afterEvents(ctx)
 	check("and the elements it claimed", ownFlags.bar == true and ownFlags.border == true and ownFlags.background == true and ownFlags.endCap == true)
 	check("and its end cap", resolved.barEndCaps.own == ROW_A and resolved.barEndCaps.other == nil, resolved.barEndCaps.own)
 	Color:SetResolvedEndCap("own", nil)
-	check("again after something else cleared it", Apply() == false and resolved.barEndCaps.own == ROW_A, resolved.barEndCaps.own)
+	check("which the next pass resolves again after something else cleared it", Apply() == true and resolved.barEndCaps.own == ROW_A, resolved.barEndCaps.own)
 	check("with the shared, custom, and text colors standing", resolved.healthBar.border == ROW_A and resolved.healthBar.endCap == ROW_Z
 		and resolved.userBars.userBar.border == ROW_Z and resolved.text.current == ROW_A)
 

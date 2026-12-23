@@ -359,8 +359,7 @@ local function UpdateResourceBar()
 		if not specSettings.displayBar.primary.neverShow then
 			refreshText = true
 			Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resourceModified)
-			Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-			Color:ApplyNodeColors(primaryNode, barColors)
+			Color:ApplyNodeColors(primaryNode, "resourceBar", barColors)
 			Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 		end
 
@@ -380,8 +379,7 @@ local function UpdateResourceBar()
 					node:SetMinMax(0, barMax)
 				end
 				Bar:SetBarNodeValue(specCacheSettings, formBar.key, node, power.current, barMax)
-				Bar:ApplyNodeIndicators(node, formBar.indicator)
-				Color:ApplyNodeColors(node, barColorMap[formBar.indicator])
+				Color:ApplyNodeColors(node, formBar.indicator, barColorMap[formBar.indicator])
 				local thresholdBar = thresholdBars[formBar.key]
 				thresholdBar:Set(node, barMax, nil, GetBarSettings(specCacheSettings, formBar.key))
 				thresholdState:Refresh(specCacheSettings)
@@ -414,10 +412,7 @@ local function UpdateResourceBar()
 					else
 						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 					end
-					Bar:ApplyNodeIndicators(node, "comboPointsBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(comboPointColors.border)
-					node:SetBackgroundColorFromString(comboPointColors.background)
+					Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 				end
 			end
 		end
