@@ -1123,28 +1123,43 @@ do
 		}
 	end
 
+	local rollTheBonesOrHigher = {
+		key = "orHigher",
+		control = "checkbox",
+		label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
+		tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
+		default = false,
+	}
 	-- Roll the Bones' outcomes, each played by its own roll.
-	local rollTheBonesCues = {}
-	for _, outcome in ipairs({ "OneOfAKind", "DoubleTrouble", "TripleThreat", "Jackpot" }) do
-		local cue = {
-			id = outcome:sub(1, 1):lower() .. outcome:sub(2),
-			label = L["RogueOutlawAudio" .. outcome],
-			trigger = L["RogueOutlawAudioTrigger" .. outcome],
-			tooltip = L["RogueOutlawAudioCheckbox" .. outcome .. "Tooltip"],
-		}
-		if outcome ~= "Jackpot" then
-			cue.config = {
-				{
-					key = "orHigher",
-					control = "checkbox",
-					label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
-					tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
-					default = false,
-				},
-			}
-		end
-		table.insert(rollTheBonesCues, cue)
-	end
+	local rollTheBonesCues = {
+		{
+			id = "oneOfAKind",
+			label = L["RogueOutlawAudioOneOfAKind"],
+			trigger = L["RogueOutlawAudioTriggerOneOfAKind"],
+			tooltip = L["RogueOutlawAudioCheckboxOneOfAKindTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "doubleTrouble",
+			label = L["RogueOutlawAudioDoubleTrouble"],
+			trigger = L["RogueOutlawAudioTriggerDoubleTrouble"],
+			tooltip = L["RogueOutlawAudioCheckboxDoubleTroubleTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "tripleThreat",
+			label = L["RogueOutlawAudioTripleThreat"],
+			trigger = L["RogueOutlawAudioTriggerTripleThreat"],
+			tooltip = L["RogueOutlawAudioCheckboxTripleThreatTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "jackpot",
+			label = L["RogueOutlawAudioJackpot"],
+			trigger = L["RogueOutlawAudioTriggerJackpot"],
+			tooltip = L["RogueOutlawAudioCheckboxJackpotTooltip"],
+		},
+	}
 
 	for _, specName in ipairs({ "assassination", "outlaw", "subtlety" }) do
 		TRB.Functions.AudioCues:Register("rogue_" .. specName, {

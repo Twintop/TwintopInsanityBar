@@ -764,6 +764,8 @@ local rollTheBonesCueEntries = {
 	{ id = "tripleThreat", condition = false },
 	{ id = "jackpot", condition = false },
 }
+-- The cast a cue was last evaluated for, so a repeat of the outcome's event in that frame stays silent.
+local rollTheBonesCueTime = nil
 
 ---Plays the highest outcome's cue that matches a roll; a cue set to "or higher" also matches every outcome above its own.
 ---@param outcome TRB.Classes.SpellBase
@@ -771,6 +773,11 @@ local function PlayRollTheBonesCue(outcome)
 	local spells = specCache.rogue_outlaw.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
 	local specSettings = TRB.Data.settings.rogue.outlaw
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local currentTime = GetTime()
+	if rollTheBonesCueTime == currentTime then
+		return
+	end
+	rollTheBonesCueTime = currentTime
 	local level = outcome.attributes.outcomeLevel
 	for _, entry in ipairs(rollTheBonesCueEntries) do
 		local cue = specSettings.audio[entry.id]

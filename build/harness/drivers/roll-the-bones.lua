@@ -180,6 +180,8 @@ function hooks.afterEvents(ctx)
 	local audio = spec.audio
 	local function Played(outcomeId)
 		wipe(drv.sounds)
+		-- A roll per frame, as the cue plays once per cast.
+		drv.now = drv.now + 2
 		Roll(outcomeId)
 		return table.concat(drv.sounds, ",")
 	end
@@ -200,6 +202,21 @@ function hooks.afterEvents(ctx)
 	check("and it stays silent on a lower roll", Played(ONE_OF_A_KIND) == "oneOfAKind")
 	audio.oneOfAKind.enabled = false
 	check("a roll with no matching cue is silent", Played(ONE_OF_A_KIND) == "")
+	audio.oneOfAKind.enabled = true
+	wipe(drv.sounds)
+	drv.now = drv.now + 2
+	try("event first", function() stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", TRIPLE_THREAT) end)
+	try("then the cast", function() Class:SpellCast("UNIT_SPELLCAST_SUCCEEDED", ROLL_THE_BONES, "Cast-0") end)
+	try("event again", function() stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", TRIPLE_THREAT) end)
+	check("the outcome's event ahead of the cast plays, and a repeat in that frame doesn't", table.concat(drv.sounds, ",") == "tripleThreat")
+	drv.now = drv.now + 2
+	try("baseline", function() TRB.Functions.AudioCues:BaselineAllLatches(TRB.Data.snapshotData) end)
+	check("the first roll after the latches are forgotten plays", Played(ONE_OF_A_KIND) == "oneOfAKind")
+	drv.now = drv.now + 2
+	audio.oneOfAKind.configuration.playOutOfCombat = false
+	check("a combat only cue is silent out of combat", TRB.Data.character.inCombat ~= true and Played(ONE_OF_A_KIND) == "")
+	audio.oneOfAKind.configuration.playOutOfCombat = true
+	drv.now = drv.now + 2
 	wipe(drv.sounds)
 	try("death", function() Class:ResetProcsOnDeath() end)
 	Border(0, BASE)
