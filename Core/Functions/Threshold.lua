@@ -2102,7 +2102,7 @@ end
 ---Charges: node x ranges x-1..x, value = charges). Summing the raw values would over-count the
 ---latter. Returns the total and whether any node value/range was secret; when secret, the total
 ---is unreliable and callers should not use it for comparisons.
----@param group TRB.Classes.BarGroup?
+---@param group TRB.Classes.BarGroup
 ---@param fromIndex integer
 ---@param count integer
 ---@param stopOnSecret boolean? # The caller ignores the total once any node is secret, so the walk ends there
@@ -2110,41 +2110,37 @@ end
 ---@return boolean sawSecret
 ---@return boolean sawPlain
 local function SumNodeValues(group, fromIndex, count, stopOnSecret)
+	local issecretvalue = issecretvalue
 	local total = 0
 	local sawSecret = false
 	local sawPlain = false
+	local nodes = group.nodes
 	for i = fromIndex, fromIndex + count - 1 do
-		local nodeFrame = GetNodeFrame(group, i)
-		if nodeFrame ~= nil and type(nodeFrame.GetValue) == "function" then
-			local v = nodeFrame:GetValue()
-			if IsSecretValue(v) or type(v) ~= "number" then
+		local node = nodes[i]
+		if node ~= nil then
+			local frame = node.frame
+			local value = frame:GetValue()
+			if issecretvalue(value) then
 				sawSecret = true
 				if stopOnSecret then
 					return total, true, sawPlain
 				end
 			else
-				-- Normalize the raw value into this node's own 0..1 fill fraction.
-				local nodeMin, nodeMax = 0, 1
-				if type(nodeFrame.GetMinMaxValues) == "function" then
-					local lo, hi = nodeFrame:GetMinMaxValues()
-					if IsSecretValue(lo) or IsSecretValue(hi) then
-						sawSecret = true
-					else
-						nodeMin = GetPlainNumber(lo, 0)
-						nodeMax = GetPlainNumber(hi, 1)
-					end
+				local low, high = frame:GetMinMaxValues()
+				if issecretvalue(low) or issecretvalue(high) then
+					sawSecret = true
+					low, high = 0, 1
 				end
-				local span = nodeMax - nodeMin
-				local fraction = v
-				if span > 0 then
-					fraction = (v - nodeMin) / span
+				-- The value as this node's own 0..1 fill.
+				if high > low then
+					value = (value - low) / (high - low)
 				end
-				if fraction < 0 then
-					fraction = 0
-				elseif fraction > 1 then
-					fraction = 1
+				if value < 0 then
+					value = 0
+				elseif value > 1 then
+					value = 1
 				end
-				total = total + fraction
+				total = total + value
 				sawPlain = true
 			end
 		end
@@ -2155,6 +2151,61 @@ end
 -- Per bar target, so two targets resolved in one tick never share a list or result.
 local nodeListsByTarget = {}
 local targetInfoByTarget = {}
+
+-- The settings block a kept target's bar draws from; any other bar's is settings.bars[key].
+local barSettingsKeys = { primary = "bar", health = "healthBar", secondary = "comboPoints" }
+
+---Whether a kept target still resolves as it did under the same settings read. Reads its count again when its lines
+---compare one; where a curve or a fixed color paints them, currentValue isn't kept up.
+---@param info table
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+---@return boolean
+local function IsTargetHeld(info, settings, barGroups)
+	local contextAttribute = info.contextAttribute
+	if contextAttribute ~= nil then
+		if TRB.Data.snapshotData.attributes[contextAttribute] ~= info.contextState then
+			return false
+		elseif info.contextActive == false then
+			return true
+		end
+	end
+
+	local key, group = info.keptKey, info.group
+	local settingsKey = barSettingsKeys[key]
+	---@type table?
+	local barSettings
+	if settingsKey ~= nil then
+		barSettings = settings[settingsKey]
+	else
+		barSettings = settings.bars[key]
+	end
+	if group ~= barGroups[key] or barSettings == nil or barSettings.fillDirection ~= info.fillDirection or barSettings.border ~= info.border then
+		return false
+	end
+	local resourceKey, maxKey = info.resourceKey, info.maxKey
+	if (resourceKey ~= nil and TRB.Data[resourceKey] ~= info.liveResource) or (maxKey ~= nil and TRB.Data.character[maxKey] ~= info.liveMax) then
+		return false
+	end
+
+	if info.isNodeMapped then
+		local count = info.nodeCount
+		-- A group replaces nodes from its end, so the last one stands for them all.
+		if group.nodeCount ~= count or group.nodeBounds ~= nil or group.nodes[count].frame ~= info.nodes[count] then
+			return false
+		end
+		if info.countAttribute ~= nil then
+			info.currentValue = GetPlainNumber(TRB.Data.snapshotData.attributes[info.countAttribute], 0)
+		elseif info.countsNodes then
+			local total, sawSecret, sawPlain = SumNodeValues(group, 1, count)
+			if (sawPlain or not sawSecret) ~= info.supportsValueComparison then
+				return false
+			end
+			info.currentValue = total
+		end
+	end
+	return true
+end
 
 ---Returns this target's reused node list, filled with the node frames of a contiguous run.
 ---@param barTarget string
@@ -2209,15 +2260,21 @@ end
 ---@param classId integer?
 ---@param specId integer?
 ---@param pass integer? # UpdateCustomThresholdLines' pass, so lines sharing a target resolve it once
+---@param version integer? # With pass: the version of the settings read, which a target may be kept for
 ---@return table?
-function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroups, barTarget, classId, specId, pass)
+function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroups, barTarget, classId, specId, pass, version)
 	if settings == nil or barGroups == nil or barTarget == nil then
 		return nil
 	end
 	if pass ~= nil then
 		local resolved = targetInfoByTarget[barTarget]
-		if resolved ~= nil and resolved.pass == pass then
-			return resolved
+		if resolved ~= nil then
+			if resolved.pass == pass then
+				return resolved
+			elseif resolved.heldVersion == version and IsTargetHeld(resolved, settings, barGroups) then
+				resolved.pass = pass
+				return resolved
+			end
 		end
 	end
 
@@ -2278,6 +2335,9 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 	local compressedActive = false
 	-- An amalgamation sub-target measured in seconds into its recharging node (thresholdRechargeFunc).
 	local rechargeScaled = false
+	-- The bar a kept target reads and what else IsTargetHeld checks. Without a key, the target resolves on every pass.
+	local keptKey, resourceKey, maxKey, contextAttribute, countAttribute = nil, nil, nil, nil, nil
+	local countsNodes = false
 
 	local primarySub = baseKey == "primary" and FindContextSubTarget(classId, specId, "primary", nodeKey, settings) or nil
 	if primarySub ~= nil then
@@ -2323,6 +2383,8 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			fillDirection = (bs and bs.fillDirection) or (resolvedGroup and resolvedGroup.growthDirection) or fillDirection
 			border = (bs and bs.border) or 0
 		end
+		keptKey, contextAttribute = resolvedKey, sub.contextAttribute
+		maxKey = sub.scale ~= "percent" and sub.maxField or nil
 	elseif baseKey == "primary" then
 		parentFrame = valueFrame
 		-- Mirror the regular threshold path: positions/comparisons use the spec's
@@ -2353,6 +2415,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 		fillDirection = settings.bar and settings.bar.fillDirection or fillDirection
 		border = settings.bar and settings.bar.border or 0
 		resourceType = TRB.Data.resource
+		-- With no known maximum, the bar's own stands in.
+		if type(resourceType) == "number" and (TRB.Data.character.maxResourceUnmodified or 0) > 0 then
+			keptKey, resourceKey, maxKey = "primary", "resource", "maxResourceUnmodified"
+		end
 		-- Mana primary (healer specs) is percent-based: the absolute mana max is huge and useless
 		-- as a slider scale. Use resourcePercent on a 0-100 scale; over/under still uses the
 		-- secret-safe Mana ColorCurve (resourceType stays a real PowerType).
@@ -2389,6 +2455,9 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			fillDirection = settings.comboPoints and settings.comboPoints.fillDirection or fillDirection
 			border = settings.comboPoints and settings.comboPoints.border or 0
 			resourceType = TRB.Data.resource2
+			if contextActive == false then
+				keptKey, contextAttribute = "secondary", sub.contextAttribute
+			end
 		else
 			-- Multi-node secondary bars (combo points, soul shards, etc.) are mapped node-by-node:
 			-- the value scale is the visible node count, NOT the raw resource max. This keeps the
@@ -2461,6 +2530,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			if nodeCount > 1 then
 				isNodeMapped = true
 				nodes = FillNodeList(barTarget, group, 1, nodeCount)
+				if not compressedView then
+					keptKey, resourceKey, countAttribute = "secondary", "resource2", valueAttribute
+					countsNodes = type(resourceType) ~= "number"
+				end
 			end
 		end
 	elseif baseKey == "health" then
@@ -2472,6 +2545,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 		maxValue = 100
 		fillDirection = settings.healthBar and settings.healthBar.fillDirection or fillDirection
 		border = settings.healthBar and settings.healthBar.border or 0
+		keptKey = "health"
 	else
 		local barSettings = settings.bars and settings.bars[baseKey]
 		fillDirection = (barSettings and barSettings.fillDirection) or fillDirection
@@ -2547,6 +2621,9 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				if nodeCount > 1 then
 					isNodeMapped = true
 					nodes = FillNodeList(barTarget, group, 1, nodeCount)
+					if barSettings ~= nil and barTypeDef.powerType == nil and barTypeDef.thresholdRuntimeMaxFunc == nil then
+						keptKey, countsNodes = baseKey, true
+					end
 				end
 			elseif barTypeDef.minMaxMode == "percentage" then
 				maxValue = GetPositivePlainNumber(barTypeDef.maxThresholdPercent, 100)
@@ -2605,6 +2682,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			-- makes UpdateCustomThresholdLines hide the line until the attribute is truthy again.
 			if barTypeDef.thresholdActiveAttribute ~= nil then
 				contextActive = attributes[barTypeDef.thresholdActiveAttribute] == true
+				contextAttribute = barTypeDef.thresholdActiveAttribute
+				if not contextActive then
+					keptKey = baseKey
+				end
 			end
 		end
 	end
@@ -2638,8 +2719,20 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 
 	local info = targetInfoByTarget[barTarget]
 	if info == nil then
-		info = {}
+		info = { scale = 0 }
 		targetInfoByTarget[barTarget] = info
+	end
+	if version == nil or info.settingsVersion ~= version then
+		info.usesSecretValue = TRB.Functions.Threshold:BarTargetUsesSecretValue(barTarget, classId, specId)
+		info.settingsVersion = version
+	end
+	-- Everything a line's draw reads but the live value. A line drawn on another scale draws again.
+	if info.group ~= group or info.parentFrame ~= parentFrame or info.minValue ~= minValue or info.maxValue ~= maxValue
+		or info.resourceMaxValue ~= resourceMaxValue or info.fillDirection ~= fillDirection or info.border ~= border
+		or info.resourceType ~= resourceType or info.isNodeMapped ~= isNodeMapped or info.nodeCount ~= nodeCount
+		or info.nodeStartIndex ~= nodeStartIndex or info.nodeBounds ~= nodeBounds or info.supportsValueComparison ~= supportsValueComparison
+		or info.compressedOverlap ~= compressedOverlap or info.compressedSplit ~= compressedSplit or info.compressedActive ~= compressedActive then
+		info.scale = info.scale + 1
 	end
 	info.key = barTarget
 	info.baseKey = baseKey
@@ -2660,12 +2753,21 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 	info.nodeStartIndex = nodeStartIndex
 	info.nodeBounds = nodeBounds
 	info.supportsValueComparison = supportsValueComparison
-	info.usesSecretValue = TRB.Functions.Threshold:BarTargetUsesSecretValue(barTarget, classId, specId)
 	info.contextActive = contextActive
 	info.compressedOverlap = compressedOverlap
 	info.compressedSplit = compressedSplit
 	info.compressedActive = compressedActive
 	info.pass = pass
+	info.keptKey = keptKey
+	info.resourceKey = resourceKey
+	info.liveResource = TRB.Data[resourceKey]
+	info.maxKey = maxKey
+	info.liveMax = TRB.Data.character[maxKey]
+	info.contextAttribute = contextAttribute
+	info.contextState = attributes[contextAttribute]
+	info.countAttribute = countAttribute
+	info.countsNodes = countsNodes and not info.usesSecretValue
+	info.heldVersion = keptKey ~= nil and version or nil
 	return info
 end
 
@@ -2947,8 +3049,8 @@ local function BuildCustomThresholdSpellShim(customThreshold, settingKey)
 		shim.textureSourceType = sourceType
 		shim.textureSourceId = sourceId
 		shim.textureOverride = iconTexture
-		-- The question mark may stand in for a texture the client hasn't loaded yet, so it resolves again next tick.
-		shim.textureResolved = texture ~= missingIconTexture
+		-- For an ID, the question mark may stand in for a texture the client hasn't loaded yet, so it resolves again next tick.
+		shim.textureResolved = texture ~= missingIconTexture or iconTexture ~= nil or (tonumber(sourceId) or 0) <= 0
 	end
 	return shim
 end
@@ -3001,7 +3103,8 @@ function TRB.Functions.Threshold:HideInactiveCustomThresholdFrames(activeFrameKe
 	end
 
 	for frameKey, threshold in pairs(TRB.Frames.customThresholds) do
-		if not activeFrameKeys[frameKey] and threshold ~= nil then
+		if not activeFrameKeys[frameKey] and not threshold.trbInactive then
+			threshold.trbInactive = true
 			SetLineShown(threshold, false)
 			if threshold.icon then
 				threshold.icon:Hide()
@@ -3023,8 +3126,6 @@ end
 -- namespaced dictionary key memo (guids are stable strings).
 local activeFrameKeysScratch = {}
 local customThresholdKeyByGuid = {}
--- Target key -> dictionary key -> frame key, so the concatenation runs once per pair.
-local customThresholdFrameKeys = {}
 -- Stamps each UpdateCustomThresholdLines run, so lines on one target share its resolve.
 local customThresholdPass = 0
 
@@ -3208,6 +3309,231 @@ local function BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
 	return plan
 end
 
+---What a custom line's last draw read. While all of it holds, the line is left alone.
+---@class TRB.Classes.CustomThresholdRecord
+---@field public frameKey string
+---@field public version integer? # The display pass version it was drawn with; nil when nothing recorded can stand for the draw
+---@field public line TRB.Classes.Settings.CustomThresholdLine
+---@field public overrides table
+---@field public cache table # The line's display cache
+---@field public scale integer # The target's scale
+---@field public frame TRB.Classes.ThresholdFrame
+---@field public nodeIndex integer? # Its node in the target's run, when it sits inside one
+---@field public host Frame # The bar or node the line sits on
+---@field public width number
+---@field public height number
+---@field public value number
+---@field public isActive boolean # Whether the line falls on a part of its bar that shows right now
+---@field public isShown boolean?
+---@field public isOver boolean? # Which side of the line its bar's plain value was on; nil when nothing compared them
+---@field public isIconMissing boolean # Whether a question mark stands in for an icon the client may still load
+---@field public lineCurve LuaColorCurveObject? # Set while a curve colors the line
+---@field public iconCurve LuaColorCurveObject?
+---@field public curveVersion integer?
+
+-- By target, then by dictionary key.
+---@type table<string, table<string, TRB.Classes.CustomThresholdRecord>>
+local customLineRecords = {}
+
+---Moves whenever a curve on this target may give another color.
+---@param targetInfo table
+---@return integer
+local function GetTargetCurveVersion(targetInfo)
+	local CurveMemo = TRB.Functions.CurveMemo
+	return targetInfo.key == "health" and CurveMemo.healthVersion or CurveMemo.powerVersion
+end
+
+---Whether a custom line still shows what a new draw would. A line whose resource alone moved only has its curve
+---evaluated again.
+---@param record TRB.Classes.CustomThresholdRecord
+---@param pass TRB.Classes.ThresholdDisplayPass
+---@param customThreshold TRB.Classes.Settings.CustomThresholdLine
+---@param thresholdOverrides table
+---@param targetInfo table
+---@return boolean
+local function IsCustomLineHeld(record, pass, customThreshold, thresholdOverrides, targetInfo)
+	local cache, threshold = record.cache, record.frame
+	if record.version ~= pass.version or record.scale ~= targetInfo.scale or record.line ~= customThreshold
+		or record.overrides ~= thresholdOverrides or cache ~= TRB.Data.cache.values.threshold[record.frameKey]
+		or threshold.trbShown ~= record.isShown then
+		return false
+	end
+	local isOver = record.isOver
+	if isOver ~= nil and isOver ~= (targetInfo.currentValue >= record.value) then
+		return false
+	end
+	local nodeIndex, host = record.nodeIndex, record.host
+	if nodeIndex ~= nil and targetInfo.nodes[nodeIndex] ~= host then
+		return false
+	end
+	-- The overlap layout hands a line's levels back by clearing frameLevel.
+	if record.isShown and (cache.frameLevel == nil or host:GetWidth() ~= record.width or host:GetHeight() ~= record.height) then
+		return false
+	end
+	if record.isIconMissing and TRB.Functions.Threshold:GetCustomThresholdIconTexture(customThreshold) ~= missingIconTexture then
+		return false
+	end
+	if record.lineCurve ~= nil then
+		local curveVersion = GetTargetCurveVersion(targetInfo)
+		if record.curveVersion ~= curveVersion then
+			record.curveVersion = curveVersion
+			return TRB.Functions.Threshold:ApplyCustomThresholdCurveColor(threshold, targetInfo, record.lineCurve, record.iconCurve, pass.settings, thresholdOverrides)
+		end
+	end
+	return true
+end
+
+---Draws a custom line through the same functions spell thresholds use, and records what the draw read.
+---@param record TRB.Classes.CustomThresholdRecord
+---@param pass TRB.Classes.ThresholdDisplayPass
+---@param customThreshold TRB.Classes.Settings.CustomThresholdLine
+---@param customThresholdKey string
+---@param thresholdOverrides table
+---@param targetInfo table
+local function DrawCustomLine(record, pass, customThreshold, customThresholdKey, thresholdOverrides, targetInfo)
+	local Threshold = TRB.Functions.Threshold
+	local settings = pass.settings
+	local frameKey = record.frameKey
+	local maxValue = targetInfo.maxValue or 100
+	-- Above maxValue when a max override shortens the bar; lines resolved past maxValue stay hidden.
+	local resourceMax = targetInfo.resourceMaxValue or maxValue
+	local thresholdValue = math.max(targetInfo.minValue or 0, Threshold:GetEffectiveCustomThresholdValue(customThreshold, resourceMax))
+	local inRange = thresholdValue <= maxValue
+	-- Compressed Maelstrom Weapon: stacks 6-10 share the nodes of 1-5, so only the active layer's lines show.
+	if targetInfo.compressedOverlap and (thresholdValue > targetInfo.compressedSplit) ~= targetInfo.compressedActive then
+		inRange = false
+	end
+	-- Other lines on this target share its record, so a node-mapped line restores the parent once done.
+	local targetParent = targetInfo.parentFrame
+
+	-- Placed along the whole bar, or inside the node it falls in: 3 is the end of node 3, and 3.5 is halfway through node 4.
+	local positionValue = thresholdValue
+	local positionMax = maxValue
+	record.nodeIndex = nil
+	if targetInfo.isNodeMapped and targetInfo.nodes ~= nil and targetInfo.nodeCount > 0 then
+		local n = targetInfo.nodeCount
+		-- In nodes, from 0 to n: the value itself where one node is one unit.
+		local mappedValue = thresholdValue
+		if targetInfo.compressedOverlap then
+			-- Stacks 6-10 fold back onto nodes 1-5.
+			mappedValue = thresholdValue > targetInfo.compressedSplit
+				and (thresholdValue - targetInfo.compressedSplit) or thresholdValue
+		elseif targetInfo.nodeBounds ~= nil then
+			mappedValue = MapValueToNodeBounds(targetInfo.nodeBounds, n, thresholdValue)
+		elseif maxValue > 0 then
+			mappedValue = (thresholdValue / maxValue) * n
+		end
+		local floorV = math.floor(mappedValue)
+		local nodeIndex, fraction
+		if mappedValue <= 0 then
+			nodeIndex, fraction = 1, 0
+		elseif mappedValue >= n then
+			nodeIndex, fraction = n, 1
+		elseif mappedValue == floorV then
+			nodeIndex, fraction = floorV, 1
+		else
+			nodeIndex, fraction = floorV + 1, mappedValue - floorV
+		end
+		local nodeFrame = targetInfo.nodes[nodeIndex]
+		if nodeFrame ~= nil then
+			record.nodeIndex = nodeIndex
+			targetInfo.parentFrame = nodeFrame
+			positionValue = fraction
+			positionMax = 1
+		end
+	end
+	local host = targetInfo.parentFrame
+	local threshold = Threshold:GetOrCreateCustomThresholdFrame(settings, targetInfo, customThresholdKey, frameKey)
+	threshold.trbInactive = nil
+
+	local lineThickness = settings.thresholds.properties.width
+	local overlapBorder = settings.thresholds.properties.overlapBorder
+	if thresholdOverrides.line and thresholdOverrides.line.enabled then
+		lineThickness = thresholdOverrides.line.width or lineThickness
+		if thresholdOverrides.line.overlapBorder ~= nil then
+			overlapBorder = thresholdOverrides.line.overlapBorder
+		end
+	end
+
+	-- The resource may be secret, so a step curve inside the percent API picks the line's and the icon's color together.
+	local spellShim = BuildCustomThresholdSpellShim(customThreshold, customThresholdKey)
+	local underColor, overColor = Threshold:ResolveThresholdCurveColors(spellShim, settings)
+	-- UnitPowerPercent measures against the live maximum, not the shown range.
+	local thresholdCurve = TRB.Functions.Color:BuildThresholdValueCurve(thresholdValue, resourceMax, underColor, overColor)
+	local iconCurve = TRB.Functions.Color:BuildThresholdValueCurve(thresholdValue, resourceMax, "FF808080", "FFFFFFFF")
+	local curveApplied = Threshold:ApplyCustomThresholdCurveColor(threshold, targetInfo, thresholdCurve, iconCurve, settings, thresholdOverrides)
+
+	-- A nil color leaves the curve's line and icon colors alone. A bar with no percent API compares its plain count instead.
+	local thresholdColor = nil
+	local isOver = nil
+	local frameLevel = TRB.Data.constants.frameLevels.thresholdOver
+	if not curveApplied then
+		if targetInfo.usesSecretValue then
+			-- The count is secret in combat but plain out of it, so these lines always draw as over, or the icon would flip on login.
+			thresholdColor = settings.colors.threshold.over.color
+		elseif targetInfo.supportsValueComparison then
+			isOver = targetInfo.currentValue >= thresholdValue
+			frameLevel = isOver and TRB.Data.constants.frameLevels.thresholdOver
+				or TRB.Data.constants.frameLevels.thresholdUnder
+			thresholdColor = isOver and settings.colors.threshold.over.color
+				or settings.colors.threshold.under.color
+		else
+			thresholdColor = underColor
+		end
+	end
+
+	local showThreshold = Threshold:AdjustThresholdDisplay(
+		spellShim,
+		frameKey,
+		threshold,
+		inRange,
+		frameLevel,
+		customThresholdPairOffsets[GetIconPriorityTier(thresholdOverrides.icon)],
+		thresholdColor,
+		nil,
+		settings,
+		thresholdOverrides,
+		nil,
+		targetInfo.fillDirection
+	)
+	Threshold:RepositionThresholdCustomBar(
+		frameKey,
+		threshold,
+		showThreshold,
+		host,
+		positionValue,
+		positionMax,
+		nil,
+		targetInfo.border,
+		true,
+		targetInfo.fillDirection,
+		lineThickness,
+		overlapBorder
+	)
+	if pass.layoutActive then
+		TrackIconLayout(threshold, host, frameKey, showThreshold, thresholdOverrides.icon)
+	elseif threshold.trbIconLayout ~= nil then
+		ReleaseIconLayout(threshold)
+	end
+	targetInfo.parentFrame = targetParent
+
+	record.isActive = inRange
+	-- A curve that gave no color is asked for again on the next pass, with the bar's count read for it.
+	if not curveApplied and (targetInfo.key == "health" or type(targetInfo.resourceType) == "number") then
+		record.version = nil
+		targetInfo.heldVersion = nil
+		return
+	end
+	record.version, record.scale = pass.version, targetInfo.scale
+	record.line, record.overrides = customThreshold, thresholdOverrides
+	record.cache, record.frame, record.isShown = GetThresholdCache(frameKey), threshold, threshold.trbShown
+	record.host, record.width, record.height = host, host:GetWidth(), host:GetHeight()
+	record.value, record.isOver, record.isIconMissing = thresholdValue, isOver, not spellShim.textureResolved
+	record.lineCurve = curveApplied and thresholdCurve or nil
+	record.iconCurve = iconCurve
+	record.curveVersion = GetTargetCurveVersion(targetInfo)
+end
+
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@param barGroups table<string, TRB.Classes.BarGroup>?
 function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
@@ -3218,8 +3544,8 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 		TRB.Functions.Threshold:HideInactiveCustomThresholdFrames(activeFrameKeys)
 		return
 	end
-	local layoutActive = IsIconLayoutActive(settings)
-	local passBegun = false
+	---@type TRB.Classes.ThresholdDisplayPass?
+	local pass = nil
 
 	for guid, customThreshold in pairs(settings.thresholds.customThresholds) do
 		local rawGuid = customThreshold.guid or guid
@@ -3230,195 +3556,36 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 		end
 		local thresholdOverrides = settings.thresholds.thresholdDictionary and settings.thresholds.thresholdDictionary[customThresholdKey]
 		if thresholdOverrides ~= nil and thresholdOverrides.enabled == true then
-			local targetInfo = TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroups, customThreshold.barTarget or "primary", nil, nil, customThresholdPass)
+			pass = pass or TRB.Functions.Threshold:BeginDisplayPass(settings)
+			local targetInfo = TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroups, customThreshold.barTarget or "primary", nil, nil, customThresholdPass, pass.version)
 			-- contextActive == false: a context sub-target whose game-state context isn't live
 			-- right now (e.g. Soul Fragments threshold while Collapsing Star is active). Skip it so
 			-- HideInactiveCustomThresholdFrames hides the line until its context returns.
 			if targetInfo ~= nil and targetInfo.parentFrame ~= nil and targetInfo.contextActive ~= false then
-				local frameKeysForTarget = customThresholdFrameKeys[targetInfo.key]
-				if frameKeysForTarget == nil then
-					frameKeysForTarget = {}
-					customThresholdFrameKeys[targetInfo.key] = frameKeysForTarget
+				local recordsForTarget = customLineRecords[targetInfo.key]
+				if recordsForTarget == nil then
+					recordsForTarget = {}
+					customLineRecords[targetInfo.key] = recordsForTarget
 				end
-				local frameKey = frameKeysForTarget[customThresholdKey]
-				if frameKey == nil then
-					frameKey = targetInfo.key .. "_" .. customThresholdKey
-					frameKeysForTarget[customThresholdKey] = frameKey
+				local record = recordsForTarget[customThresholdKey]
+				if record == nil then
+					---@diagnostic disable-next-line: missing-fields
+					record = {}
+					record.frameKey = targetInfo.key .. "_" .. customThresholdKey
+					recordsForTarget[customThresholdKey] = record
 				end
-				local configuredValue = customThreshold.value
-				local minValue = targetInfo.minValue or 0
-				local maxValue = targetInfo.maxValue or 100
-				-- Above maxValue when a max override shortens the bar; lines resolved past maxValue stay hidden.
-				local resourceMax = targetInfo.resourceMaxValue or maxValue
-				-- Offset-mode lines store an offset from max; resolve to an absolute value before positioning.
-				local effectiveValue = TRB.Functions.Threshold:GetEffectiveCustomThresholdValue(customThreshold, resourceMax)
-				local thresholdValue = math.max(minValue, effectiveValue)
-				local inRange = thresholdValue <= maxValue
-				-- Compressed Maelstrom Weapon: base (1-5) and overflow (6-10) lines share the same nodes,
-				-- so only the active layer is shown - base below 6 stacks, overflow at 6+.
-				if targetInfo.compressedOverlap then
-					local isOverflowLine = thresholdValue > targetInfo.compressedSplit
-					if isOverflowLine ~= targetInfo.compressedActive then
-						inRange = false
-					end
+				if not IsCustomLineHeld(record, pass, customThreshold, thresholdOverrides, targetInfo) then
+					DrawCustomLine(record, pass, customThreshold, customThresholdKey, thresholdOverrides, targetInfo)
 				end
-				customThreshold.value = thresholdValue
-				-- Other lines on this target share its record, so a node-mapped line restores the parent once done.
-				local targetParent = targetInfo.parentFrame
-
-				-- Position value/frame default to the bar-wide value across the whole target
-				-- frame. For node-mapped bars (combo points, soul shards, amalgamation sub-types)
-				-- the line is drawn inside the specific node it falls within: an integer value
-				-- fills to the END of that node, a fractional value lands partway through the
-				-- NEXT node (e.g. 3.5 -> halfway through node 4). The over/under coloring still
-				-- uses the bar-wide value/max via the ColorCurve below, so only positioning is
-				-- remapped here.
-				local positionValue = thresholdValue
-				local positionMax = maxValue
-				if targetInfo.isNodeMapped and targetInfo.nodes ~= nil and targetInfo.nodeCount > 0 then
-					local n = targetInfo.nodeCount
-					-- Map the value onto node-run units (0..n). For node-count bars maxValue == n,
-					-- so this is the identity; for scaled bars it converts to the node fill fraction.
-					local mappedValue = thresholdValue
-					if targetInfo.compressedOverlap then
-						-- Compressed Maelstrom Weapon: fold the 6-10 overflow layer back onto the 1-5
-						-- strip (split == n nodes), so value 6 -> node 1 ... value 10 -> node 5.
-						mappedValue = thresholdValue > targetInfo.compressedSplit
-							and (thresholdValue - targetInfo.compressedSplit) or thresholdValue
-					elseif targetInfo.nodeBounds ~= nil then
-						mappedValue = MapValueToNodeBounds(targetInfo.nodeBounds, n, thresholdValue)
-					elseif maxValue > 0 then
-						mappedValue = (thresholdValue / maxValue) * n
-					end
-					local floorV = math.floor(mappedValue)
-					local nodeIndex, fraction
-					if mappedValue <= 0 then
-						nodeIndex, fraction = 1, 0
-					elseif mappedValue >= n then
-						nodeIndex, fraction = n, 1
-					elseif mappedValue == floorV then
-						nodeIndex, fraction = floorV, 1
-					else
-						nodeIndex, fraction = floorV + 1, mappedValue - floorV
-					end
-					local nodeFrame = targetInfo.nodes[nodeIndex]
-					if nodeFrame ~= nil then
-						targetInfo.parentFrame = nodeFrame
-						positionValue = fraction
-						positionMax = 1
-					end
+				if record.isActive then
+					activeFrameKeys[record.frameKey] = true
 				end
-
-				if inRange then
-					activeFrameKeys[frameKey] = true
-				end
-				local threshold = TRB.Functions.Threshold:GetOrCreateCustomThresholdFrame(settings, targetInfo, customThresholdKey, frameKey)
-
-				local lineThickness = settings.thresholds.properties.width
-				local overlapBorder = settings.thresholds.properties.overlapBorder
-				if thresholdOverrides.line and thresholdOverrides.line.enabled then
-					lineThickness = thresholdOverrides.line.width or lineThickness
-					if thresholdOverrides.line.overlapBorder ~= nil then
-						overlapBorder = thresholdOverrides.line.overlapBorder
-					end
-				end
-
-				-- Render the line through the SAME canonical threshold functions used by
-				-- spell thresholds. The over/under coloring uses the ColorCurve mechanism,
-				-- identical to thresholds that lack an easy usable check (e.g. Warrior
-				-- "Execute (maximum)"): a Step ColorCurve is built at the threshold's value
-				-- percentage, and the under/over decision is made INSIDE UnitPowerPercent /
-				-- UnitHealthPercent against the SECRET resource. Lua never compares the
-				-- secret, so the line color and the icon desaturation always agree.
-				local spellShim = BuildCustomThresholdSpellShim(customThreshold, customThresholdKey)
-
-				-- Resolve the effective under/over colors (bakes in per-threshold overrides),
-				-- then build the value-based line curve (under->over) and the icon
-				-- desaturation curve (gray->white) on the same value/max range.
-				local underColor, overColor = TRB.Functions.Threshold:ResolveThresholdCurveColors(spellShim, settings)
-				-- UnitPowerPercent measures against the live maximum, not the shown range.
-				local thresholdCurve = TRB.Functions.Color:BuildThresholdValueCurve(thresholdValue, resourceMax, underColor, overColor)
-				local iconCurve = TRB.Functions.Color:BuildThresholdValueCurve(thresholdValue, resourceMax, "FF808080", "FFFFFFFF")
-
-				local curveApplied = TRB.Functions.Threshold:ApplyCustomThresholdCurveColor(
-					threshold, targetInfo, thresholdCurve, iconCurve, settings, thresholdOverrides
-				)
-
-				-- When the curve applied (health/power-type bars), pass thresholdColor=nil so
-				-- AdjustThresholdDisplay leaves the curve-driven line color and icon desaturation
-				-- untouched. Otherwise this bar has no secret-safe percent API: when its live count
-				-- is a plain Lua number (charge/stack custom bars such as Angelic Feather), decide
-				-- over/under with a direct comparison and let AdjustThresholdDisplay apply the
-				-- base/override colors and icon desaturation via the frame level, exactly like a
-				-- normal spell threshold. Without this the line was stuck on the "under" color.
-				-- Bars with no comparable value at all still fall back to the static under color.
-				local thresholdColor = nil
-				local frameLevel = TRB.Data.constants.frameLevels.thresholdOver
-				if not curveApplied then
-					if targetInfo.usesSecretValue then
-						-- Forced-static secret bars (Soul Fragments, Bone Shield, Fire Blast Charges)
-						-- have no over/under trigger: the count is secret in combat but plain out of
-						-- combat, which would otherwise flip the icon to desaturated "under" on load.
-						-- Always render as "over" (frameLevel stays thresholdOver) so the icon is never
-						-- desaturated; the static color is applied via colorMode in AdjustThresholdDisplay.
-						thresholdColor = settings.colors.threshold.over.color
-					elseif targetInfo.supportsValueComparison then
-						local liveValue = GetPlainNumber(targetInfo.currentValue, 0)
-						local isOver = liveValue >= thresholdValue
-						frameLevel = isOver and TRB.Data.constants.frameLevels.thresholdOver
-							or TRB.Data.constants.frameLevels.thresholdUnder
-						thresholdColor = isOver and settings.colors.threshold.over.color
-							or settings.colors.threshold.under.color
-					else
-						thresholdColor = underColor
-					end
-				end
-
-				if not passBegun then
-					passBegun = true
-					TRB.Functions.Threshold:BeginDisplayPass(settings)
-				end
-				local showThreshold = TRB.Functions.Threshold:AdjustThresholdDisplay(
-					spellShim,
-					frameKey,
-					threshold,
-					inRange,
-					frameLevel,
-					customThresholdPairOffsets[GetIconPriorityTier(thresholdOverrides.icon)],
-					thresholdColor,
-					nil,
-					settings,
-					thresholdOverrides,
-					nil,
-					targetInfo.fillDirection
-				)
-				TRB.Functions.Threshold:RepositionThresholdCustomBar(
-					frameKey,
-					threshold,
-					showThreshold,
-					targetInfo.parentFrame,
-					positionValue,
-					positionMax,
-					nil,
-					targetInfo.border,
-					true,
-					targetInfo.fillDirection,
-					lineThickness,
-					overlapBorder
-				)
-				if layoutActive then
-					TrackIconLayout(threshold, targetInfo.parentFrame, frameKey, showThreshold, thresholdOverrides.icon)
-				elseif threshold.trbIconLayout ~= nil then
-					ReleaseIconLayout(threshold)
-				end
-				customThreshold.value = configuredValue
-				targetInfo.parentFrame = targetParent
 			end
 		end
 	end
 
 	TRB.Functions.Threshold:HideInactiveCustomThresholdFrames(activeFrameKeys)
-	if layoutActive then
+	if dirtyIconLayouts[1] ~= nil and IsIconLayoutActive(settings) then
 		FlushIconLayouts(settings)
 	end
 end

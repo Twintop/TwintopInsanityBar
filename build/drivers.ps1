@@ -71,6 +71,9 @@
 	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass, that a
 	curve-colored line keeps its own colors out of range, and that a node lists the lines it can draw whenever that
 	changes; it runs once per flavor.
+	custom-line-skip checks that a custom threshold line draws on the pass anything its draw reads changes, that a resource
+	or health event alone only asks for its color again, and that a line left alone had nothing left to write; it runs
+	once per flavor.
 	indicator-pass-skip checks that a Color Indicator pass resolves again whenever what it resolves from changed, and
 	that a pass where nothing did still hands the caller its bar colors; it runs once per flavor.
 	node-paint checks that a bar node is painted on the pass after anything its paint reads, or anything else that writes to
@@ -82,7 +85,7 @@
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, indicator-pass-skip, node-paint). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, custom-line-skip, indicator-pass-skip, node-paint). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -146,6 +149,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "indicator-timer-bars"; EveryClass = $true },
 	[pscustomobject]@{ Name = "threshold-line-plans"; EveryClass = $false },
 	[pscustomobject]@{ Name = "threshold-line-skip"; EveryClass = $false },
+	[pscustomobject]@{ Name = "custom-line-skip"; EveryClass = $false },
 	[pscustomobject]@{ Name = "indicator-pass-skip"; EveryClass = $false },
 	[pscustomobject]@{ Name = "node-paint"; EveryClass = $true }
 )
