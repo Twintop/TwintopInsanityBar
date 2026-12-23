@@ -15,9 +15,9 @@ TRB.Frames.interfaceSettingsFrameContainer.controls.deathknight_unholy = {}
 local BLOOD_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.blood.runicPower
 local BLOOD_MAX_COAGULATING_BLOOD = TRB.Data.maxResource.deathknight.blood.coagulatingBlood
 
--- 12.2 refuses a bar the secret stack count of Bone Shield and of Coagulating Blood, so neither bar is offered there.
-local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
-local hiddenBarKeys = { boneShield = true, boneShieldBar = true, coagulatingBlood = true, coagulatingBloodBar = true }
+-- 12.2 refuses a bar Bone Shield's secret cast count, so that bar is not offered there.
+local boneShieldBarHidden = TRB.Classes.BarNode.refusesCastCounts
+local hiddenBarKeys = { boneShield = true, boneShieldBar = true }
 local FROST_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.frost.runicPower
 local UNHOLY_MAX_RUNIC_POWER = TRB.Data.maxResource.deathknight.unholy.runicPower
 
@@ -1303,11 +1303,11 @@ local function BloodConstructBarTexturesPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local boneShieldBarDef = registry:Get("boneShield")
-	if boneShieldBarDef and not secretCountBarsHidden then
+	if boneShieldBarDef and not boneShieldBarHidden then
 		table.insert(customBars, boneShieldBarDef)
 	end
 	local coagulatingBloodBarDef = registry:Get("coagulatingBlood")
-	if coagulatingBloodBarDef and not secretCountBarsHidden then
+	if coagulatingBloodBarDef then
 		table.insert(customBars, coagulatingBloodBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Textures:GenerateBarTexturesOptions(parent, controls, spec, 6, 1, yCoord, true, L["ResourceRunes"], false, customBars)
@@ -1327,11 +1327,11 @@ local function BloodConstructBarVisibilityPanel(parent)
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 	local customBars = {}
 	local boneShieldBarDef = registry:Get("boneShield")
-	if boneShieldBarDef and not secretCountBarsHidden then
+	if boneShieldBarDef and not boneShieldBarHidden then
 		table.insert(customBars, boneShieldBarDef)
 	end
 	local coagulatingBloodBarDef = registry:Get("coagulatingBlood")
-	if coagulatingBloodBarDef and not secretCountBarsHidden then
+	if coagulatingBloodBarDef then
 		table.insert(customBars, coagulatingBloodBarDef)
 	end
 	yCoord = TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent, controls, spec, 6, 1, yCoord, L["ResourceRunicPower"], "notEmpty", true, L["ResourceRunes"], true, nil, customBars)

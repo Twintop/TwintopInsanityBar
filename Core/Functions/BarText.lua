@@ -261,7 +261,7 @@ local engineTimerStyleFields = { "point", "x", "y", "justifyH", "font", "fallbac
 ---@param entry TRB.Classes.Settings.DisplayTextEntry
 ---@return boolean
 local function IsEngineDrawnEntry(entry)
-	if hassecrettag == nil or not entry.enabled or entry.position == nil then
+	if hasanysecretcaps == nil or not entry.enabled or entry.position == nil then
 		return false
 	end
 	local timerText = engineTimerTexts[entry.position.relativeToFrame]
@@ -4343,7 +4343,7 @@ end
 ---@param anchorKey string
 ---@return TRB.AuraEngineTextStyle?
 function TRB.Functions.BarText:GetEngineTimerStyle(displayText, anchorKey)
-	if hassecrettag == nil then
+	if hasanysecretcaps == nil then
 		return nil
 	end
 	local style = engineTimerStyles[anchorKey]

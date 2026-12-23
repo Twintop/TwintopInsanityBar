@@ -213,16 +213,16 @@ function TRB.Classes.BarNode:_SetIconBackgroundColor(r, g, b, a)
 	self.icon:SetBackdropColor(r, g, b, a)
 end
 
----Whether a StatusBar would refuse a value: 12.2 takes a secret from addon code only when it is a quantity, such as
----health or power. A buff's stacks, a charge count, and a cooldown's time are not.
+---Whether a StatusBar would refuse a value: 12.2 takes a secret from addon code only when it carries the Scalar
+---capability. Power, a charge count, and a cooldown's time carry it; a cast count does not.
 ---@param value any
 ---@return boolean
 function TRB.Classes.BarNode.IsRefusedValue(value)
-	return hassecrettag ~= nil and issecretvalue(value) and not hassecrettag(value, Enum.SecretTag.Quantity)
+	return hasanysecretcaps ~= nil and issecretvalue(value) and not hasanysecretcaps(value, Enum.SecretCapability.Scalar)
 end
 
--- True on a client (12.2 on) that refuses a bar every secret count, so a bar that fills from one cannot work in combat.
-TRB.Classes.BarNode.refusesSecretCounts = hassecrettag ~= nil
+-- True on a client (12.2 on) that refuses a bar a secret cast count, so a bar that fills from one cannot work in combat.
+TRB.Classes.BarNode.refusesCastCounts = hasanysecretcaps ~= nil
 
 ---Drops the entries of an options list (tabs, bar targets) whose key names a bar hidden because this client refuses
 ---its count. Returns the list untouched on a client that takes the count.
@@ -230,7 +230,7 @@ TRB.Classes.BarNode.refusesSecretCounts = hassecrettag ~= nil
 ---@param keys table<string, boolean>
 ---@return table[]
 function TRB.Classes.BarNode.WithoutRefusedBars(list, keys)
-	if not TRB.Classes.BarNode.refusesSecretCounts then
+	if not TRB.Classes.BarNode.refusesCastCounts then
 		return list
 	end
 	local kept = {}

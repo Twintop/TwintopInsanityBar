@@ -25,13 +25,9 @@ local talents --[[@as TRB.Classes.Talents]]
 -- passed through unscaled. Tracked so it is only re-applied when it actually changes.
 local arcaneSalvoAppliedMax = nil
 
--- 12.2 refuses a bar the secret stack count of Shatter and of Arcane Salvo and the secret charge count of Fire Blast,
--- so all three bars are hidden there. The reads and the drawing stay for a later build that allows the count.
-local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
-
--- 12.2 hides the screen-overlay ids in combat, and Heating Up lights no button and is lost to a non-crit with no
--- other sign, so it is not tracked there. Its overlay handler stays for a build that names the ids again.
-local heatingUpUntracked = hassecrettag ~= nil
+-- 12.2 refuses a bar Arcane Salvo's secret cast count, so that bar is hidden there. The read and the drawing stay for
+-- a later build that allows the count.
+local arcaneSalvoBarHidden = TRB.Classes.BarNode.refusesCastCounts
 
 Global_TwintopResourceBar = {}
 
@@ -1697,9 +1693,6 @@ local indicatorGates = {
 		frostfireEmpowerment = "frostfireEmpowerment",
 	},
 }
-if heatingUpUntracked then
-	indicatorGates[2].heatingUp = false
-end
 
 -- Reused per-tick scratch tables for UpdateResourceBar (see conditionMap/barColorMap sites).
 -- Held in one table so UpdateResourceBar gains a single upvalue rather than one per site.
@@ -2003,7 +1996,7 @@ local function UpdateResourceBar()
 			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 
 			-- Fire Blast Charges secondary bar
-			if not specSettings.displayBar.secondary.neverShow and not secretCountBarsHidden then
+			if not specSettings.displayBar.secondary.neverShow then
 				if spells and spells.fireBlast and barGroups and barGroups.secondary then
 					local fireBlastCooldown = GetFireBlastCooldownSnapshot(spells)
 					local maxCharges = GetFireBlastMaxCharges(fireBlastCooldown)
@@ -2610,12 +2603,11 @@ local function HandlePrismaticBoltGlowEvent(spellId, isShow)
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
----Tracks Heating Up from its activation overlay, on a client that names the overlay. It does not refresh while
----up, and its step up to Hot Streak is ended by Hot Streak's own glow.
+---Tracks Heating Up from its activation overlay. It does not refresh while up, and its step up to Hot Streak is
+---ended by Hot Streak's own glow.
 ---@param spellId integer?
 ---@param isShow boolean
 local function HandleHeatingUpOverlayEvent(spellId, isShow)
-	if heatingUpUntracked then return end
 	-- A hide-all carries no spell id and is always followed by a re-show of whatever is still up.
 	if spellId == nil then return end
 
@@ -2865,10 +2857,8 @@ function TRB.Functions.Class:EnableEvents()
 	elseif TRB.Data.character.specId == 2 then
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
 		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
-		if not heatingUpUntracked then
-			spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-			spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-		end
+		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
+		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 	elseif TRB.Data.character.specId == 3 then
@@ -2940,14 +2930,14 @@ function TRB.Functions.Class:HideResourceBar(force)
 		end
 
 		-- Arcane (1) always has Arcane Charges; Frost (3) has Icicles only if talented (maxResource2 > 0)
-		local hasSecondary = TRB.Data.character.specId == 1 or (TRB.Data.character.specId == 2 and not secretCountBarsHidden) or (TRB.Data.character.specId == 3 and (TRB.Data.character.maxResource2 or 0) > 0)
+		local hasSecondary = TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or (TRB.Data.character.specId == 3 and (TRB.Data.character.maxResource2 or 0) > 0)
 
 		local entries = TRB.Functions.BarVisibility:BeginEntries()
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasSecondary, TRB.Data.character.maxResource2, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.shatter, sharedSettings and sharedSettings.displayBar.shatter, TRB.Data.character.specId == 3 and not secretCountBarsHidden, barGroups and barGroups.shatter and barGroups.shatter.maxNodes, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.arcaneSalvo, sharedSettings and sharedSettings.displayBar.arcaneSalvo, TRB.Data.character.specId == 1 and TRB.Data.character.arcaneSalvoTalented == true and not secretCountBarsHidden, 1, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.shatter, sharedSettings and sharedSettings.displayBar.shatter, TRB.Data.character.specId == 3, barGroups and barGroups.shatter and barGroups.shatter.maxNodes, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.arcaneSalvo, sharedSettings and sharedSettings.displayBar.arcaneSalvo, TRB.Data.character.specId == 1 and TRB.Data.character.arcaneSalvoTalented == true and not arcaneSalvoBarHidden, 1, nil)
 		TRB.Functions.BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
 		TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
 

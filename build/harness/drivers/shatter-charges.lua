@@ -380,12 +380,16 @@ function hooks.afterEvents(ctx)
 	local L = TRB.Localization
 	local controls = TRB.Frames.interfaceSettingsFrameContainer.controls.mage_frost
 	local checkbox = controls ~= nil and controls.checkBoxes ~= nil and controls.checkBoxes.shatterChargeView or nil
-	-- 12.2 refuses the stack count, so there the bar is hidden outright and its options with it.
-	if TRB.Classes.BarNode.refusesSecretCounts then
-		check("a client that refuses the count hides the Shatter bar and leaves its tab out of the options", built == 0 and checkbox == nil
-			and TRB.Functions.Bar:IsBarTalentGatedHidden("shatter") == true)
-		return errors
+	-- 12.2 refuses Arcane Salvo's cast count, so there that bar is hidden outright and its tab left out of Arcane's options.
+	local arcaneGroups, salvoTabs = 0, 0
+	for _, parent in ipairs(drv.groups) do
+		if parent.tabConstructors ~= nil and parent.tabConstructors.arcaneChargesBar ~= nil then
+			arcaneGroups = arcaneGroups + 1
+			salvoTabs = salvoTabs + (parent.tabConstructors.arcaneSalvoBar ~= nil and 1 or 0)
+		end
 	end
+	check("a client that refuses a cast count leaves the Arcane Salvo tab out of the options, and any other offers it",
+		arcaneGroups > 0 and (salvoTabs == 0) == TRB.Classes.BarNode.refusesCastCounts)
 	check("the Shatter tab has the Show Ice Lance charges checkbox", built > 0 and checkbox ~= nil
 		and checkbox.tooltip == L["MageFrostCheckboxShatterChargeViewTooltip"])
 	check("it shares the Shatter bar color's row", checkboxY ~= nil and checkboxY == barColorY)

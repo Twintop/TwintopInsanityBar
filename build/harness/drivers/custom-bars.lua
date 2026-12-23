@@ -585,8 +585,9 @@ function hooks.afterEvents(ctx)
 			CustomBars:Render()
 		end)
 		entry = EntryFor(chargeGroup)
-		-- 12.2 refuses a secret count in a bar, so there the nodes hold the hand count and nothing secret is written.
-		local refused = BarNode.refusesSecretCounts
+		-- 12.2 refuses a bar a secret count that carries no capability, so there the nodes hold the hand count and nothing
+		-- secret is written.
+		local refused = BarNode.IsRefusedValue(SECRET)
 		check(refused and "a secret count this client refuses is never written, and its bar stays shown"
 			or "a secret count is written once, not on every tick, and its bar stays shown", writes == (refused and 0 or 2) and Shows(entry))
 		chargeReading.isActive = true
@@ -1702,9 +1703,16 @@ function hooks.afterEvents(ctx)
 			try("write secret viewer values to bar text", function() CustomBars:WriteLookup(lookup) end)
 			BarNode.SetMinMax, BarNode.SetValue = setMinMax, setNodeValue
 			local secretNode = barGroups[secretKey] ~= nil and barGroups[secretKey].nodes[1] or nil
-			check("the real readers find a Tracked Bars buff by its entry, and its secret time is written through to the bar",
+			-- 12.2 refuses a bar a secret time that carries no capability, so there the aura engine fills the bar instead.
+			local timeRefused = BarNode.IsRefusedValue(SECRET)
+			local timeDrawn = secretNode ~= nil and ranges[secretNode] == SECRET and values[secretNode] == SECRET
+			if timeRefused then
+				timeDrawn = secretNode ~= nil and ranges[secretNode] ~= SECRET and values[secretNode] ~= SECRET and engineIds[secretNode] == 990075
+			end
+			check(timeRefused and "the real readers find a Tracked Bars buff by its entry, and a secret time this client refuses is left to the aura engine"
+				or "the real readers find a Tracked Bars buff by its entry, and its secret time is written through to the bar",
 				CDM:GetCooldownSourceKind(86) == CDM.SourceKind.BUFF_BAR and CDM:IsCooldownActive(86) == true
-				and secretNode ~= nil and ranges[secretNode] == SECRET and values[secretNode] == SECRET and lookup["$" .. secretKey .. "Time"] == SECRET)
+				and timeDrawn and lookup["$" .. secretKey .. "Time"] == SECRET)
 			check("and its secret stacks reach the bar text uncompared", lookup["$" .. secretStackKey .. "Stacks"] == SECRET)
 			local viewerDotNode = barGroups[viewerDotKey] ~= nil and barGroups[viewerDotKey].nodes[1] or nil
 			check("an aura only a cooldown viewer item shows is read from that item by the real readers",

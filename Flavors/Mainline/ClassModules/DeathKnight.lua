@@ -60,9 +60,9 @@ local boneShieldDefaultColors = nil
 -- count, so the applied scale is tracked here instead of read back off the frame.
 local coagulatingBloodAppliedMax = nil
 
--- 12.2 refuses a bar the secret stack count of Bone Shield and of Coagulating Blood, so both bars are hidden there. The
--- reads and the drawing stay for a later build that allows the count.
-local secretCountBarsHidden = TRB.Classes.BarNode.refusesSecretCounts
+-- 12.2 refuses a bar Bone Shield's secret cast count, so that bar is hidden there. The read and the drawing stay for a
+-- later build that allows the count.
+local boneShieldBarHidden = TRB.Classes.BarNode.refusesCastCounts
 
 Global_TwintopResourceBar = {}
 
@@ -1422,12 +1422,12 @@ local function UpdateResourceBar()
 			end
 			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 
-			if specSettings.displayBar.boneShield and not specSettings.displayBar.boneShield.neverShow and not secretCountBarsHidden then
+			if specSettings.displayBar.boneShield and not specSettings.displayBar.boneShield.neverShow and not boneShieldBarHidden then
 				refreshText = true
 				UpdateBoneShield(specSettings, specCacheSettings, conditionMap, sharedColors)
 			end
 
-			if specSettings.displayBar.coagulatingBlood and not specSettings.displayBar.coagulatingBlood.neverShow and not secretCountBarsHidden then
+			if specSettings.displayBar.coagulatingBlood and not specSettings.displayBar.coagulatingBlood.neverShow then
 				refreshText = true
 				UpdateCoagulatingBlood(specSettings, specCacheSettings, conditionMap, sharedColors)
 			end
@@ -1755,8 +1755,8 @@ function TRB.Functions.Class:HideResourceBar(force)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, true, TRB.Data.character.maxResource2, nil)
 		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.boneShield, sharedSettings and sharedSettings.displayBar.boneShield, TRB.Data.character.specId == 1 and not secretCountBarsHidden, TRB.Data.character.maxBoneShield, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.coagulatingBlood, sharedSettings and sharedSettings.displayBar.coagulatingBlood, TRB.Data.character.specId == 1 and not secretCountBarsHidden, 1, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.boneShield, sharedSettings and sharedSettings.displayBar.boneShield, TRB.Data.character.specId == 1 and not boneShieldBarHidden, TRB.Data.character.maxBoneShield, nil)
+		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.coagulatingBlood, sharedSettings and sharedSettings.displayBar.coagulatingBlood, TRB.Data.character.specId == 1, 1, nil)
 		TRB.Functions.BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
 		TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
 

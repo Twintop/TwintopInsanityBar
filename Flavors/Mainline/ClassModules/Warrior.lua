@@ -1106,11 +1106,6 @@ local function UpdateDefensiveBuffs(specSettings, specCacheSettings, barColorMap
 		else
 			local defensiveBarEnabled = specSettings.colors.bars.defensives.nodeColors[colorKey] and specSettings.colors.bars.defensives.nodeColors[colorKey].enabled
 			
-			-- 12.2 refuses a bar Ignore Pain's secret absorb count, so that node is hidden there.
-			if colorKey == "ignorePainAbsorb" and TRB.Classes.BarNode.refusesSecretCounts then
-				defensiveBarEnabled = false
-			end
-
 			if talents:IsTalentActive(spell) and defensiveBarEnabled then
 				local defensiveBarTargetKey = defensiveBarTargetKeys[colorKey]
 				local nodeColors = barColorMap[defensiveBarTargetKey]

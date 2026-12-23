@@ -835,12 +835,12 @@ function M.install(opts)
 			absentGlobals[name] = true
 		end
 	end
-	-- Only 12.2 (a 1202xx or later TOC) tags its secrets, and addon code checks for the function to tell that client
-	-- apart. A driver's secret is a count or a time unless the driver says otherwise, so nothing carries a tag.
+	-- Only 12.2 (a 1202xx or later TOC) gives its secrets capabilities, and addon code checks for the function to tell
+	-- that client apart. A driver's secret carries none unless the driver says otherwise.
 	if interfaceVersion >= 120200 then
-		G.hassecrettag = retFalse
+		G.hasanysecretcaps = retFalse
 	else
-		absentGlobals.hassecrettag = true
+		absentGlobals.hasanysecretcaps = true
 	end
 	-- Only Classic and TBC hand addons the combat log's payload; Forever's and Live's public C_CombatLog lack it.
 	local hasCombatLogPayload = (interfaceVersion >= 11300 and interfaceVersion < 16000) or (interfaceVersion >= 20000 and interfaceVersion < 30000)

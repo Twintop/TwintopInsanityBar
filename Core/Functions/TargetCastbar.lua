@@ -776,8 +776,9 @@ local function FreezeFill(groupKey, model)
 	if value == nil or total == nil then
 		return
 	end
-	-- 12.2 refuses secret durations in these setters, so the timer keeps animating through the fade-out.
-	if hassecrettag ~= nil and (issecretvalue(total) or issecretvalue(value)) then
+	-- 12.2 refuses a secret duration without the Scalar capability in these setters; the timer then keeps animating
+	-- through the fade-out.
+	if TRB.Classes.BarNode.IsRefusedValue(total) or TRB.Classes.BarNode.IsRefusedValue(value) then
 		return
 	end
 	-- Paint the static frozen fraction directly; a manual SetMinMaxValues + SetValue supersedes the timer

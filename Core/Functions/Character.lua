@@ -1446,6 +1446,8 @@ local function UpdateStatsSnapshot(bucket)
 			formatted[stat.key] = ""
 		elseif stat.format == "percent" then
 			formatted[stat.key] = roundTo(TRB.Functions.Number, value, precision)
+		elseif stat.plainDigits then
+			formatted[stat.key] = string.format("%.0f", value)
 		else
 			formatted[stat.key] = shortNum(TRB.Functions.String, value, precision, "floor", true)
 		end

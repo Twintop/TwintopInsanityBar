@@ -173,6 +173,7 @@
             "SECOND_NUMBER_CAP_NO_SPACE",
             "THIRD_NUMBER_CAP_NO_SPACE",
             "issecretvalue",
+            "hasanysecretcaps",
             "hassecrettag",
             "RUNIC_POWER",
             "RUNES",

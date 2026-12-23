@@ -14,7 +14,7 @@ local VENGEANCE_MAX_FURY = TRB.Data.maxResource.demonhunter.vengeance.fury
 local DEVOURER_MAX_FURY = TRB.Data.maxResource.demonhunter.devourer.fury
 
 -- 12.2 refuses a bar Vengeance's secret Soul Fragment count, so that bar is not offered there.
-local soulFragmentsBarHidden = TRB.Classes.BarNode.refusesSecretCounts
+local soulFragmentsBarHidden = TRB.Classes.BarNode.refusesCastCounts
 
 ---Drops Vengeance's Soul Fragments entry from a list of tabs or of bar targets while the bar is hidden.
 ---@param list table[]

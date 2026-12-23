@@ -473,8 +473,8 @@ do
 	SpecDescriptor:Declare("deathknight_blood", {
 		secondary = { exportable = true, thresholdValueAttribute = "runesReadyCount" },
 		customBars = { "boneShield", "coagulatingBlood" },
-		-- 12.2 refuses a bar the secret stack count of Bone Shield and of Coagulating Blood.
-		unavailableBars = TRB.Classes.BarNode.refusesSecretCounts and { boneShield = true, coagulatingBlood = true } or nil,
+		-- 12.2 refuses a bar Bone Shield's secret cast count.
+		unavailableBars = TRB.Classes.BarNode.refusesCastCounts and { boneShield = true } or nil,
 		empowerCastbar = true,
 		barTextAnchorFrames = {
 			secondary = {

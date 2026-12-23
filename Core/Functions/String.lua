@@ -200,6 +200,10 @@ end
 function TRB.Functions.String:ConvertToShortNumberNotation(num, numDecimalPlaces, mode, isInteger)
 	-- Secret values cannot be compared or used in arithmetic; delegate to Blizzard engine APIs
 	if issecretvalue(num) then
+		-- 12.2 groups or abbreviates a secret only when it carries the Format capability; one without prints as bare digits.
+		if hasanysecretcaps ~= nil and not hasanysecretcaps(num, Enum.SecretCapability.Format) then
+			return string.format("%.0f", num)
+		end
 		if TRB.Data.settings ~= nil and TRB.Data.settings.core ~= nil and TRB.Data.settings.core.numberAbbreviation == false then
 			return BreakUpLargeNumbers(num)
 		end

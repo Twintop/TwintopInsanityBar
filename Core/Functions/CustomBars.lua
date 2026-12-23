@@ -1044,9 +1044,9 @@ local function ReadCount(kind, snapshot, now)
 	if charges == nil then
 		return 0
 	end
-	if issecretvalue(charges) then
-		-- 12.2 won't take a secret count in a bar, so the hand count stands in once something has anchored it.
-		local counted = hassecrettag ~= nil and snapshot.cooldown:GetCountedCharges(now) or nil
+	if TRB.Classes.BarNode.IsRefusedValue(charges) then
+		-- 12.2 won't take this secret count in a bar, so the hand count stands in once something has anchored it.
+		local counted = snapshot.cooldown:GetCountedCharges(now)
 		if counted ~= nil then
 			return counted
 		end
@@ -1282,12 +1282,12 @@ local function RenderTotalRechargeTime(entry, node, cooldown, now, redraw)
 	RenderPlainTimer(entry, node, missing > 0, endTime, duration, now, redraw)
 end
 
----Whether a charges bar runs on the hand count kept for a count 12.2 holds secret, so its fill has to run on that
----count's timer too.
+---Whether a charges bar runs on the hand count kept for a secret count 12.2 refuses a bar, so its fill has to run on
+---that count's timer too.
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return boolean
 local function UsesCountedCharges(cooldown)
-	return hassecrettag ~= nil and not cooldown.useManualCharges and cooldown.countedCharges ~= nil and issecretvalue(cooldown.charges)
+	return not cooldown.useManualCharges and cooldown.countedCharges ~= nil and TRB.Classes.BarNode.IsRefusedValue(cooldown.charges)
 end
 
 ---Whether a charge ability's next charge is recharging.
@@ -1352,8 +1352,8 @@ end
 ---@param changed boolean # Whether a secret count may have changed since it was last written
 local function RenderRechargeFill(entry, group, settings, count, recharge, redraw, changed)
 	local isSecret = issecretvalue(count)
-	if isSecret and hassecrettag ~= nil then
-		-- 12.2 refuses a secret count here too.
+	if TRB.Classes.BarNode.IsRefusedValue(count) then
+		-- 12.2 refuses a secret count without the Scalar capability here too.
 	elseif redraw or (isSecret and (changed or entry.trackerCount ~= nil)) or (not isSecret and entry.trackerCount ~= count) then
 		entry.trackerCount = not isSecret and count or nil
 		group:SetChargeTrackerValue(count)
@@ -1404,8 +1404,8 @@ end
 local function RenderCount(entry, group, settings, count, max, redraw, changed)
 	local isSecret = issecretvalue(count)
 	entry.active = isSecret or count > 0
-	-- 12.2 refuses a secret count in a bar's SetValue, so the nodes hold what they last showed.
-	if isSecret and hassecrettag ~= nil then
+	-- 12.2 refuses a secret count without the Scalar capability in a bar's SetValue, so the nodes hold what they last showed.
+	if TRB.Classes.BarNode.IsRefusedValue(count) then
 		return
 	end
 	if not redraw and entry.max == max then
@@ -1857,20 +1857,17 @@ local function ParkEngine(node)
 end
 
 ---Draws a buff's timer. In Tracked Bars the viewer's own remaining time is written to the bar, which keeps End Cap
----and Smooth; anywhere else the aura engine fills it from the buff itself.
+---and Smooth; anywhere else, and where the client refuses a bar that time, the aura engine fills it from the buff itself.
 ---@param entry TRB.Classes.CustomBarRuntime
 ---@param node TRB.Classes.BarNode
 ---@param redraw boolean
 local function RenderCdmTimer(entry, node, redraw)
 	local CDM = TRB.Functions.CooldownManager
 	local AuraEngine = TRB.Functions.AuraEngine
+	local IsRefusedValue = TRB.Classes.BarNode.IsRefusedValue
 	local cooldownID = entry.bar.source.cooldownID
 	entry.active = (IsCdmAuraActive(entry)) == true
 	if CDM:GetCooldownSourceKind(cooldownID) == CDM.SourceKind.BUFF_BAR then
-		if node.engineDriven then
-			ParkEngine(node)
-			redraw = true
-		end
 		---@type boolean, any, any
 		local ok, duration, remaining = false, nil, nil
 		if entry.active then
@@ -1879,18 +1876,25 @@ local function RenderCdmTimer(entry, node, redraw)
 			remainingOk, remaining = CDM:ReadCooldown(cooldownID, CDM.Signal.REMAINING)
 			ok = durationOk and remainingOk and duration ~= nil and remaining ~= nil
 		end
-		if ok then
-			if redraw or not entry.valueDriven then
-				node:ClearTimerDuration()
-				entry.valueDriven = true
+		-- 12.2 holds the viewer's time secret in combat with no Scalar capability, so there the engine below fills the bar.
+		if not (ok and (IsRefusedValue(duration) or IsRefusedValue(remaining))) then
+			if node.engineDriven then
+				ParkEngine(node)
+				redraw = true
 			end
-			node:SetMinMax(0, duration)
-			node:SetValue(remaining)
-		elseif redraw or entry.valueDriven then
-			entry.valueDriven = false
-			ClearNode(node)
+			if ok then
+				if redraw or not entry.valueDriven then
+					node:ClearTimerDuration()
+					entry.valueDriven = true
+				end
+				node:SetMinMax(0, duration)
+				node:SetValue(remaining)
+			elseif redraw or entry.valueDriven then
+				entry.valueDriven = false
+				ClearNode(node)
+			end
+			return
 		end
-		return
 	end
 	if entry.valueDriven then
 		entry.valueDriven = false

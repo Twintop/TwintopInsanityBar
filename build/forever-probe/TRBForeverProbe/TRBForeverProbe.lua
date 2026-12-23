@@ -1686,7 +1686,318 @@ local function ToggleUsableLog(ids)
 	end
 end
 
-local validOptions = "/trbprobe usable <spell ids>, /trbprobe procs <spell ids>, /trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
+-- /trbprobe caps: on a client with secret capabilities (12.2.0.71601 on), which capabilities each secret the addon
+-- forwards carries, and whether the widget it goes to still takes it. The checks run once, at the fifth cast in combat.
+local capsFrame = CreateFrame("Frame")
+local capsState = nil
+local capsWidgets = nil
+local capsChecksAtCast = 5
+local capsNames = { "Scalar", "Index", "Format", "Toggle", "Color", "Asset" }
+
+---The end of an error message, which is where the client names what a secret lacked.
+local function CapsError(err)
+	local text = tostring(err):gsub("^.-:%d+: ", "")
+	return #text > 110 and "..." .. text:sub(-110) or text
+end
+
+---A value's capabilities as text: "plain" when it isn't secret, "no caps" for an opaque secret.
+local function CapsOf(value)
+	if value == nil then return "nil" end
+	if not IsSecret(value) then return "plain" end
+	local found = {}
+	for _, name in ipairs(capsNames) do
+		local ok, has = pcall(hasanysecretcaps, value, Enum.SecretCapability[name])
+		if not ok then return "caps unreadable", CapsError(has) end
+		if IsSecret(has) then return "caps unreadable", "the answer is secret" end
+		if has then found[#found + 1] = name end
+	end
+	return #found > 0 and table.concat(found, " ") or "no caps"
+end
+
+---Hidden widgets for the sinks to write to.
+local function CapsWidgets()
+	if capsWidgets == nil then
+		local holder = CreateFrame("Frame")
+		holder:Hide()
+		local backdrop = CreateFrame("Frame", nil, holder, "BackdropTemplate")
+		backdrop:SetSize(8, 8)
+		backdrop:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+		local bar = CreateFrame("StatusBar", nil, holder)
+		bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+		capsWidgets = {
+			holder = holder,
+			backdrop = backdrop,
+			bar = bar,
+			texture = holder:CreateTexture(),
+			text = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal"),
+		}
+	end
+	return capsWidgets
+end
+
+-- Each sink as the addon calls it.
+local capsNumberSinks = {
+	{ "SetMinMaxValues", function(w, value) w.bar:SetMinMaxValues(0, value) end },
+	{ "SetValue", function(w, value) w.bar:SetValue(value) end },
+}
+local capsColorSinks = {
+	{ "SetVertexColor", function(w, color) w.texture:SetVertexColor(color:GetRGBA()) end },
+	{ "SetColorTexture", function(w, color) w.texture:SetColorTexture(color:GetRGBA()) end },
+	{ "SetStatusBarColor", function(w, color) w.bar:SetStatusBarColor(color:GetRGBA()) end },
+	{ "SetBackdropColor", function(w, color) w.backdrop:SetBackdropColor(color:GetRGBA()) end },
+	{ "SetBackdropBorderColor", function(w, color) w.backdrop:SetBackdropBorderColor(color:GetRGBA()) end },
+	{ "SetAlpha", function(w, color) w.holder:SetAlpha((select(4, color:GetRGBA()))) end },
+	{ "WrapTextInColorCode", function(w, color) w.text:SetText(color:WrapTextInColorCode("x")) end },
+}
+local capsTextSinks = {
+	{ "string.format", function(w, value) w.text:SetText(string.format("%.1f", value)) end },
+	{ "AbbreviateNumbers", function(w, value) w.text:SetText(AbbreviateNumbers(value)) end },
+	{ "BreakUpLargeNumbers", function(w, value) w.text:SetText(BreakUpLargeNumbers(value)) end },
+	{ "the abbreviated number formatter", function(w, value) w.text:SetText(C_StringUtil.CreateAbbreviatedNumberFormatter():FormatNumber(value)) end },
+}
+local capsIconSinks = {
+	{ "SetTexture", function(w, value) w.texture:SetTexture(value) end },
+}
+
+---Runs each sink in a protected call and reduces the outcomes to one phrase.
+local function CapsTry(state, sinks, value)
+	local widgets = CapsWidgets()
+	local taken, refused, firstError = {}, {}, nil
+	for _, sink in ipairs(sinks) do
+		local ok, err = pcall(sink[2], widgets, value)
+		if ok then
+			taken[#taken + 1] = sink[1]
+		else
+			refused[#refused + 1] = sink[1]
+			firstError = firstError or CapsError(err)
+		end
+	end
+	if #refused == 0 then return "ok" end
+	-- Each distinct error text is spelled out once per run.
+	local why = ""
+	local reason = firstError or "no reason given"
+	if not state.errors[reason] then
+		state.errors[reason] = true
+		why = " (" .. reason .. ")"
+	end
+	if #taken == 0 then return "REFUSED" .. why end
+	return "REFUSED by " .. table.concat(refused, ", ") .. why .. ", ok for " .. table.concat(taken, ", ")
+end
+
+---The first action bar spell with more than one charge.
+local function CapsFindChargeSpell()
+	for slot = 1, 180 do
+		local kind, id = GetActionInfo(slot)
+		if kind == "spell" and id ~= nil then
+			local ok, info = pcall(C_Spell.GetSpellCharges, id)
+			if ok and info ~= nil and not IsSecret(info.maxCharges) and info.maxCharges ~= nil and info.maxCharges > 1 then
+				return id
+			end
+		end
+	end
+	return nil
+end
+
+---What the target cast bar does with a secret enemy cast, or nil while the cast reads plain.
+local function CapsTargetCast(state)
+	local _, _, texture, _, _, _, _, notInterruptible, spellId = UnitCastingInfo("target")
+	if not IsSecret(texture) then return nil end
+	local parts = { "icon [" .. CapsOf(texture) .. "] " .. CapsTry(state, capsIconSinks, texture) }
+	local okIcon, iconId = pcall(function() return C_Spell.GetSpellInfo(spellId).iconID end)
+	if okIcon then
+		parts[#parts + 1] = "spell info icon [" .. CapsOf(iconId) .. "] " .. CapsTry(state, capsIconSinks, iconId)
+	end
+	local okColor, color, sample = pcall(function()
+		local result = C_CurveUtil.EvaluateColorFromBoolean(notInterruptible, CreateColor(1, 0, 0, 1), CreateColor(0, 1, 0, 1))
+		return result, (result:GetRGBA())
+	end)
+	if okColor then
+		parts[#parts + 1] = "interrupt color [" .. CapsOf(sample) .. "] " .. CapsTry(state, capsColorSinks, color)
+	else
+		parts[#parts + 1] = "interrupt color read failed (" .. CapsError(color) .. ")"
+	end
+	local okTotal, total = pcall(function() return UnitCastingDuration("target"):GetTotalDuration() end)
+	if okTotal then
+		parts[#parts + 1] = "cast time [" .. CapsOf(total) .. "] " .. CapsTry(state, capsNumberSinks, total)
+	end
+	return table.concat(parts, ", ")
+end
+
+local function CapsRunChecks(state, castId)
+	local parts = state.parts
+	local curve = state.curve
+	local powerType = UnitPowerType("player")
+
+	---One read handed to its sinks: the segment text, then "ok", "refused", or nil when nothing secret was tested.
+	local function Check(label, read, sinks)
+		local ok, value, sample = pcall(read)
+		if not ok then return label .. ": read failed (" .. CapsError(value) .. ")", "refused" end
+		if value == nil then return label .. ": nothing to read", nil end
+		-- A color is judged by one of its components.
+		local judged = value
+		if sample ~= nil then judged = sample end
+		local caps = CapsOf(judged)
+		if caps == "plain" then return label .. ": plain, not tested", nil end
+		local result = CapsTry(state, sinks, value)
+		return label .. " [" .. caps .. "]: " .. result, result == "ok" and "ok" or "refused"
+	end
+	local function Add(label, read, sinks)
+		parts[#parts + 1] = (Check(label, read, sinks))
+	end
+	---A curve's color the way the addon gets it today and, only when that is refused, the same value through ColorCurve:Evaluate.
+	local function AddColor(label, direct, throughEvaluate)
+		local text, verdict = Check(label, direct, capsColorSinks)
+		parts[#parts + 1] = text
+		if verdict == "refused" then
+			parts[#parts + 1] = (Check(label .. " through ColorCurve:Evaluate", throughEvaluate, capsColorSinks))
+		end
+	end
+
+	local powerCaps, capsError = CapsOf(UnitPower("player", powerType))
+	if powerCaps == "plain" then
+		parts[#parts + 1] = "cap checks from addon code: untested, power is plain"
+	elseif powerCaps == "caps unreadable" then
+		parts[#parts + 1] = "cap checks from addon code: REFUSED (" .. capsError .. ")"
+	else
+		parts[#parts + 1] = "cap checks from addon code: ok"
+	end
+
+	Add("power fill", function() return UnitPower("player", powerType) end, capsNumberSinks)
+	AddColor("power color curve",
+		function() local color = UnitPowerPercent("player", powerType, true, curve) return color, (color:GetRGBA()) end,
+		function() local color = curve:Evaluate(UnitPowerPercent("player", powerType, true)) return color, (color:GetRGBA()) end)
+	AddColor("health color curve",
+		function() local color = UnitHealthPercent("player", true, curve) return color, (color:GetRGBA()) end,
+		function() local color = curve:Evaluate(UnitHealthPercent("player", true)) return color, (color:GetRGBA()) end)
+
+	-- The cast's own cooldown, or the global cooldown when the cast has none.
+	local duration = nil
+	for _, id in ipairs({ castId, 61304 }) do
+		local ok, object = pcall(C_Spell.GetSpellCooldownDuration, id)
+		if duration == nil and ok and object ~= nil then
+			local okRemaining, remaining = pcall(object.GetRemainingDuration, object)
+			if okRemaining and IsSecret(remaining) then duration = object end
+		end
+	end
+	if duration == nil then
+		parts[#parts + 1] = "cooldown time: no secret cooldown to read"
+	else
+		AddColor("cooldown color curve",
+			function() local color = duration:EvaluateRemainingDuration(curve) return color, (color:GetRGBA()) end,
+			function() local color = curve:Evaluate(duration:GetRemainingDuration()) return color, (color:GetRGBA()) end)
+		Add("cooldown time fill", function() return duration:GetRemainingDuration() end, capsNumberSinks)
+	end
+
+	if state.chargeSpell == nil then
+		parts[#parts + 1] = "charge count: no charge spell on the action bars"
+	else
+		Add("charge count of " .. SpellName(state.chargeSpell) .. " fill", function() return C_Spell.GetSpellCharges(state.chargeSpell).currentCharges end, capsNumberSinks)
+	end
+	Add("cast count fill", function() return C_Spell.GetSpellCastCount(castId) end, capsNumberSinks)
+
+	Add("power text", function() return UnitPower("player", powerType) end, capsTextSinks)
+	Add("cast count text", function() return C_Spell.GetSpellCastCount(castId) end, capsTextSinks)
+	Add("primary stat text", function() return (UnitStat("player", 1)) end, capsTextSinks)
+end
+
+---The Cooldown Manager's items: whether their methods answer, and the first secret Tracked Bars value and the first
+---secret stack count, each handed to a fill. Looked at again on every later cast until both have turned up.
+local function CapsCooldownManager(state)
+	local items, readable, bars = 0, 0, {}
+	for _, name in ipairs(secretsViewers) do
+		pcall(function()
+			for item in _G[name].itemFramePool:EnumerateActive() do
+				items = items + 1
+				if pcall(item.IsShown, item) then readable = readable + 1 end
+				if name == "BuffBarCooldownViewer" then
+					local okValue, value = pcall(function() return item.Bar:GetValue() end)
+					local class = okValue and SecretClass(value) or "read refused"
+					bars[class] = (bars[class] or 0) + 1
+					if state.barValue == nil and okValue and IsSecret(value) then
+						state.barValue = "fill [" .. CapsOf(value) .. "]: " .. CapsTry(state, capsNumberSinks, value)
+					end
+				end
+				local okCount, count = pcall(function() return item.auraDataCached.applications end)
+				if state.stackCount == nil and okCount and IsSecret(count) then
+					state.stackCount = "fill [" .. CapsOf(count) .. "]: " .. CapsTry(state, capsNumberSinks, count)
+				end
+			end
+		end)
+	end
+	-- The method tally is the first look's; the bar tally is the last look's, the one that still found no secret value.
+	if state.itemMethods == nil then
+		state.itemMethods = string.format("Cooldown Manager item methods answer on %d of %d", readable, items)
+	end
+	state.bars = bars
+end
+
+capsFrame:SetScript("OnEvent", function(_, event, a, _, c)
+	local state = capsState
+	if state == nil or not InCombatLockdown() then return end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if c == nil or IsSecret(c) then return end
+		state.casts = state.casts + 1
+		if state.casts == capsChecksAtCast then
+			local ok, err = pcall(CapsRunChecks, state, c)
+			if not ok then
+				state.parts[#state.parts + 1] = "checks stopped early (" .. CapsError(err) .. ")"
+			end
+		end
+		if state.casts >= capsChecksAtCast and (state.barValue == nil or state.stackCount == nil) then
+			pcall(CapsCooldownManager, state)
+		end
+	elseif event == "UNIT_SPELLCAST_START" then
+		if state.targetCast == nil then
+			local ok, text = pcall(CapsTargetCast, state)
+			if not ok then
+				state.targetCast = "check failed (" .. CapsError(text) .. ")"
+			elseif text ~= nil then
+				state.targetCast = text
+			end
+		end
+	else
+		local key = (event == "SPELL_ACTIVATION_OVERLAY_SHOW" and "show " or "hide ") .. SecretClass(a)
+		state.overlays[key] = (state.overlays[key] or 0) + 1
+	end
+end)
+
+local function ToggleCapsLog()
+	if capsState == nil then
+		local version, build = GetBuildInfo()
+		local curve = C_CurveUtil.CreateColorCurve()
+		curve:SetType(Enum.LuaCurveType.Step)
+		curve:AddPoint(0, CreateColor(1, 0, 0, 1))
+		curve:AddPoint(0.5, CreateColor(0, 1, 0, 0.5))
+		local okSpell, chargeSpell = pcall(CapsFindChargeSpell)
+		if not okSpell then chargeSpell = nil end
+		CapsWidgets()
+		capsState = { build = version .. "." .. build, casts = 0, parts = {}, overlays = {}, errors = {}, curve = curve, chargeSpell = chargeSpell }
+		capsFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
+		capsFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+		capsFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		capsFrame:RegisterUnitEvent("UNIT_SPELLCAST_START", "target")
+		Chat(string.format("caps log ON (charge spell: %s). In combat with the Cooldown Manager shown, a Tracked Bars buff running, and a casting enemy targeted, cast at least %d times, spend a charge, and trigger a proc if you can, then /trbprobe caps again.",
+			chargeSpell ~= nil and SpellName(chargeSpell) or "none found", capsChecksAtCast))
+	else
+		capsFrame:UnregisterAllEvents()
+		local state = capsState
+		capsState = nil
+		if state.itemMethods ~= nil then
+			local parts = state.parts
+			parts[#parts + 1] = state.itemMethods
+			parts[#parts + 1] = "Cooldown Manager bar value " .. (state.barValue or ("never secret (Tracked Bars at the last look: " .. TallyText(state.bars) .. ")"))
+			parts[#parts + 1] = "Cooldown Manager stack count " .. (state.stackCount or "never secret")
+		end
+		local checks = #state.parts > 0 and table.concat(state.parts, " | ")
+			or string.format("checks did not run (needs %d casts in combat)", capsChecksAtCast)
+		local summary = string.format("caps (%s, %d casts in combat): %s | overlay ids in combat: %s | target cast: %s",
+			state.build, state.casts, checks, TallyText(state.overlays), state.targetCast or "none seen")
+		Chat(summary)
+		ShowResults("TRB Probe caps " .. date("%Y-%m-%d %H:%M:%S") .. "\n" .. summary:gsub(" | ", "\n"))
+	end
+end
+
+local validOptions = "/trbprobe caps, /trbprobe usable <spell ids>,/trbprobe procs <spell ids>, /trbprobe description <spell id>, /trbprobe stacks, /trbprobe tooltip <spell id>, /trbprobe charges <spell id>,/trbprobe auraduration,/trbprobe cdmitems,/trbprobe, /trbprobe swing, /trbprobe hits, /trbprobe swings, /trbprobe auras, /trbprobe crits, /trbprobe mana, /trbprobe secrets, /trbprobe cdmblock, /trbprobe casttime <spell id>"
 
 SLASH_TRBFOREVERPROBE1 = "/trbprobe"
 SlashCmdList["TRBFOREVERPROBE"] = function(msg)
@@ -1723,6 +2034,13 @@ SlashCmdList["TRBFOREVERPROBE"] = function(msg)
 		fn = RunAuraDuration
 	elseif option == "stacks" then
 		fn = RunStacks
+	elseif option == "caps" then
+		if capsState == nil and (hasanysecretcaps == nil or Enum.SecretCapability == nil) then
+			local version, build = GetBuildInfo()
+			print("|cFFFF0000TRB Forever Probe:|r caps needs a client with secret capabilities (12.2.0.71601 or later); this one is " .. version .. "." .. build .. ".")
+			return
+		end
+		fn = ToggleCapsLog
 	elseif option == "procs" then
 		local ids = {}
 		for id in (argument or ""):gmatch("%d+") do

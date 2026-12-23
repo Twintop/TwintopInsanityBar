@@ -26,6 +26,7 @@ local addonName, TRB = ...
 ---@field public read fun(): number? # Live value; may be secret, nil renders empty
 ---@field public format "percent"|"number" # percent rounds to the secondary precision; number uses short notation
 ---@field public integer boolean? # Whole number: options logic type INTEGER
+---@field public plainDigits boolean? # Prints as bare digits in and out of combat: the client holds it secret in combat and will not group or abbreviate it
 ---@field public secret boolean? # May hold a secret, so display only (default: the flavor's secretValues)
 ---@field public booleanCheck boolean? # A bare {$stat} check is meaningful
 
