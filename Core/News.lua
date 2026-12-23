@@ -22,6 +22,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1091](#1091) Improve bar update performance, primarily for segmented bars and for bars with an Overcap color.
 - [#1092](#1092) Improve threshold line update performance, primarily for custom threshold lines.
 - [#1093](#1093) Improve cast bar update performance, primarily for the player and pet cast bars.
+- [#1094](#1094) Improve bar text update performance, primarily each time your resource changes.
 
 ## Edit Mode
 

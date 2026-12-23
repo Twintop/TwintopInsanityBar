@@ -333,19 +333,15 @@ local function UpdateResourceValues()
 	if TRB.Data.character.specId == 1 then -- Balance
 		snapshotData.attributes.resource = snapshotData.attributes.astralPower
 		snapshotData.attributes.resourceModified = snapshotData.attributes.astralPowerModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.LunarPower, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 2 then -- Feral
 		snapshotData.attributes.resource = snapshotData.attributes.energy
 		snapshotData.attributes.resourceModified = snapshotData.attributes.energyModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Energy, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 3 then -- Guardian
 		snapshotData.attributes.resource = snapshotData.attributes.rage
 		snapshotData.attributes.resourceModified = snapshotData.attributes.rageModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Rage, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 4 then -- Restoration
 		snapshotData.attributes.resource = snapshotData.attributes.mana
 		snapshotData.attributes.resourceModified = snapshotData.attributes.manaModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Mana, true, CurveConstants.ScaleTo100)
 	end
 end
 

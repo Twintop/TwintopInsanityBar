@@ -45,8 +45,9 @@
 	Mode, and bars, nodes, icons, and refilling charges hiding, showing, and fading; it runs once per flavor.
 	bartext-refresh checks that the shared bar text refreshers, which skip what no enabled entry shows, write a stat, a
 	health or pet value, an idle timer bar's zero, and a cast's values the moment an entry shows them or the lookup tables
-	are replaced, that speed and combat time follow each change, and that an idle pass refreshes only while a cast, timer,
-	fade, totem, or Skyriding bar runs and once more as it ends; it runs once per flavor.
+	are replaced, that speed and combat time follow each change, that the resource's strings are built once after each power
+	event, and that an idle pass refreshes only while a cast, timer, fade, totem, or Skyriding bar runs and once more as it
+	ends; it runs once per flavor.
 	mounted-conditions checks the Mounted visibility conditions in the Live probe's states and TBC's, and that the Steady Flight
 	split evaluates exactly as before, runs once per save, splits old imports, and keeps presets linked; it runs once per flavor.
 	spell-usable checks that spells sharing an ID share one usability read, that a threshold line reads usability only

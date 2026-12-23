@@ -2420,12 +2420,12 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			keptKey, resourceKey, maxKey = "primary", "resource", "maxResourceUnmodified"
 		end
 		-- Mana primary (healer specs) is percent-based: the absolute mana max is huge and useless
-		-- as a slider scale. Use resourcePercent on a 0-100 scale; over/under still uses the
+		-- as a slider scale. Use the percent on a 0-100 scale; over/under still uses the
 		-- secret-safe Mana ColorCurve (resourceType stays a real PowerType).
 		if resourceType == Enum.PowerType.Mana then
 			maxValue = 100
 			resourceMaxValue = nil
-			currentValue = GetPlainNumber(attributes.resourcePercent, 0)
+			currentValue = GetPlainNumber(UnitPowerPercent("player", resourceType, true, CurveConstants.ScaleTo100), 0)
 		end
 	elseif baseKey == "secondary" then
 		local sub = FindContextSubTarget(classId, specId, "secondary", nodeKey, settings)
