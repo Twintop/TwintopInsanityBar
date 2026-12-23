@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 -- Elemental's talent choices for the usability checks, resolved in SwitchSpec right after the talents refresh.
@@ -256,17 +253,6 @@ local function FillSpellData_Restoration()
 	---@type TRB.Classes.SpellsData
 	specCache.shaman_restoration.spellsData:FillSpellData()
 	TRB.Classes.Mainline.Shaman.RestorationSpells.FillBarTextVariables(specCache.shaman_restoration)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -949,7 +935,6 @@ local function UpdateSnapshot()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
 	local currentTime = GetTime()
-	Character:UpdateSnapshot()
 
 	snapshots[spells.ascendance.id].buff:GetRemainingTime(currentTime)
 end
@@ -1548,15 +1533,6 @@ local function UpdateResourceBar()
 			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		end
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

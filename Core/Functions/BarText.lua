@@ -4235,7 +4235,7 @@ local function DrawBarText(displayText, screenOnly, visibilityRefresh)
 	-- Edit Mode shows every bar too, so nothing else has to ask about it.
 	local strataLevel = previewActive and GetBarTextStrata() or TRB.Data.settings.core.strata.level
 	local drawAll = visibilityRefresh or previewActive
-	local editEpoch = TRB.Functions.Settings:GetEditEpoch()
+	local editEpoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
 	if list.epoch ~= editEpoch then
 		list.epoch = editEpoch
 		ForgetSettings(list)

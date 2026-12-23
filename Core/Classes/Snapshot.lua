@@ -1224,7 +1224,46 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 
 	local id = self.parent.spell.buffId or self.parent.spell.spellId or self.parent.spell.id or nil
 	if id ~= nil then
-		if eventType == "SPELL_AURA_APPLIED" or eventType == "SPELL_AURA_REFRESH" or eventType == "SPELL_AURA_APPLIED_DOSE" then -- Gained buff
+		if eventType == nil or eventType == "" then
+			local aura
+			if unit == "player" then
+				aura = C_UnitAuras.GetPlayerAuraBySpellID(id)
+			else
+				aura = TRB.Functions.Aura:FindBuffById(id, unit)
+			end
+			-- A missing aura clears the buff at once; only a paused one can outlive it.
+			if aura == nil and not self.isPaused then
+				self:Reset()
+				return
+			end
+
+			local currentTime = GetTime()
+			local foundId, isSecret = ParseBuffData(self, aura)
+
+			-- Unreadable aura: keep whatever event-driven state we already had
+			if isSecret then
+				return
+			end
+
+			if self.currentlySimple then
+				if foundId == id then
+					self.isActive = true
+				else
+					self:Reset()
+				end
+			else
+				if self.endTime ~= nil and self.endTime > currentTime then
+					self.isActive = true
+					self:GetRemainingTime()
+
+					if self.hasTicks then
+						self:UpdateTicks()
+					end
+				else
+					self:Reset()
+				end
+			end
+		elseif eventType == "SPELL_AURA_APPLIED" or eventType == "SPELL_AURA_REFRESH" or eventType == "SPELL_AURA_APPLIED_DOSE" then -- Gained buff
 			self.isActive = true
 			local _, isSecret
 			if unit == "player" then
@@ -1255,40 +1294,6 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 
 			if self.hasTicks then
 				self:UpdateTicks()
-			end
-		elseif eventType == nil or eventType == "" then
-			local currentTime = GetTime()
-			local foundId = nil
-			local isSecret = false
-
-			if unit == "player" then
-				foundId, isSecret = ParseBuffData(self, C_UnitAuras.GetPlayerAuraBySpellID(id))
-			else
-				foundId, isSecret = ParseBuffData(self, TRB.Functions.Aura:FindBuffById(id, unit))
-			end
-
-			-- Unreadable aura: keep whatever event-driven state we already had
-			if isSecret then
-				return
-			end
-
-			if self.currentlySimple then
-				if foundId == id then
-					self.isActive = true
-				else
-					self:Reset()
-				end
-			else
-				if self.endTime ~= nil and self.endTime > currentTime then
-					self.isActive = true
-					self:GetRemainingTime()
-
-					if self.hasTicks then
-						self:UpdateTicks()
-					end
-				else
-					self:Reset()
-				end
 			end
 		end
 	end

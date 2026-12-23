@@ -607,14 +607,16 @@ end
 ---@return string?
 local function GetDisplayedKey()
 	local character = TRB.Data.character
-	if character == nil or character.compositeKey == nil then
+	local own = character ~= nil and character.compositeKey or nil
+	if own == nil then
 		return nil
 	end
+	local displayed = TRB.Functions.Class:GetActiveDisplayCompositeKey()
 	-- Edit Mode and Preview Mode place the character's own bars, whatever its form.
-	if TRB.Functions.EditMode:IsShowingAllBars() then
-		return character.compositeKey
+	if displayed == nil or displayed == own or TRB.Functions.EditMode:IsShowingAllBars() then
+		return own
 	end
-	return TRB.Functions.Class:GetActiveDisplayCompositeKey() or character.compositeKey
+	return displayed
 end
 
 ---Whether a specialization's bars are the ones being drawn.

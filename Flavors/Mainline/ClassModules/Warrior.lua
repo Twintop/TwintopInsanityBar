@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 local thresholdBar = TRB.Classes.ThresholdBar:New()
@@ -240,26 +237,6 @@ local function FillSpellData_Protection()
 	TRB.Classes.Mainline.Warrior.ProtectionSpells.FillBarTextVariables(specCache.warrior_protection)
 end
 
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-
-	if TRB.Data.character.specId == 1 then
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-end
-
 local function ConstructResourceBar(settings)
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
@@ -455,7 +432,6 @@ local function RefreshLookupData_Fury()
 	local specSettings = TRB.Data.settings.warrior.fury
 	local sharedSettings = TRB.Data.specCache["warrior_fury"].settings
 	local _
-	local currentTime = GetTime()
 
 	local lookup = TRB.Data.lookup or {}
 	local lookupLogic = TRB.Data.lookupLogic or {}
@@ -911,7 +887,6 @@ end
 
 local function UpdateSnapshot()
 	local currentTime = GetTime()
-	Character:UpdateSnapshot()
 	
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells|TRB.Classes.Mainline.Warrior.FurySpells|TRB.Classes.Mainline.Warrior.ProtectionSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -922,7 +897,6 @@ local function UpdateSnapshot()
 end
 
 local function UpdateSnapshot_DPS()
-	local currentTime = GetTime()
 	UpdateSnapshot()
 	
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells|TRB.Classes.Mainline.Warrior.FurySpells]]
@@ -933,7 +907,6 @@ local function UpdateSnapshot_DPS()
 end
 
 local function UpdateSnapshot_Arms()
-	local currentTime = GetTime()
 	UpdateSnapshot_DPS()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells]]
@@ -1563,15 +1536,6 @@ local function UpdateResourceBar()
 		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

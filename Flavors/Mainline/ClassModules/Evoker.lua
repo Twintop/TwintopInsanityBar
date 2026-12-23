@@ -15,9 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 Global_TwintopResourceBar = {}
@@ -285,27 +282,6 @@ local function UpdateEssenceTiming()
 	end
 	TRB.Data.snapshotData.attributes.essencePartial = effectivePartial
 	essenceTiming.previousPartial = rawPartial
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	
-	if TRB.Data.character.specId == 1 then -- Devastation
-	elseif TRB.Data.character.specId == 2 then -- Preservation
-	elseif TRB.Data.character.specId == 3 then -- Augmentation
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function ConstructResourceBar(settings)
@@ -889,11 +865,6 @@ function TRB.Functions.Class:DisableEvents()
 	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	local currentTime = GetTime()
-end
-
 ---Refreshes Essence Burst from the Cooldown Manager. All 3 specs share the proc under their own
 ---buff id, so the caller supplies its spell data.
 ---@param spells TRB.Classes.Mainline.Evoker.DevastationSpells|TRB.Classes.Mainline.Evoker.PreservationSpells|TRB.Classes.Mainline.Evoker.AugmentationSpells
@@ -992,17 +963,12 @@ local function UpdateEbonMight(spells)
 end
 
 local function UpdateSnapshot_Devastation()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.DevastationSpells]]
-
-	local currentTime = GetTime()
 
 	UpdateEssenceBurst(spells)
 end
 
 local function UpdateSnapshot_Preservation()
-	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.PreservationSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
 	local snapshots = TRB.Data.snapshotData.snapshots
@@ -1011,12 +977,9 @@ local function UpdateSnapshot_Preservation()
 end
 
 local function UpdateSnapshot_Augmentation()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.AugmentationSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
 	local snapshots = TRB.Data.snapshotData.snapshots
-
-	local currentTime = GetTime()
 
 	UpdateEssenceBurst(spells)
 
@@ -1419,15 +1382,6 @@ local function UpdateResourceBar()
 		TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "essence", snapshotData.attributes.resource2)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

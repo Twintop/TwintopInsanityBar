@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 ---@type TRB.Classes.Talents
 local talents
 
@@ -246,17 +243,6 @@ end
 
 local function UpdateCastingResourceFinal()
 	TRB.Data.snapshotData.casting.resourceFinal = TRB.Data.snapshotData.casting.resourceRaw
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -748,14 +734,6 @@ end
 local spellEventFrame = CreateFrame("Frame")
 spellEventFrame:SetScript("OnEvent", HunterEvent)
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.HunterBaseSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-end
-
 local function UpdateDarkRanger()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells|TRB.Classes.Mainline.Hunter.MarksmanshipSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -763,7 +741,6 @@ local function UpdateDarkRanger()
 end
 
 local function UpdateSnapshot_BeastMastery()
-	UpdateSnapshot()
 	UpdateDarkRanger()
 	
 	local currentTime = GetTime()
@@ -775,7 +752,6 @@ local function UpdateSnapshot_BeastMastery()
 end
 
 local function UpdateSnapshot_Marksmanship()
-	UpdateSnapshot()
 	UpdateDarkRanger()
 
 	local currentTime = GetTime()
@@ -803,8 +779,6 @@ local function UpdateSnapshot_Marksmanship()
 end
 
 local function UpdateSnapshot_Survival()
-	UpdateSnapshot()
-
 	local currentTime = GetTime()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.SurvivalSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -1156,15 +1130,6 @@ local function UpdateResourceBar()
 		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		refreshText = Bar:UpdatePetBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

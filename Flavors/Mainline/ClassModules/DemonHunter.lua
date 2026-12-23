@@ -15,9 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 local thresholdBar = TRB.Classes.ThresholdBar:New()
@@ -220,15 +217,6 @@ local function FillSpellData_Devourer()
 	local spells = specCache.demonhunter_devourer.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
 
 	TRB.Classes.Mainline.DemonHunter.DevourerSpells.FillBarTextVariables(specCache.demonhunter_devourer)
-end
-
-local function RefreshTargetTracking()
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -881,7 +869,6 @@ local spellEventFrame = CreateFrame("Frame")
 spellEventFrame:SetScript("OnEvent", DemonHunterEvent)
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	local currentTime = GetTime()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DemonHunter.HavocSpells|TRB.Classes.Mainline.DemonHunter.VengeanceSpells|TRB.Classes.Mainline.DemonHunter.DevourerSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
@@ -1473,15 +1460,6 @@ local function UpdateResourceBar()
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

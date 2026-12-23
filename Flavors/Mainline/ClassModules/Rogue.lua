@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local function CoupDeGraceEvent(self, event, ...)
 	if event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
 		local baseSpellID, overrideSpellID = ...
@@ -344,24 +341,6 @@ end
 local function UpdateCastingResourceFinal()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	
-	if TRB.Data.character.specId == 1 then -- Assassination
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then -- Outlaw
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then -- Outlaw
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -866,24 +845,7 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	--[[local spells = TRB.Data.spellsData.spells --[@as TRB.Classes.Mainline.Rogue.RogueBaseSpells]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local currentTime = GetTime()]]
-end
-
-local function UpdateSnapshot_Assassination()
-	UpdateSnapshot()
-	--[[local spells = TRB.Data.spellsData.spells --[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local currentTime = GetTime()]]
-end
-
 local function UpdateSnapshot_Outlaw()
-	UpdateSnapshot()
 	local outcome = TRB.Data.snapshotData.attributes.rollTheBonesOutcome --[[@as TRB.Classes.SpellBase?]]
 	if outcome ~= nil then
 		local buff = TRB.Data.snapshotData.snapshots[outcome.id].buff
@@ -896,14 +858,6 @@ local function UpdateSnapshot_Outlaw()
 	--[[local spells = TRB.Data.spellsData.spells --[@as TRB.Classes.Mainline.Rogue.OutlawSpells]
 	---@type table<integer, TRB.Classes.Snapshot>
 	local snapshots = TRB.Data.snapshotData.snapshots]]
-end
-
-local function UpdateSnapshot_Subtlety()
-	UpdateSnapshot()
-	--[[local spells = TRB.Data.spellsData.spells --[@as TRB.Classes.Mainline.Rogue.SubtletySpells]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local currentTime = GetTime()]]
 end
 
 ---Processes Combo Point threshold audio cues for any Rogue spec
@@ -1015,7 +969,6 @@ local scratch = {
 }
 
 local function UpdateResourceBar()
-	local currentTime = GetTime()
 	local refreshText = false
 	local coreSettings = TRB.Data.settings.core
 	local classSettings = TRB.Data.settings.rogue
@@ -1039,7 +992,6 @@ local function UpdateResourceBar()
 	if TRB.Data.character.specId == 1 then
 		local specSettings = classSettings.assassination
 		local specCacheSettings = TRB.Data.specCache.rogue_assassination.settings
-		UpdateSnapshot_Assassination()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
 		local stealthViaBuff = snapshots[spells.subterfuge.id].buff.isActive
 		local stealthActive = TRB.Data.character.isStealthed == true or stealthViaBuff
@@ -1199,7 +1151,6 @@ local function UpdateResourceBar()
 	elseif TRB.Data.character.specId == 3 then
 		local specSettings = classSettings.subtlety
 		local specCacheSettings = TRB.Data.specCache.rogue_subtlety.settings
-		UpdateSnapshot_Subtlety()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
 		local stealthViaBuff = snapshots[spells.subterfuge.id].buff.isActive or snapshots[spells.shadowDance.id].buff.isActive
 		local stealthActive = stealthViaBuff or TRB.Data.character.isStealthed == true
@@ -1276,15 +1227,6 @@ local function UpdateResourceBar()
 		ProcessComboPointAudioCues(specSettings)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

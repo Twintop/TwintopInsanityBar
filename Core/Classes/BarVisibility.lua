@@ -233,6 +233,8 @@ TRB.Functions.BarVisibility.dirtyToken = 0
 TRB.Functions.BarVisibility.lastAppliedToken = -1
 -- When true, at least one bar is mid-fade and needs per-tick interpolation.
 TRB.Functions.BarVisibility.fading = false
+-- When true, the last pass is still on screen with nothing marked since, so the next one has nothing to do.
+TRB.Functions.BarVisibility.settled = false
 -- When true, at least one bar has a resource/health threshold curve active.
 -- Character.lua checks this to MarkCurveDirty on resource/health changes.
 TRB.Functions.BarVisibility.hasResourceCurve = false
@@ -737,6 +739,7 @@ end
 ---  per-bar visibility settings, talent gates, maxResource2.
 function TRB.Functions.BarVisibility:MarkDirty()
 	self.dirtyToken = self.dirtyToken + 1
+	self.settled = false
 end
 
 ---Returns true if a re-evaluation is needed (inputs have changed since last ProcessBars).
@@ -767,6 +770,19 @@ function TRB.Functions.BarVisibility:MarkCurveDirty()
 		return
 	end
 	self.curveDirty = true
+	self.settled = false
+end
+
+---Has Bar:HideResourceBar look again without marking anything, for what it reads itself: a render transition, or every
+---bar being placed.
+function TRB.Functions.BarVisibility:Unsettle()
+	self.settled = false
+end
+
+---Records whether the pass that just ran left nothing to fade or apply, so Bar:HideResourceBar has nothing to do until
+---the next mark.
+function TRB.Functions.BarVisibility:Settle()
+	self.settled = not self.fading and not self.curveDirty and self.dirtyToken == self.lastAppliedToken
 end
 
 ---The HideResourceBar gate: true when a full ProcessBars pass is needed. A value change alone re-applies

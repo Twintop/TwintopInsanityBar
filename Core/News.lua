@@ -23,6 +23,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1092](#1092) Improve threshold line update performance, primarily for custom threshold lines.
 - [#1093](#1093) Improve cast bar update performance, primarily for the player and pet cast bars.
 - [#1094](#1094) Improve bar text update performance, primarily each time your resource changes.
+- [#1095](#1095) Improve overall update performance, primarily while nothing is changing.
 
 ## Edit Mode
 
