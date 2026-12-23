@@ -112,6 +112,25 @@ function M.Install(ctx, options)
 	end
 end
 
+---Compares OtherBars' two whole-module answers with its bars asked one at a time, on every call.
+---@param OtherBars table
+---@return fun() compare
+---@return { agrees: boolean, idle: boolean, active: boolean, fading: boolean } seen # Whether they always agreed, and the states that came up
+function M.WatchOtherBars(OtherBars)
+	local seen = { agrees = true, idle = false, active = false, fading = false }
+	return function()
+		local isActive = OtherBars:GetTimerValues("fiveSecondRule") ~= nil or OtherBars:IsRangedShotPending()
+		local isFading = false
+		for _, entry in ipairs(OtherBars:GetBars()) do
+			isActive = isActive or OtherBars:IsBarActive(entry.key)
+			isFading = isFading or OtherBars:IsFadingOut(entry.key)
+		end
+		seen.agrees = seen.agrees and OtherBars:HasActiveTimer() == isActive and OtherBars:IsAnyFadingOut() == isFading
+		seen.idle = seen.idle or not (isActive or isFading)
+		seen.active, seen.fading = seen.active or isActive, seen.fading or isFading
+	end, seen
+end
+
 ---Builds every nav section's tab strip, which the options build only when a section is first shown.
 ---@param TRB table
 function M.BuildAllSections(TRB)

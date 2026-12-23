@@ -1051,20 +1051,28 @@ function TRB.Functions.Skyriding:EnsureIdleState()
 	SyncUpdater()
 end
 
+-- Whether any Skyriding bar was on screen, and the bars and visibility version that was found with.
+local rendering = { isRendering = false, barGroups = nil, version = nil }
+
 ---Whether any Skyriding bar is on screen. Its anchored bar text depends on this.
 ---@return boolean
 function TRB.Functions.Skyriding:IsRendering()
 	local barGroups = TRB.Frames.barGroups
-	if barGroups == nil then
-		return false
-	end
-	for _, barKey in ipairs(BAR_KEYS) do
-		local group = barGroups[barKey]
-		if group ~= nil and group.isVisible then
-			return true
+	local version = TRB.Classes.BarGroup.visibilityVersion
+	if rendering.version ~= version or rendering.barGroups ~= barGroups then
+		local isRendering = false
+		if barGroups ~= nil then
+			for _, barKey in ipairs(BAR_KEYS) do
+				local group = barGroups[barKey]
+				if group ~= nil and group.isVisible then
+					isRendering = true
+					break
+				end
+			end
 		end
+		rendering.isRendering, rendering.barGroups, rendering.version = isRendering, barGroups, version
 	end
-	return false
+	return rendering.isRendering
 end
 
 ---Whether a Skyriding bar is fading out, which holds its anchored text on its last value.

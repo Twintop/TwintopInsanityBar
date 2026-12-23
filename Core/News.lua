@@ -16,6 +16,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1065](#1065) Improve resource bar update performance while no Border Glow is active.
 - [#1083](#1083) Update LibEditMode to version 20.
 - [#1087](#1087) Improve bar text update performance, primarily in combat for text whose values aren't changing.
+- [#1088](#1088) Improve bar text update performance, primarily while no cast bar, Timer Bar, pet, or totem is active.
 
 ## Edit Mode
 

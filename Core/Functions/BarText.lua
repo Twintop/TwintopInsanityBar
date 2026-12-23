@@ -75,6 +75,8 @@ local refresherGroupOf = {}
 -- Set by BuildActiveVariableSet: whether an enabled entry uses a self-driven variable, and per refresher group, one of its own.
 local selfDrivenVarInUse = true
 local refresherGroupsInUse = nil
+-- Stands in for refresherGroupsInUse until the active set is built, when every refresher runs.
+local ALL_REFRESHER_GROUPS = { castbar = true, petCastbar = true, targetCastbar = true, otherBars = true, pet = true, totems = true, customBars = true }
 
 -- Which of the above keys target the side icon frame rather than the bar itself.
 local castbarIconAnchors = {
@@ -819,7 +821,8 @@ local maxEngineFailures = 3
 -- What the bar text passes draw from; nil builds it again on the next pass, and with it what every entry last drew.
 ---@type TRB.Classes.BarTextDisplayList?
 local displayList = nil
--- Set when the active variables change: the shared refreshers skip what nothing shows, so each writes everything again.
+-- Set when the active variables change, as the shared refreshers skip what nothing shows, or when the lookup tables are
+-- replaced: each refresher writes everything again.
 local refreshersStale = true
 
 ---Returns true if the value or color has changed for this key, indicating the
@@ -2628,8 +2631,9 @@ end
 
 -- $inCombat's text by combat state; anything else falls back to tostring, as before.
 local inCombatTexts = { [true] = "true", [false] = "false" }
--- The stats and health versions last copied into which lookup tables.
-local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil }
+-- What the shared values were last written from, and the tables they went into: the stats and health versions, the speed
+-- percent (false before the first), and the combat second.
+local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil, speed = false, combatSecond = nil }
 
 -- "%.Nf" strings memoized by precision so per-tick refreshes skip rebuilding them.
 local precisionFormatCache = {}
@@ -2666,16 +2670,15 @@ local otherBarsLookupWasActive = true
 local petLookupWasActive = true
 local totemLookupWasActive = true
 local skyridingLookupWasActive = true
--- The latches assume their idle writes are still present, but SwitchSpec replaces lookupLogic
--- wholesale. Tracked here so RefreshLookupDataBase can re-arm them on a rebuild.
-local lastLookupLogicTable = nil
 
----Whether an enabled entry uses one of a satellite refresher's variables, or the active set isn't built yet. A skipped
----refresher leaves its latch alone, so its idle values stay accurate for when an entry uses them again.
----@param group string # A refresherGroupOf value
----@return boolean
-local function IsRefresherInUse(group)
-	return TRB.Data.activeVariables == nil or refresherGroupsInUse == nil or refresherGroupsInUse[group] == true
+---The satellite refreshers whose variables an enabled entry uses: all of them until the active set is built. A skipped
+---one leaves its latch alone, so its idle values stay accurate for when an entry uses them again.
+---@return table<string, boolean> # By refresherGroupOf value
+local function GetRefreshersInUse()
+	if TRB.Data.activeVariables == nil or refresherGroupsInUse == nil then
+		return ALL_REFRESHER_GROUPS
+	end
+	return refresherGroupsInUse
 end
 
 ---Refreshes one cast bar's lookup variables from its model. Its pushback formats with latencyPrecision when
@@ -2683,25 +2686,18 @@ end
 ---@param unit table # A castbarLookupUnits entry
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 local function RefreshCastbarUnitLookupData(unit, settings)
-	if not IsRefresherInUse(unit.modelKey) then
-		return
-	end
 	local castbar = TRB.Data[unit.modelKey]
 	local isActive = castbar ~= nil and castbar:IsActive()
 	if not isActive and not unit.wasActive then
 		return
 	end
 	unit.wasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
 	---@type TRB.Classes.Settings.CastbarBar?
 	local castbarSettings = settings and settings.bars and settings.bars[unit.modelKey]
-	local castTimeFormat = GetPrecisionFormat((castbarSettings and castbarSettings.castTimePrecision) or 1)
-	local durationFormat = GetPrecisionFormat((castbarSettings and castbarSettings.durationPrecision) or 1)
-	local latencyFormat = GetPrecisionFormat((castbarSettings and castbarSettings.latencyPrecision) or 1)
-	local pushbackFormat = unit.latency ~= nil and latencyFormat or durationFormat
+	local castTimePrecision = castbarSettings and castbarSettings.castTimePrecision or 1
+	local durationPrecision = castbarSettings and castbarSettings.durationPrecision or 1
+	local latencyPrecision = castbarSettings and castbarSettings.latencyPrecision or 1
 	if unit.icon ~= nil then
 		lookup[unit.icon] = ""
 	end
@@ -2734,7 +2730,7 @@ local function RefreshCastbarUnitLookupData(unit, settings)
 			castSpellName = castSpellName ~= "" and (castSpellName .. " " .. progress) or progress
 		end
 	end
-	lookup[unit.remaining] = castTime > 0 and string.format(castTimeFormat, castRemaining) or ""
+	lookup[unit.remaining] = castTime > 0 and string.format(GetPrecisionFormat(castTimePrecision), castRemaining) or ""
 	lookupLogic[unit.remaining] = castRemaining
 
 	-- Everything else holds through a cast, so it is written only when one of its inputs changes.
@@ -2742,15 +2738,17 @@ local function RefreshCastbarUnitLookupData(unit, settings)
 	if written.lookup == lookup and written.castTime == castTime
 		and written.pushback == castPushback and written.latency == castLatency and written.spellName == castSpellName
 		and written.spellId == castSpellId and written.isCasting == isCasting and written.notInterruptible == notInterruptible
-		and written.durationFormat == durationFormat and written.latencyFormat == latencyFormat then
+		and written.durationPrecision == durationPrecision and written.latencyPrecision == latencyPrecision then
 		return
 	end
 	written.lookup = lookup
 	written.castTime, written.pushback, written.latency = castTime, castPushback, castLatency
 	written.spellName, written.spellId = castSpellName, castSpellId
 	written.isCasting, written.notInterruptible = isCasting, notInterruptible
-	written.durationFormat, written.latencyFormat = durationFormat, latencyFormat
+	written.durationPrecision, written.latencyPrecision = durationPrecision, latencyPrecision
 
+	local durationFormat, latencyFormat = GetPrecisionFormat(durationPrecision), GetPrecisionFormat(latencyPrecision)
+	local pushbackFormat = unit.latency ~= nil and latencyFormat or durationFormat
 	lookup[unit.time] = castTime > 0 and string.format(durationFormat, castTime) or ""
 	lookup[unit.pushback] = castTime > 0 and string.format(pushbackFormat, castPushback) or ""
 	lookup[unit.spellName] = castSpellName
@@ -2782,9 +2780,13 @@ end
 ---the remaining time uses castTimePrecision, the total uses durationPrecision, and the player's
 ---$castLatency/$castPushback use latencyPrecision. All values are seconds ($castLatencyMs is whole milliseconds).
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase? # Active spec settings (for the bars' precision fields)
-function TRB.Functions.BarText:RefreshCastbarLookupData(settings)
-	for _, unit in ipairs(castbarLookupUnits) do
-		RefreshCastbarUnitLookupData(unit, settings)
+---@param inUse table<string, boolean> # The refresher groups in use, of which each of these bars is one
+function TRB.Functions.BarText:RefreshCastbarLookupData(settings, inUse)
+	for i = 1, #castbarLookupUnits do
+		local unit = castbarLookupUnits[i]
+		if inUse[unit.modelKey] then
+			RefreshCastbarUnitLookupData(unit, settings)
+		end
 	end
 end
 
@@ -2795,22 +2797,12 @@ end
 ---arithmetic/comparison conditional engine.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
-	if not IsRefresherInUse("targetCastbar") then
-		return
-	end
-	local isActive = false
-	for _, u in ipairs(targetCastbarLookupUnits) do
-		local m = TRB.Data[u.modelKey]
-		if m ~= nil and m:IsActive() then
-			isActive = true
-			break
-		end
-	end
+	local target, focus = TRB.Data.targetCastbar, TRB.Data.focusCastbar
+	local isActive = (target ~= nil and target:IsActive()) or (focus ~= nil and focus:IsActive())
 	if not isActive and not targetCastbarLookupWasActive then
 		return
 	end
 	targetCastbarLookupWasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
 	local lookup = TRB.Data.lookup
 	for _, u in ipairs(targetCastbarLookupUnits) do
 		local model = TRB.Data[u.modelKey]
@@ -2854,33 +2846,29 @@ end
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	--Spec specific implementations also needed. This is general/cross-spec data
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
-	
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-
-	TRB.Data.prevLookupState = TRB.Data.prevLookupState or {}
-	local prevState = TRB.Data.prevLookupState
-	local lookupChanged = TRB.Functions.BarText.LookupChanged
+	local data = TRB.Data
+	local snapshotData = data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local lookup, lookupLogic = data.lookup, data.lookupLogic
+	data.prevLookupState = data.prevLookupState or {}
 
 	-- Read each stat bucket that hasn't been read since it was last invalidated (or ever).
+	local character = TRB.Functions.Character
 	local attributes = snapshotData.attributes
 	if attributes.primaryRefresh ~= false then
-		TRB.Functions.Character:UpdatePrimaryStatsSnapshot()
+		character:UpdatePrimaryStatsSnapshot()
 	end
 	if attributes.secondaryRefresh ~= false then
-		TRB.Functions.Character:UpdateSecondaryStatsSnapshot()
+		character:UpdateSecondaryStatsSnapshot()
 	end
 
 	-- Stats and health change only when Character reads them, which bumps their versions; a spec switch can also
 	-- replace the lookup tables.
-	local character = TRB.Functions.Character
 	local written = baseWritten
 	if written.lookup ~= lookup or written.lookupLogic ~= lookupLogic then
 		written.lookup, written.lookupLogic = lookup, lookupLogic
-		written.stats, written.health = nil, nil
+		written.stats, written.health, written.speed, written.combatSecond = nil, nil, false, nil
+		-- The refreshers' idle latches assume what they last wrote is still there.
+		refreshersStale = true
 	end
 
 	-- Stats: pre-formatted strings from UpdateStatsSnapshot for display, raw values for the logic side.
@@ -2924,12 +2912,15 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	end
 
 	-- Speed has no event, so it is read on every refresh that shows it. A secret speed can't be made a percent, so its text is empty.
-	local activeVars = TRB.Data.activeVariables
+	local activeVars = data.activeVariables
 	if activeVars == nil or activeVars["$movementSpeed"] or activeVars["$skyridingSpeed"] then
-		local _, speedPercent = TRB.Functions.Character:GetMovementSpeed()
-		local speedText = speedPercent ~= nil and string.format("%.0f", speedPercent) or ""
-		for var in pairs(speedVariables) do
-			lookup[var] = speedText
+		local _, speedPercent = character:GetMovementSpeed()
+		if written.speed ~= speedPercent then
+			written.speed = speedPercent
+			local speedText = speedPercent ~= nil and string.format("%.0f", speedPercent) or ""
+			for var in pairs(speedVariables) do
+				lookup[var] = speedText
+			end
 		end
 	end
 
@@ -2944,14 +2935,17 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	end
 
 	--$inCombatTime
+	local characterData = data.character
+	local inCombat, combatStartTime = characterData.inCombat, characterData.combatStartTime
 	local _inCombatTime = 0
-	if TRB.Data.character.inCombat and TRB.Data.character.combatStartTime ~= nil then
-		_inCombatTime = GetTime() - TRB.Data.character.combatStartTime
+	if inCombat and combatStartTime ~= nil then
+		_inCombatTime = GetTime() - combatStartTime
 	end
 	lookupLogic["$inCombatTime"] = _inCombatTime
 	-- Floor to seconds so we only reformat once per second instead of every tick
 	local _inCombatTimeSeconds = math.floor(_inCombatTime)
-	if lookupChanged(prevState, "$inCombatTime", _inCombatTimeSeconds) then
+	if written.combatSecond ~= _inCombatTimeSeconds then
+		written.combatSecond = _inCombatTimeSeconds
 		if _inCombatTime > 0 then
 			local minutes = math.floor(_inCombatTime / 60)
 			local seconds = _inCombatTimeSeconds - (minutes * 60)
@@ -2961,20 +2955,15 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 		end
 	end
 	--#castingIcon
-	local castingIcon = snapshotData.casting.icon or ""
-	local castingAmount = snapshotData.casting.resourceFinal or 0
+	local casting = snapshotData.casting
 
-	local inCombat = TRB.Data.character.inCombat
 	local inCombatText = inCombatTexts[inCombat] or tostring(inCombat)
 	lookup["$inCombat"] = inCombatText
-	lookup["#casting"] = castingIcon
+	lookup["#casting"] = casting.icon or ""
 
 	lookupLogic["$inCombat"] = inCombatText
 
-	-- A spec change replaces lookupLogic wholesale, stranding the idle latches. Re-arm on identity
-	-- change rather than depending on SwitchSpec call order.
-	if TRB.Data.lookupLogic ~= lastLookupLogicTable or refreshersStale then
-		lastLookupLogicTable = TRB.Data.lookupLogic
+	if refreshersStale then
 		refreshersStale = false
 		for _, unit in ipairs(castbarLookupUnits) do
 			unit.wasActive = true
@@ -2990,19 +2979,35 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 
 	-- Castbar variables live in their own function so the isolated castbar bar text path can refresh
 	-- them independently of this class-driven (combat/isTracking-gated) refresh.
-	TRB.Functions.BarText:RefreshCastbarLookupData(settings)
-	TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
-	TRB.Functions.BarText:RefreshOtherBarsLookupData(settings)
-	TRB.Functions.BarText:RefreshPetLookupData(settings)
-	TRB.Functions.BarText:RefreshTotemLookupData()
-	TRB.Functions.BarText:RefreshCustomBarLookupData()
-	TRB.Functions.BarText:RefreshSkyridingLookupData()
+	local inUse = GetRefreshersInUse()
+	self:RefreshCastbarLookupData(settings, inUse)
+	if inUse.targetCastbar then
+		self:RefreshTargetCastbarLookupData(settings)
+	end
+	if inUse.otherBars then
+		self:RefreshOtherBarsLookupData(settings)
+	end
+	if inUse.pet then
+		self:RefreshPetLookupData(settings)
+	end
+	if inUse.totems then
+		self:RefreshTotemLookupData()
+	end
+	self:RefreshCustomBarLookupData()
+	self:RefreshSkyridingLookupData()
 
-	Global_TwintopResourceBar = Global_TwintopResourceBar or {}
-
-	Global_TwintopResourceBar.resource = Global_TwintopResourceBar.resource or {}
-	Global_TwintopResourceBar.resource.resource = snapshotData.attributes.resource-- or 0
-	Global_TwintopResourceBar.resource.casting = castingAmount
+	local shared = Global_TwintopResourceBar
+	if shared == nil then
+		shared = {}
+		Global_TwintopResourceBar = shared
+	end
+	local resource = shared.resource
+	if resource == nil then
+		resource = {}
+		shared.resource = resource
+	end
+	resource.resource = attributes.resource-- or 0
+	resource.casting = casting.resourceFinal or 0
 end
 
 -- The lookup tables the pet text was last written into.
@@ -3019,9 +3024,6 @@ local petVars = {
 ---as formatted strings, and with no pet every one renders empty.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshPetLookupData(settings)
-	if not IsRefresherInUse("pet") then
-		return
-	end
 	local attributes = TRB.Data.snapshotData.attributes
 	local state = attributes.petState or "none"
 	local hasPet = state ~= "none"
@@ -3029,23 +3031,21 @@ function TRB.Functions.BarText:RefreshPetLookupData(settings)
 		return
 	end
 	petLookupWasActive = hasPet
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
 	-- Pet values only change on a pet read; a spec switch can also replace the tables.
 	local version = TRB.Functions.Character.petValuesVersion
-	if version == petWrittenVersion and lookup == petWrittenLookup and TRB.Data.lookupLogic == petWrittenLookupLogic then
+	if version == petWrittenVersion and lookup == petWrittenLookup and lookupLogic == petWrittenLookupLogic then
 		return
 	end
 	petWrittenVersion = version
 	petWrittenLookup = lookup
-	petWrittenLookupLogic = TRB.Data.lookupLogic
+	petWrittenLookupLogic = lookupLogic
 
 	for var in pairs(petVars) do
 		lookup[var] = ""
 	end
 	lookup["$petState"] = state
-	TRB.Data.lookupLogic["$petState"] = state
+	lookupLogic["$petState"] = state
 
 	if not hasPet then
 		return
@@ -3078,16 +3078,12 @@ end
 ---Refreshes the totem variables from the slots. Names, times, and icons may be secret, so they reach only `lookup`,
 ---through nil tests and engine formatting; an empty slot renders empty.
 function TRB.Functions.BarText:RefreshTotemLookupData()
-	if not IsRefresherInUse("totems") then
-		return
-	end
 	local totems = TRB.Functions.Totems
 	local isActive = totems:GetActiveCount() > 0
 	if not isActive and not totemLookupWasActive then
 		return
 	end
 	totemLookupWasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
 	local lookup = TRB.Data.lookup
 	-- A spec switch replaces the table, so every slot is written again.
 	if totemWrittenLookup ~= lookup then
@@ -3144,7 +3140,7 @@ function TRB.Functions.BarText:RefreshCustomBarLookupData()
 	if TRB.Data.barTextVariables.values ~= boundBarValues then
 		InjectBoundBarVariables()
 	end
-	if not IsRefresherInUse("customBars") then
+	if not GetRefreshersInUse().customBars then
 		return
 	end
 	TRB.Functions.CustomBars:WriteLookup(lookup)
@@ -3217,24 +3213,17 @@ end
 ---for the mirror timers. An idle bar reads 0 in its own format, but a bare {$var}[...] gate still hides.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshOtherBarsLookupData(settings)
-	if not IsRefresherInUse("otherBars") then
-		return
-	end
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
-	-- Static, so written ahead of the idle latch.
-	for var, label in pairs(swingLocaleVars) do
-		lookup[var] = label
-		lookupLogic[var] = label
-	end
-
 	local isActive = TRB.Functions.OtherBars:HasActiveTimer()
 	if not isActive and not otherBarsLookupWasActive then
 		return
 	end
 	otherBarsLookupWasActive = isActive
+
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
+	for var, label in pairs(swingLocaleVars) do
+		lookup[var] = label
+		lookupLogic[var] = label
+	end
 
 	local activeVars = TRB.Data.activeVariables
 	for _, entry in ipairs(TRB.Functions.OtherBars:GetBars()) do
@@ -3334,17 +3323,13 @@ function TRB.Functions.BarText:RefreshSkyridingLookupData()
 	if TRB.Flavor.skyriding == nil then
 		return
 	end
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
-	local skyriding = TRB.Functions.Skyriding
-
 	local isActive = IsSkyridingTextLive()
 	if not isActive and not skyridingLookupWasActive then
 		return
 	end
 	skyridingLookupWasActive = isActive
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
+	local skyriding = TRB.Functions.Skyriding
 
 	-- A spec switch replaces both tables, so everything is written again.
 	local written = skyridingWritten
@@ -3695,7 +3680,7 @@ for var in pairs(totemVars) do
 	selfDrivenBarVariables[var] = true
 end
 
--- Each satellite refresher's variables, by the group IsRefresherInUse checks.
+-- Each satellite refresher's variables, by the group GetRefreshersInUse checks.
 for _, unit in ipairs(castbarLookupUnits) do
 	for field, var in pairs(unit) do
 		if field ~= "modelKey" and type(var) == "string" then
@@ -3731,24 +3716,31 @@ end
 ---invalidated), returns true so the caller refreshes and rebuilds it rather than skipping a frame.
 ---@return boolean
 local function HasActiveSelfDrivenBarVariableInUse()
-	if TRB.Data.activeVariables ~= nil and not selfDrivenVarInUse then
+	local data = TRB.Data
+	if data.activeVariables ~= nil and not selfDrivenVarInUse then
 		return false
 	end
+	local castbar = data.castbar
+	if castbar ~= nil and castbar:IsActive() then
+		return true
+	end
+	local target, focus, pet = data.targetCastbar, data.focusCastbar, data.petCastbar
+	local functions = TRB.Functions
+	local targetFunctions, otherBars = functions.TargetCastbar, functions.OtherBars
 	-- A fading bar counts as in use, so the final pass that blanks its variables lands when it leaves the screen.
-	return (TRB.Data.castbar ~= nil and TRB.Data.castbar:IsActive())
-		or TRB.Functions.Castbar:IsFadingOut()
-		or (TRB.Data.targetCastbar ~= nil and TRB.Data.targetCastbar:IsActive())
-		or TRB.Functions.TargetCastbar:IsFadingOut("targetCastbar")
-		or (TRB.Data.focusCastbar ~= nil and TRB.Data.focusCastbar:IsActive())
-		or TRB.Functions.TargetCastbar:IsFadingOut("focusCastbar")
-		or (TRB.Data.petCastbar ~= nil and TRB.Data.petCastbar:IsActive())
-		or TRB.Functions.PetCastbar:IsFadingOut()
-		or TRB.Functions.OtherBars:HasActiveTimer()
-		or TRB.Functions.OtherBars:IsAnyFadingOut()
+	return otherBars:HasActiveTimer()
+		or functions.Castbar:IsFadingOut()
+		or (target ~= nil and target:IsActive())
+		or targetFunctions:IsFadingOut("targetCastbar")
+		or (focus ~= nil and focus:IsActive())
+		or targetFunctions:IsFadingOut("focusCastbar")
+		or (pet ~= nil and pet:IsActive())
+		or functions.PetCastbar:IsFadingOut()
+		or otherBars:IsAnyFadingOut()
 		or IsSkyridingTextLive()
-		or (speedTextOffBar and not TRB.Functions.Character:IsSpeedSettled())
-		or TRB.Functions.Totems:GetActiveCount() > 0
-		or TRB.Functions.CustomBars:HasActiveTimer()
+		or (speedTextOffBar and not functions.Character:IsSpeedSettled())
+		or functions.Totems:GetActiveCount() > 0
+		or functions.CustomBars:HasActiveTimer()
 end
 
 -- Previous tick's HasActiveSelfDrivenBarVariableInUse result, for detecting the tick a cast/timer ends on.
@@ -4239,8 +4231,9 @@ local function DrawBarText(displayText, screenOnly, visibilityRefresh)
 		displayList = list
 	end
 
-	local strataLevel = GetBarTextStrata()
 	local previewActive = TRB.Functions.EditMode:IsShowingAllBars()
+	-- Edit Mode shows every bar too, so nothing else has to ask about it.
+	local strataLevel = previewActive and GetBarTextStrata() or TRB.Data.settings.core.strata.level
 	local drawAll = visibilityRefresh or previewActive
 	local editEpoch = TRB.Functions.Settings:GetEditEpoch()
 	if list.epoch ~= editEpoch then

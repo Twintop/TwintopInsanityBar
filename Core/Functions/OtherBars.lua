@@ -80,8 +80,9 @@ end
 -- Blizzard exposes three pooled mirror timer frames; GetMirrorTimerInfo indexes the same range.
 local MIRROR_TIMER_COUNT = 3
 
--- Per-bar live state. `active` drives the updater; mirror bars also carry their scale (max value in
--- seconds) so the node's min/max is set once per timer rather than every frame.
+-- Per-bar live state. `active` drives the updater and holds only running timers' keys; mirror bars also carry their scale
+-- (max value in seconds) so the node's min/max is set once per timer rather than every frame.
+---@type table<string, true?>
 local active = {}
 local mirrorMax = {}
 -- The DurationObject currently bound to the GCD node, or nil.
@@ -700,7 +701,7 @@ local function StopTimer(entry)
 	if not active[entry.key] then
 		return
 	end
-	active[entry.key] = false
+	active[entry.key] = nil
 	if entry.kind == "gcd" then
 		gcdDuration = nil
 		gcdExpiry = nil
@@ -791,7 +792,7 @@ local function RefreshWeapons()
 			end
 			weaponEquipped[entry.key] = hasWeapon
 			if entry.requiresWeapon and not hasWeapon then
-				active[entry.key] = false
+				active[entry.key] = nil
 				fadeStart[entry.key] = nil
 				swingStart[entry.key] = nil
 				swingLength[entry.key] = nil
@@ -1235,7 +1236,7 @@ local function StartFiveSecondRule()
 	end
 	-- A fresh pause outside the window takes a running bar back down until the window opens again.
 	if active[entry.key] then
-		active[entry.key] = false
+		active[entry.key] = nil
 		fadeStart[entry.key] = nil
 		forceHidden[entry.key] = nil
 		ApplyInactiveState(entry.key)
@@ -1859,7 +1860,7 @@ function TRB.Functions.OtherBars:Disable()
 		SyncCombatLogSwingEvents(false, false)
 	end
 	for _, entry in ipairs(BARS) do
-		active[entry.key] = false
+		active[entry.key] = nil
 		fadeStart[entry.key] = nil
 		forceHidden[entry.key] = nil
 		mirrorMax[entry.key] = nil
@@ -1905,12 +1906,7 @@ end
 ---Whether any Other Bar is fading out after its timer ended.
 ---@return boolean
 function TRB.Functions.OtherBars:IsAnyFadingOut()
-	for _, entry in ipairs(BARS) do
-		if fadeStart[entry.key] ~= nil then
-			return true
-		end
-	end
-	return false
+	return next(fadeStart) ~= nil
 end
 
 ---Wakes the parked updater when a bar should now rest visible: a show condition changing only marks
@@ -1941,15 +1937,7 @@ end
 ---is worth doing at all.
 ---@return boolean
 function TRB.Functions.OtherBars:HasActiveTimer()
-	if fsrExpiry ~= nil then
-		return true
-	end
-	for _, entry in ipairs(BARS) do
-		if active[entry.key] then
-			return true
-		end
-	end
-	return self:IsRangedShotPending()
+	return next(active) ~= nil or fsrExpiry ~= nil or (rangedSwingEnd ~= nil and self:IsRangedShotPending())
 end
 
 ---Seconds until the next ranged shot can fire, counting the stand-still time movement adds. 0 when nothing is pending.

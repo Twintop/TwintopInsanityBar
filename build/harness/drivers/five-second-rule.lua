@@ -115,6 +115,7 @@ function hooks.afterEvents(ctx)
 		end
 		return false
 	end
+	local compareTimers, timersSeen = parity.WatchOtherBars(OtherBars)
 	---Fires an event at every OtherBars.lua frame registered for it.
 	local function Fire(event, ...)
 		local args = { ... }
@@ -126,6 +127,7 @@ function hooks.afterEvents(ctx)
 				try(event, function() fn(frame, event, unpack(args)) end)
 			end
 		end
+		compareTimers()
 	end
 	---Runs OtherBars.lua's per-frame updater once, on a throttle tick.
 	local function Tick()
@@ -136,6 +138,7 @@ function hooks.afterEvents(ctx)
 				try("OnUpdate", function() fn(frame, 0.06) end)
 			end
 		end
+		compareTimers()
 	end
 	local function Cast(spellId)
 		Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-0", spellId or MANA_SPELL)
@@ -209,9 +212,18 @@ function hooks.afterEvents(ctx)
 	Expire()
 	barSettings.showBelow.enabled = false
 
+	visibility.fadeDuration = 0.5
+	Cast()
+	Expire()
+	check("with a fade set, the bar fades out after the pause", OtherBars:IsFadingOut("fiveSecondRule") and not OtherBars:IsBarActive("fiveSecondRule"))
+	Expire()
+	check("and the fade ends", not OtherBars:IsFadingOut("fiveSecondRule"))
 	visibility.neverShow = true
 	try("SyncEnabledState", function() OtherBars:SyncEnabledState() end)
 	check("Never Show again drops the events", not Registered("UNIT_SPELLCAST_SUCCEEDED"))
+	compareTimers()
+	check("whether any timer runs or fades matches the bars at every step", timersSeen.agrees)
+	check("through running, fading, and idle", timersSeen.active and timersSeen.fading and timersSeen.idle)
 
 	return errors
 end
