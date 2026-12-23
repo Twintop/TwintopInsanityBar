@@ -1,0 +1,129 @@
+-- Checks the Live Outlaw Rogue's Roll the Bones Color Indicators (#910): a row per outcome, the Ending row, and their
+-- defaults.
+local desktop = _G --[[@as table<string, any>]]
+local debug = desktop.debug
+local parity = desktop.require("drivers.parity")
+
+local hooks = {}
+local ROLL_THE_BONES = 1214909
+local ONE_OF_A_KIND, DOUBLE_TROUBLE, TRIPLE_THREAT, JACKPOT = 1214933, 1214934, 1214935, 1214937
+local BASE, BAD, GOOD, ENDING = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456"
+
+-- The test clock and the border colors a draw painted.
+local drv = { now = 1000, borders = {} }
+
+local function IsLiveRogue(ctx)
+	return ctx.classId == 4 and not ctx.tocRel:find("^Flavors/")
+end
+
+function hooks.afterInstall(ctx)
+	parity.Install(ctx, { spec = IsLiveRogue(ctx) and 2 or 1, holdDeferredSetup = true })
+	desktop.GetTime = function() return drv.now end
+end
+
+function hooks.afterLoad(ctx)
+	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup before optionsPanelFinished.
+	ctx.TRB.Functions.News.Init = function() end
+	local BarNode = ctx.TRB.Classes.BarNode
+	local setBorder = BarNode.SetBorderColor
+	BarNode.SetBorderColor = function(self, color, ...)
+		if color ~= nil then drv.borders[color] = true end
+		return setBorder(self, color, ...)
+	end
+end
+
+function hooks.afterEvents(ctx)
+	local TRB = ctx.TRB
+	local stubs = ctx.stubs
+	local errors = 0
+	local function check(label, ok)
+		print((ok and "PASS " or "FAIL ") .. label)
+		if not ok then
+			errors = errors + 1
+		end
+	end
+	if not IsLiveRogue(ctx) then
+		local attributes = TRB.Data.snapshotData ~= nil and TRB.Data.snapshotData.attributes or nil
+		check("only a Live Outlaw Rogue tracks a Roll the Bones outcome", attributes == nil or attributes.rollTheBonesLevel == nil)
+		return errors
+	end
+	local function try(label, fn)
+		local ok, err = xpcall(fn, function(e) return debug.traceback(tostring(e), 2) end)
+		if not ok then
+			errors = errors + 1
+			print("DRIVER ERROR " .. label .. "\n    " .. tostring(err):gsub("\n", "\n    "))
+		end
+	end
+
+	TRB.Functions.Bar.UpdateHealthBar = function() end
+	local triggerUpdates = TRB.Functions.Class.TriggerResourceBarUpdates
+	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
+	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
+	for i = 1, 20 do
+		local _, timerFailures = stubs.fireEvents("TRB_DRAIN_SETUP_" .. i, ctx.addonName)
+		if timerFailures == 0 then
+			break
+		end
+	end
+	check("the deferred setup finishes", TRB.Details.addonData.optionsPanelFinished == true)
+	-- The login's render transition runs on the stubs' wall clock and would skip the draws.
+	TRB.Functions.Bar.IsRenderTransitionActive = function() return false end
+
+	local Class = TRB.Functions.Class
+	local spec = TRB.Data.settings.rogue.outlaw
+	local shared = spec.colors.shared
+	local rows = shared.indicatorColors
+	local attributes = TRB.Data.snapshotData.attributes
+
+	check("the rows follow Stealth, Ending first and then the outcomes from Jackpot down",
+		table.concat(shared.nodeOrder, ",") == "borderStealth,rollTheBonesEnd,jackpot,tripleThreat,doubleTrouble,oneOfAKind")
+	check("One of a Kind, Triple Threat, and Jackpot color the Energy border by default, and the others nothing",
+		rows.oneOfAKind.targets.energyBar.border == true and rows.oneOfAKind.color == BAD
+		and rows.tripleThreat.targets.energyBar.border == true and rows.tripleThreat.color == GOOD
+		and rows.jackpot.targets.energyBar.border == true and rows.jackpot.color == GOOD
+		and rows.doubleTrouble.targets.energyBar.border == false and rows.rollTheBonesEnd.targets.energyBar.border == false)
+	check("Ending defaults to 2 GCDs", spec.endOf.rollTheBones.mode == "gcd" and spec.endOf.rollTheBones.gcdsMax == 2)
+	check("the old good and bad border colors are gone", spec.colors.bar.borderRtbGood == nil and spec.colors.bar.borderRtbBad == nil)
+
+	local function Roll(outcomeId)
+		try("SpellCast", function() Class:SpellCast("UNIT_SPELLCAST_SUCCEEDED", ROLL_THE_BONES, "Cast-0") end)
+		try("SPELL_UPDATE_COOLDOWN", function() stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", outcomeId) end)
+	end
+	---Lets time pass, runs the real update, and returns whether the Energy border took only this color.
+	local function Border(seconds, color)
+		drv.now = drv.now + seconds
+		wipe(drv.borders)
+		try("update", function() triggerUpdates() end)
+		for painted in pairs(drv.borders) do
+			if painted ~= color and painted ~= spec.colors.comboPoints.border.color then
+				return false
+			end
+		end
+		return drv.borders[color] == true
+	end
+
+	attributes.isTracking = true
+	spec.colors.comboPoints.border.color = "FF0000AA"
+	check("with no outcome the border keeps its own color", attributes.rollTheBonesLevel == 0 and Border(0, BASE))
+	Roll(ONE_OF_A_KIND)
+	check("One of a Kind paints the bad color", attributes.rollTheBonesLevel == 1 and Border(0, BAD))
+	Roll(DOUBLE_TROUBLE)
+	check("Double Trouble paints nothing", attributes.rollTheBonesLevel == 2 and Border(0, BASE))
+	Roll(TRIPLE_THREAT)
+	check("Triple Threat paints the good color", attributes.rollTheBonesLevel == 3 and Border(0, GOOD))
+	Roll(JACKPOT)
+	check("Jackpot paints the good color", attributes.rollTheBonesLevel == 4 and Border(0, GOOD))
+
+	spec.endOf.rollTheBones.mode = "time"
+	spec.endOf.rollTheBones.timeMax = 3
+	rows.rollTheBonesEnd.color = ENDING
+	rows.rollTheBonesEnd.targets.energyBar.border = true
+	TRB.Functions.Color:InvalidateIndicatorPass()
+	check("Ending stays off outside its window", Border(26, GOOD))
+	check("Ending wins over the outcome inside it", Border(1.5, ENDING))
+	check("and both end with the outcome", Border(3, BASE) and attributes.rollTheBonesLevel == 0)
+
+	return errors
+end
+
+return hooks

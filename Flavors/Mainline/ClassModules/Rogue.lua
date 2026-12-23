@@ -1088,10 +1088,27 @@ local function UpdateResourceBar()
 		local stealthActive = TRB.Data.character.isStealthed == true or stealthViaBuff
 		local energyBarColors = scratch.energyBarColors2
 		local comboPointsColors = scratch.comboPointsColors2
+		local rollTheBonesLevel = snapshotData.attributes.rollTheBonesLevel
+		local rollTheBonesOutcome = snapshotData.attributes.rollTheBonesOutcome --[[@as TRB.Classes.SpellBase?]]
+		local rollTheBonesEndMet = false
+		if rollTheBonesOutcome ~= nil then
+			local timeThreshold = 0
+			if specSettings.endOf.rollTheBones.mode == "gcd" then
+				timeThreshold = Character:GetCurrentGCDTime() * specSettings.endOf.rollTheBones.gcdsMax
+			elseif specSettings.endOf.rollTheBones.mode == "time" then
+				timeThreshold = specSettings.endOf.rollTheBones.timeMax
+			end
+			rollTheBonesEndMet = snapshots[rollTheBonesOutcome.id].buff.remaining <= timeThreshold
+		end
 		local conditionMap = scratch.conditionMap2
 		wipe(conditionMap)
 		conditionMap.borderStealth = stealthActive
 		conditionMap.borderOvercap = not stealthActive
+		conditionMap.rollTheBonesEnd = rollTheBonesEndMet
+		conditionMap.oneOfAKind = rollTheBonesLevel == spells.oneOfAKind.attributes.outcomeLevel
+		conditionMap.doubleTrouble = rollTheBonesLevel == spells.doubleTrouble.attributes.outcomeLevel
+		conditionMap.tripleThreat = rollTheBonesLevel == spells.tripleThreat.attributes.outcomeLevel
+		conditionMap.jackpot = rollTheBonesLevel == spells.jackpot.attributes.outcomeLevel
 		local indicatorTargets = ApplyIndicatorColorsToBarMap(specSettings, conditionMap, scratch.barColorMap2, energyBarColors, comboPointsColors, scratch.indicatorTargets2, scratch.targetFlags2)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
