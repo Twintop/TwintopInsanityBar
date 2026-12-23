@@ -8,6 +8,43 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 12.2.0.0-beta03 (2026-12-24)
+## General
+
+- Restore bars that can fill in combat again, along with their options. Each is listed under its specialization.
+- Fix Lua errors in combat from bar fills.
+
+### Bar Text
+
+- `$int`, `$agi`, `$str`, and `$stam` now show every digit, with no grouping or abbreviation.
+
+### Custom Bars
+
+- Bars tracking a buff's time in Tracked Bars fill in combat.
+- Bars tracking a buff's stacks update in combat.
+
+## Death Knight
+### Blood
+
+- Restore the Coagulating Blood bar.
+
+## Mage
+### Fire
+
+- Restore the Fire Blast Charges bar.
+- Restore Heating Up tracking.
+
+### Frost
+
+- Restore the Shatter bar.
+
+## Warrior
+### Protection
+
+- Restore the Ignore Pain (Absorb) node on the Defensive Bars.
+
+---
+
 # 12.2.0.0-beta02 (2026-12-05)
 ## Demon Hunter
 ### Devourer
