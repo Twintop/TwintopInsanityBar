@@ -40,6 +40,15 @@ function hooks.afterEvents(ctx)
 		end
 	end
 
+	-- What every threshold edit in the options ends in, which drops what the lines kept. With no bar built it draws nothing.
+	local function Edited()
+		local constructedFor = TRB.Data.barConstructedForSpec
+		TRB.Data.barConstructedForSpec = ""
+		TRB.Functions.Threshold:RedrawThresholdLines()
+		TRB.Data.barConstructedForSpec = constructedFor
+		TRB.Data.cache.values.threshold = {}
+	end
+
 	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
 	Drain("SETUP")
 
@@ -255,10 +264,7 @@ function hooks.afterEvents(ctx)
 		end
 		local function SetShared(enabled, outOfCombat)
 			shared.enabled, shared.outOfCombat = enabled, outOfCombat
-		end
-		-- The options redraw after a line's own settings change, which resets what the lines kept.
-		local function LineEdited()
-			TRB.Data.cache.values.threshold = {}
+			Edited()
 		end
 
 		SetShared(false, false)
@@ -271,22 +277,24 @@ function hooks.afterEvents(ctx)
 		SetShared(true, true)
 		check(key .. ": also out of combat hides it there too", not Drawn(nil, false))
 		dictEntry.colors = { colorMode = "static", staticColor = { color = "FFFF0000" } }
-		LineEdited()
+		Edited()
 		check(key .. ": a Static color line hides too", not Drawn(nil, true))
 		dictEntry.colors = saved[8]
 		dictEntry.behavior = { noTarget = "show" }
-		LineEdited()
+		Edited()
 		check(key .. ": Show wins over the shared setting", Drawn(nil, true) and Drawn(nil, false))
 		SetShared(false, false)
 		dictEntry.behavior = { noTarget = "hideCombat" }
-		LineEdited()
+		Edited()
 		check(key .. ": Hide in Combat hides it in combat only, with the shared setting off", not Drawn(nil, true) and Drawn(nil, false))
 		dictEntry.behavior = { noTarget = "hideAlways" }
-		LineEdited()
+		Edited()
 		check(key .. ": Hide Always hides it out of combat too", not Drawn(nil, true) and not Drawn(nil, false))
 		targetSpell.rangeCheck = false
+		Edited()
 		check(key .. ": a line without range checks never hides", Drawn(nil, true))
 		targetSpell.rangeCheck = true
+		Edited()
 		G.C_Spell.IsSpellHarmful = function() return false end
 		TRB.Data.cache.values.rangeInfo = {}
 		check(key .. ": a line whose ability can't be cast on enemies never hides", Drawn(nil, true))
@@ -299,7 +307,7 @@ function hooks.afterEvents(ctx)
 		TRB.Data.character.inCombat = saved[4]
 		SetShared(saved[5], saved[6])
 		dictEntry.behavior = saved[7]
-		LineEdited()
+		Edited()
 		TRB.Data.cache.values.rangeInfo = {}
 		TRB.Functions.Character:InvalidateSpellRanges()
 	else
@@ -789,7 +797,7 @@ function hooks.afterEvents(ctx)
 					lineEntry.entry[field] = value
 				end
 			end
-			Cooldowns:Sync()
+			Edited()
 		end
 		local function SetShared(value)
 			for behavior in pairs(behaviors) do
@@ -977,11 +985,13 @@ function hooks.afterEvents(ctx)
 		local icons = settings.thresholds.icons
 		local iconsSaved = { icons.enabled, icons.overlapMode }
 		icons.enabled, icons.overlapMode = true, "stagger"
+		Edited()
 		Drawn()
 		Drawn()
 		check(key .. ": hidden by its alpha, its icon keeps its place in the overlap layout", frame.trbDriverAlpha == 0 and frame.icon ~= nil
 			and frame.icon:GetFrameLevel() > TRB.Data.constants.frameLevels.thresholdIconLayout - 100, frame.icon and tostring(frame.icon:GetFrameLevel()))
 		icons.enabled, icons.overlapMode = iconsSaved[1], iconsSaved[2]
+		Edited()
 		Drawn()
 		secretRemaining = 4
 		check(key .. ": its alpha turns 1 inside its window", Drawn() and frame.trbDriverAlpha == 1)

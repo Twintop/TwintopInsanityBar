@@ -1,5 +1,5 @@
--- Checks that a threshold line, which keeps the answers it reads from its own settings, follows every way those
--- settings change, and reads the settings its lines share on every pass (settings in harness/README.md).
+-- Checks that a threshold line, which keeps the answers it reads from its own settings and the ones its lines share,
+-- follows every way those settings change (settings in harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -69,6 +69,12 @@ function hooks.afterEvents(ctx)
 	local function LineEdited()
 		TRB.Data.cache.values.threshold = {}
 	end
+	-- A shared setting is edited with the options window open, which has every pass read the shared settings again.
+	local function SharedEdited()
+		optionsFrame:Show()
+		TRB.Functions.Settings:GetEditEpoch()
+		optionsFrame:Hide()
+	end
 
 	local drawn, cache = Draw()
 	check("A line draws in its own Over color", drawn == true and cache.color == "FF111111", cache.color)
@@ -131,22 +137,56 @@ function hooks.afterEvents(ctx)
 
 	local entry = thresholds.thresholdDictionary[KEY]
 	thresholds.properties.width = 2
+	SharedEdited()
 	Draw()
 	thresholds.properties.width = 6
 	drawn, cache = Draw()
-	check("The shared line width is read on every pass", cache.lineThickness == 6, cache.lineThickness)
+	check("With the window closed and no redraw, the shared line width is kept", cache.lineThickness == 2, cache.lineThickness)
+	SharedEdited()
+	drawn, cache = Draw()
+	check("An edit in the options window shows on the next pass", cache.lineThickness == 6, cache.lineThickness)
+	thresholds.properties.width = 7
+	-- With no bar built, a redraw stops before it draws.
+	local constructedFor = TRB.Data.barConstructedForSpec
+	TRB.Data.barConstructedForSpec = ""
+	Threshold:RedrawThresholdLines()
+	TRB.Data.barConstructedForSpec = constructedFor
+	drawn, cache = Draw()
+	check("A redraw reads the shared settings again, even one with no bar to draw", cache.lineThickness == 7, cache.lineThickness)
+	local sharedProperties = thresholds
+	settings.thresholds = {}
+	for field, value in pairs(sharedProperties) do
+		settings.thresholds[field] = value
+	end
+	settings.thresholds.properties = { width = 6, overlapBorder = sharedProperties.properties.overlapBorder }
+	drawn, cache = Draw()
+	check("A replaced thresholds table shows on the next pass", cache.lineThickness == 6, cache.lineThickness)
+	thresholds = settings.thresholds
+	local sharedColors = settings.colors
+	settings.colors = {}
+	for field, value in pairs(sharedColors) do
+		settings.colors[field] = value
+	end
+	local passBefore = Threshold:BeginDisplayPass(settings).version
+	settings.colors = sharedColors
+	check("A replaced colors table starts a new pass", Threshold:BeginDisplayPass(settings).version ~= passBefore)
+	check("and a pass with nothing changed doesn't", Threshold:BeginDisplayPass(settings).version == Threshold:BeginDisplayPass(settings).version)
 
 	world.noTarget = true
 	drawn = Draw()
 	check("With no rule set, a line with no valid target draws", drawn == true)
 	thresholds.behavior.hideNoTarget.enabled = true
+	SharedEdited()
 	drawn = Draw()
-	check("The shared no-target rule is read on every pass, and out of combat leaves the line", drawn == true)
+	check("The shared no-target rule leaves the line out of combat", drawn == true)
 	TRB.Data.character.inCombat = true
 	drawn = Draw()
 	check("Entering combat hides it under the shared rule", drawn == false)
 	TRB.Data.character.inCombat = false
+	drawn = Draw()
+	check("Leaving combat shows it again", drawn == true)
 	thresholds.behavior.hideNoTarget.outOfCombat = true
+	SharedEdited()
 	drawn = Draw()
 	check("Out of combat hides it once the shared rule covers that", drawn == false)
 
@@ -218,11 +258,13 @@ function hooks.afterEvents(ctx)
 	world.noTarget = false
 
 	thresholds.icons.desaturated = true
+	SharedEdited()
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("The shared icon desaturation is read on every pass", cache.desaturated == true, cache.desaturated)
+	check("The shared icon desaturation shows on the pass after its edit", cache.desaturated == true, cache.desaturated)
 	thresholds.icons.desaturated = false
+	SharedEdited()
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("and turning it off shows on the next pass", cache.desaturated == false, cache.desaturated)
+	check("and so does turning it off", cache.desaturated == false, cache.desaturated)
 	entry.icon = { enabled = true, desaturated = true }
 	LineEdited()
 	drawn, cache = Draw(levels.thresholdUnder)

@@ -94,22 +94,41 @@ end
 ---@field public after fun(line: TRB.Classes.ThresholdLine)? # Runs on every spell after the max check, before drawing
 
 
----One spell's threshold line while its rules run. Snowflakes read and change its fields.
+---One spell's threshold line, kept between passes. Snowflakes read its fields and change resourceAmount, show, color, and
+---frameLevel, which every pass starts over; anything else they set would stay.
 ---@class TRB.Classes.ThresholdLine
 ---@field public spell TRB.Classes.SpellThreshold|TRB.Classes.SpellComboPointThreshold
----@field public frame Frame
----@field public cache table # The line's display cache, resolved once per pass
+---@field public key string # The spell's settingKey
+---@field public frame TRB.Classes.ThresholdFrame
+---@field public cache table # The line's display cache
 ---@field public pairOffset integer
 ---@field public dictEntry table?
+---@field public canDraw boolean # Whether the line itself is on, not just its sound
 ---@field public snapshot TRB.Classes.Snapshot?
+---@field public cooldown TRB.Classes.SnapshotCooldown? # The cooldown the line follows
+---@field public handler fun(line: TRB.Classes.ThresholdLine)? # The snowflake that replaces the generic rules
+---@field public isUntaken boolean?
+---@field public isGated boolean? # Whether stealth, a stance, a talent, or an unlearned rank can hide the line
+---@field public checksRange boolean
+---@field public rangeId integer? # The id its range is cached by, when it has no ranks
 ---@field public resourceAmount number
 ---@field public usable boolean? # This pass's usability once a rule has asked; rules read it through IsUsable()
+---@field public cooldownUnusable boolean? # The same for IsCooldownUnusable()
 ---@field public show boolean
 ---@field public color string? # nil when a color curve owns the line's color
 ---@field public frameLevel integer
 ---@field public bar TRB.Classes.ThresholdBar
 ---@field public state TRB.Classes.ThresholdState
 ---@field public data TRB.Classes.ThresholdData
+---@field public pass TRB.Classes.ThresholdDisplayPass
+---@field public isDrawn boolean? # Whether its last draw left it on screen; the drawn* fields hold what that draw read
+---@field public drawnScale integer? # nil when no draw stands, such as while a cooldown runs
+---@field public drawnShown boolean?
+---@field public drawnColor string?
+---@field public drawnLevel integer?
+---@field public drawnAmount number?
+---@field public drawnCooldown integer|boolean?
+---@field public drawnRange any
 TRB.Classes.ThresholdLine = {}
 TRB.Classes.ThresholdLine.__index = TRB.Classes.ThresholdLine
 
@@ -133,6 +152,17 @@ function TRB.Classes.ThresholdLine:IsUsable()
 	return usable
 end
 
+---Whether the line's tracked cooldown keeps its spell from being used, asked at most once a pass.
+---@return boolean
+function TRB.Classes.ThresholdLine:IsCooldownUnusable()
+	local unusable = self.cooldownUnusable
+	if unusable == nil then
+		unusable = self.snapshot ~= nil and self.snapshot.cooldown:IsUnusable()
+		self.cooldownUnusable = unusable
+	end
+	return unusable
+end
+
 ---Colors the line with one of the spec's threshold colors at a frame level.
 ---@param colorKey string # Key under `colors.threshold`, e.g. "over", "special", "echoingReprimand"
 ---@param frameLevel integer
@@ -142,15 +172,18 @@ function TRB.Classes.ThresholdLine:SetColor(colorKey, frameLevel)
 end
 
 function TRB.Classes.ThresholdLine:Over()
-	self:SetColor("over", TRB.Data.constants.frameLevels.thresholdOver)
+	local pass = self.pass
+	self.color, self.frameLevel = pass.overColor, pass.frameLevels.thresholdOver
 end
 
 function TRB.Classes.ThresholdLine:Under()
-	self:SetColor("under", TRB.Data.constants.frameLevels.thresholdUnder)
+	local pass = self.pass
+	self.color, self.frameLevel = pass.underColor, pass.frameLevels.thresholdUnder
 end
 
 function TRB.Classes.ThresholdLine:Unusable()
-	self:SetColor("unusable", TRB.Data.constants.frameLevels.thresholdUnusable)
+	local pass = self.pass
+	self.color, self.frameLevel = pass.unusableColor, pass.frameLevels.thresholdUnusable
 end
 
 ---A high-priority color, drawn above the other lines.
@@ -168,7 +201,7 @@ function TRB.Classes.ThresholdLine:ColorByUsable()
 end
 
 function TRB.Classes.ThresholdLine:ColorByCooldown()
-	if self.snapshot ~= nil and self.snapshot.cooldown:IsUnusable() then
+	if self:IsCooldownUnusable() then
 		self:Unusable()
 	else
 		self:ColorByUsable()
@@ -198,10 +231,10 @@ function TRB.Classes.ThresholdLine:ColorByRemainingCooldown(seconds, colorKey)
 	end
 end
 
----Whether the spell spends combo points.
+---Whether the spell spends combo points. Only the combo point spell classes have the field.
 ---@return boolean
 function TRB.Classes.ThresholdLine:IsComboPointFinisher()
-	return self.spell:Is("TRB.Classes.SpellComboPointThreshold") and self.spell--[[@as TRB.Classes.SpellComboPointThreshold]].comboPoints == true
+	return self.spell--[[@as TRB.Classes.SpellComboPointThreshold]].comboPoints == true
 end
 
 ---A combo point finisher with no combo points can't be cast at all.

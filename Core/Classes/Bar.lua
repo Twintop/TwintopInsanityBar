@@ -83,6 +83,7 @@ local barNodeCounter = 0
 ---@field public gradientKey string
 ---@field public overlaySlots table<string, TRB.Classes.OverlaySlot> # Named overlay slots keyed by slot name
 ---@field public thresholds TRB.Classes.ThresholdFrame[]
+---@field public spellLines TRB.Classes.ThresholdLineList? # Its built-in threshold lines, as UpdateSpellThresholds last listed them
 ---@field public index integer
 ---@field public name string
 ---@field public width number

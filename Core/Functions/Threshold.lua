@@ -131,6 +131,17 @@ local function GetThresholdCache(key)
 	return cache
 end
 
+---Points a display cache at the frame it records. It records writes to one frame, so a line rebuilt under the same key
+---starts clean and gets them all again.
+---@param cache table
+---@param frame TRB.Classes.ThresholdFrame
+local function ClaimThresholdCache(cache, frame)
+	if cache.frame ~= nil then
+		wipe(cache)
+	end
+	cache.frame = frame
+end
+
 ---Starts an icon cooldown swipe unless it already shows this start and duration.
 ---@param cooldown TRB.Classes.ThresholdFrame.Cooldown
 ---@param startTime number
@@ -527,7 +538,7 @@ local function TrackIconLayout(threshold, parentFrame, key, drawn, iconSettings,
 	end
 end
 
----Marks a line's icon as out of the layout when its frame is hidden outside the per-line pass.
+---Marks a hidden line's icon as out of the layout.
 ---@param threshold TRB.Classes.ThresholdFrame
 ---@param cache table?
 local function UntrackIconLayout(threshold, cache)
@@ -3050,128 +3061,71 @@ local function SharedHidesWithoutTarget(behavior, inCombat)
 	return shared ~= nil and shared.enabled == true and (inCombat or shared.outOfCombat == true)
 end
 
--- What a pass reads once for every line it draws, by settings table: a form draws with another specialization's.
+---What the lines drawn with one settings table share, kept until a settings edit, a redraw, or combat changes it.
+---@class TRB.Classes.ThresholdDisplayPass
+---@field public settings TRB.Classes.Settings.SpecializationSettingsBase
+---@field public version integer # New with every read, and never the same on two passes
+---@field public epoch integer # The settings edit epoch it was read in
+---@field public generation integer
+---@field public inCombat boolean?
+---@field public thresholds table # settings.thresholds and settings.colors as read, which a profile or Use Global change replaces
+---@field public colors table
+---@field public frameLevels table<string, integer>
+---@field public dictionary table<string, table>
+---@field public sharedHidesNoTarget boolean
+---@field public showsOutOfRange boolean?
+---@field public lineWidth number
+---@field public overlapBorder boolean?
+---@field public desaturated boolean?
+---@field public layoutActive boolean # Whether When Threshold Icons Overlap moves or hides icons
+---@field public overColor string?
+---@field public underColor string?
+---@field public unusableColor string?
+
+-- By settings table: a form draws with another specialization's.
+---@type table<TRB.Classes.Settings.SpecializationSettingsBase, TRB.Classes.ThresholdDisplayPass>
 local displayPasses = {}
-local displayPass = {}
--- Stamps a pass record whenever a shared value its lines draw from changes.
+---@type TRB.Classes.ThresholdDisplayPass?
+local displayPass = nil
 local passVersion = 0
+-- Moved by RedrawThresholdLines, where every threshold edit lands, so one made with the options window closed counts too.
+local passGeneration = 0
 
----Stores a pass value, answering whether it differs from the last pass's.
----@param values table
----@param index integer
----@param value any
----@return boolean
-local function PassValueChanged(values, index, value)
-	if values[index] ~= value then
-		values[index] = value
-		return true
-	end
-	return false
-end
-
----Starts a display pass for one settings table. Settings are edited in place, so plans don't outlive an edit epoch.
+---Starts a display pass for one settings table, reading what its lines share again only when that can have changed.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
----@return table
+---@return TRB.Classes.ThresholdDisplayPass
 function TRB.Functions.Threshold:BeginDisplayPass(settings)
 	local pass = displayPasses[settings]
 	if pass == nil then
-		pass = { settings = settings, values = {}, version = 0 }
+		---@diagnostic disable-next-line: missing-fields
+		pass = {}
+		pass.settings = settings
 		displayPasses[settings] = pass
 	end
 	displayPass = pass
+	local epoch = TRB.Functions.Settings:GetEditEpoch()
 	local inCombat = TRB.Data.character.inCombat
-	pass.epoch = TRB.Functions.Settings:GetEditEpoch()
-	pass.frameLevels = TRB.Data.constants.frameLevels
-	pass.dictionary = settings.thresholds.thresholdDictionary
-	pass.inCombat = inCombat
-	pass.sharedHidesNoTarget = SharedHidesWithoutTarget(settings.thresholds.behavior, inCombat)
-	pass.showsOutOfRange = inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
-	pass.lineWidth = settings.thresholds.properties.width
-	pass.overlapBorder = settings.thresholds.properties.overlapBorder
-	pass.desaturated = settings.thresholds.icons.desaturated
-	return pass
-end
-
----Bumps a pass's version when any shared value a line's draw reads changed since its last stamp, which redraws lines
----whose own inputs held.
----@param pass table
----@param settings TRB.Classes.Settings.SpecializationSettingsBase
-local function StampPassVersion(pass, settings)
-	local inCombat = pass.inCombat
-	local values = pass.values
-	local changed = PassValueChanged(values, 1, inCombat)
-	changed = PassValueChanged(values, 2, pass.sharedHidesNoTarget) or changed
-	changed = PassValueChanged(values, 3, pass.showsOutOfRange) or changed
-	changed = PassValueChanged(values, 4, pass.lineWidth) or changed
-	changed = PassValueChanged(values, 5, pass.overlapBorder) or changed
-	changed = PassValueChanged(values, 6, pass.desaturated) or changed
-	changed = PassValueChanged(values, 7, pass.dictionary) or changed
-	local outOfRange = settings.colors.threshold.outOfRange
-	changed = PassValueChanged(values, 8, outOfRange) or changed
-	if outOfRange ~= nil then
-		changed = PassValueChanged(values, 9, outOfRange.show) or changed
-		changed = PassValueChanged(values, 10, outOfRange.enabled) or changed
-		changed = PassValueChanged(values, 11, outOfRange.color) or changed
-	end
-	local unusable = settings.colors.threshold.unusable
-	changed = PassValueChanged(values, 12, unusable) or changed
-	if unusable ~= nil then
-		changed = PassValueChanged(values, 13, unusable.show) or changed
-		changed = PassValueChanged(values, 14, unusable.enabled) or changed
-	end
-	local icons = settings.thresholds.icons
-	changed = PassValueChanged(values, 15, icons) or changed
-	changed = PassValueChanged(values, 16, icons.enabled) or changed
-	changed = PassValueChanged(values, 17, icons.extendLineToIcon) or changed
-	changed = PassValueChanged(values, 18, icons.width) or changed
-	changed = PassValueChanged(values, 19, icons.height) or changed
-	changed = PassValueChanged(values, 20, icons.xPos) or changed
-	changed = PassValueChanged(values, 21, icons.yPos) or changed
-	changed = PassValueChanged(values, 22, icons.relativeTo) or changed
-	changed = PassValueChanged(values, 23, icons.border) or changed
-	changed = PassValueChanged(values, 24, icons.showCooldown) or changed
-	changed = PassValueChanged(values, 25, icons.showCooldownText) or changed
-	changed = PassValueChanged(values, 26, icons.rechargeMode) or changed
-	if changed then
+	local thresholds, colors = settings.thresholds --[[@as table]], settings.colors --[[@as table]]
+	if pass.epoch ~= epoch or pass.inCombat ~= inCombat or pass.generation ~= passGeneration
+		or pass.thresholds ~= thresholds or pass.colors ~= colors then
+		pass.epoch, pass.inCombat, pass.generation = epoch, inCombat, passGeneration
+		pass.thresholds, pass.colors = thresholds, colors
+		pass.frameLevels = TRB.Data.constants.frameLevels
+		pass.dictionary = thresholds.thresholdDictionary
+		pass.sharedHidesNoTarget = SharedHidesWithoutTarget(thresholds.behavior, inCombat)
+		pass.showsOutOfRange = inCombat and self:ShouldShowOutOfRangeThresholds(settings)
+		pass.lineWidth = thresholds.properties.width
+		pass.overlapBorder = thresholds.properties.overlapBorder
+		pass.desaturated = thresholds.icons.desaturated
+		pass.layoutActive = IsIconLayoutActive(settings)
+		local over, under, unusable = colors.threshold.over, colors.threshold.under, colors.threshold.unusable
+		pass.overColor = over ~= nil and over.color or nil
+		pass.underColor = under ~= nil and under.color or nil
+		pass.unusableColor = unusable ~= nil and unusable.color or nil
 		passVersion = passVersion + 1
 		pass.version = passVersion
 	end
-end
-
--- What every line on one node shares, by node frame, so a line compares one number for all of it.
-local barStamps = setmetatable({}, { __mode = "k" })
-local barStampVersion = 0
-
----Stamps a spell line pass over one node, bumping its version when anything its lines share changed.
----@param nodeFrame Frame
----@param pass table
----@param bar TRB.Classes.ThresholdBar
----@param node TRB.Classes.BarNode
----@param barBlock table # The hosting bar's dimension block
----@param layoutActive boolean
----@return integer
-local function StampBar(nodeFrame, pass, bar, node, barBlock, layoutActive)
-	local stamp = barStamps[nodeFrame]
-	if stamp == nil then
-		stamp = {}
-		barStamps[nodeFrame] = stamp
-	end
-	if stamp.pass ~= pass or stamp.passVersion ~= pass.version or stamp.epoch ~= pass.epoch
-		or stamp.max ~= bar.maxResource or stamp.width ~= node.width or stamp.height ~= node.height
-		or stamp.direction ~= barBlock.fillDirection or stamp.border ~= barBlock.border or stamp.layout ~= layoutActive then
-		stamp.pass = pass
-		stamp.passVersion = pass.version
-		stamp.epoch = pass.epoch
-		stamp.max = bar.maxResource
-		stamp.width = node.width
-		stamp.height = node.height
-		stamp.direction = barBlock.fillDirection
-		stamp.border = barBlock.border
-		stamp.layout = layoutActive
-		barStampVersion = barStampVersion + 1
-		stamp.version = barStampVersion
-	end
-	return stamp.version
+	return pass
 end
 
 ---Resolves the answers a line reads from its own settings alone, kept in its display cache until that is wiped.
@@ -3472,6 +3426,7 @@ end
 ---Redraws all threshold lines across primary and secondary bar groups by resetting their appearance and clearing the threshold position cache.
 function TRB.Functions.Threshold:RedrawThresholdLines()
 	-- Every threshold color and mode edit lands here, on whichever spec's panel made it.
+	passGeneration = passGeneration + 1
 	TRB.Functions.Threshold:SyncAllIndicatorColors()
 	TRB.Functions.ThresholdCooldowns:Sync()
 
@@ -3825,12 +3780,8 @@ end
 ---@return boolean
 function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, showThreshold, currentFrameLevel, pairOffset, thresholdColor, snapshot, settings, thresholdOverrides, barSettings, fillDirection, lineCache)
 	local cache = lineCache or GetThresholdCache(key)
-	-- The cache records writes to one frame, so a line rebuilt under the same key starts clean and gets them all again.
 	if cache.frame ~= threshold then
-		if cache.frame ~= nil then
-			wipe(cache)
-		end
-		cache.frame = threshold
+		ClaimThresholdCache(cache, threshold)
 	end
 
 	-- When thresholdColor is nil, a ColorCurve is managing the visual color externally
@@ -3844,7 +3795,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 	end
 
 	local pass = displayPass
-	if pass.settings ~= settings then
+	if pass == nil or pass.settings ~= settings then
 		pass = self:BeginDisplayPass(settings)
 	end
 	local dictEntry = spell.settingKey and pass.dictionary[spell.settingKey]
@@ -4126,89 +4077,172 @@ function TRB.Functions.Threshold:Show(key, threshold)
 	SetLineShown(threshold, true)
 end
 
--- One record serves every line, so a tick allocates nothing.
-local spellThresholdLine = TRB.Classes.ThresholdLine:New()
+---A node's spell lines that can draw, in draw order, with what they were picked from and the scale they last drew on.
+---@class TRB.Classes.ThresholdLineList
+---@field [integer] TRB.Classes.ThresholdLine
+---@field public count integer
+---@field public passVersion integer
+---@field public spells table[]
+---@field public learnedVersion integer?
+---@field public frames TRB.Classes.ThresholdFrame[]
+---@field public caches table<string, table>
+---@field public snapshots table<integer, TRB.Classes.Snapshot>
+---@field public bar TRB.Classes.ThresholdBar
+---@field public state TRB.Classes.ThresholdState
+---@field public data TRB.Classes.ThresholdData
+---@field public snowflakes TRB.Classes.ThresholdSnowflakes?
+---@field public resourceType Enum.PowerType?
+---@field public barSettings table?
+---@field public scale integer # Moves with any of the fields below; a line drawn on another scale draws again
+---@field public max number?
+---@field public width number?
+---@field public height number?
+---@field public direction trbFillDirection?
+---@field public border number?
+---@field public rangeInfo table?
 
----Whether a line with no valid target hides right now, as its draw would decide.
----@param cache table
----@param pass table
----@param line TRB.Classes.ThresholdLine
----@param spell TRB.Classes.SpellThreshold
----@return boolean
-local function LineHidesWithoutTarget(cache, pass, line, spell)
-	local plan = cache.plan
-	if plan == nil or not line.show then
-		return false
+---Lists the spell lines a node can draw with these settings. The rest are hidden here, and nothing shows them before
+---the next build.
+---@param node TRB.Classes.BarNode
+---@param pass TRB.Classes.ThresholdDisplayPass
+---@param bar TRB.Classes.ThresholdBar
+---@param state TRB.Classes.ThresholdState
+---@param data TRB.Classes.ThresholdData
+---@param snowflakes TRB.Classes.ThresholdSnowflakes?
+---@return TRB.Classes.ThresholdLineList
+local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
+	local Threshold = TRB.Functions.Threshold
+	-- The options window rebuilds the list on every tick, so its tables are used again.
+	local list = node.spellLines
+	if list == nil then
+		---@diagnostic disable-next-line: missing-fields
+		list = { scale = 0 }
 	end
-	return HidesInNoTargetMode(plan.noTarget, pass.inCombat, pass.sharedHidesNoTarget) and spell:HasNoValidTarget()
+	node.spellLines = nil
+	local caches = TRB.Data.cache
+	local settings = pass.settings
+	local behavior = settings.thresholds.behavior
+	local snapshots = state.snapshotData.snapshots
+	local offsets = thresholdIconPairOffsets[settings]
+	local learned = caches.thresholdSpellsByKey
+	local handlers = snowflakes ~= nil and snowflakes.spells or nil
+	local nodeFrame, frames = node:GetFrame(), node:GetThresholds()
+	local index, count = 0, 0
+	for _, spell in ipairs(data.thresholdSpells) do
+		if spell.barTarget == bar.barTarget then
+			index = index + 1
+			local frame = frames[index]
+			if frame == nil then
+				frame = CreateFrame("Frame", nil, nodeFrame) --[[@as TRB.Classes.ThresholdFrame]]
+				Threshold:ResetThresholdLine(frame, settings, true, bar.barSettings)
+				node:RegisterThreshold(frame)
+			end
+
+			local key = spell.settingKey
+			local cache = GetThresholdCache(key)
+			if cache.frame ~= frame then
+				ClaimThresholdCache(cache, frame)
+			end
+			if not pass.layoutActive then
+				ReleaseIconLayout(frame)
+			end
+			local dictEntry = pass.dictionary[key]
+			-- Cost and usability can reach the WoW API, so only a line that draws or has an audio cue is listed.
+			local hasUse = dictEntry == nil or dictEntry.enabled == true
+				or (dictEntry.audio ~= nil and dictEntry.audio.enabled == true and dictEntry.audio.sound ~= nil)
+			-- Every other line keeps its frame, so a PvP talent or a form swap never hands it to another spell.
+			if hasUse and (not spell.isPvp or learned[key] ~= nil) and (bar.resourceType == nil or spell.primaryResourceType == bar.resourceType) then
+				count = count + 1
+				local line = list[count]
+				if line == nil then
+					line = TRB.Classes.ThresholdLine:New()
+					list[count] = line
+				end
+				line.bar, line.state, line.data, line.pass = bar, state, data, pass
+				line.spell, line.key, line.frame, line.cache = spell, key, frame, cache
+				line.dictEntry, line.canDraw = dictEntry, dictEntry ~= nil and dictEntry.enabled == true
+				line.pairOffset = offsets ~= nil and offsets[key] or (index - 1) * 3
+				line.snapshot, line.cooldown = snapshots[spell.id], nil
+				if spell.hasCooldown and not Threshold:IsCooldownTracked(behavior, dictEntry) then
+					-- An untracked line has no snapshot, so no rule, color, or swipe sees its cooldown.
+					line.snapshot = nil
+				elseif spell.hasCooldown and line.snapshot ~= nil then
+					line.cooldown = line.snapshot.cooldown
+				end
+				line.handler = spell.isSnowflake and handlers ~= nil and handlers[key] or nil
+				line.isUntaken = spell.isTalent and not spell.isPvp and not data.talents:IsTalentActive(spell)
+				line.isGated = line.isUntaken or data.requireKnown or spell.attributes.stealth or spell.attributes.stances ~= nil
+				line.checksRange = spell.rangeCheck == true
+				line.rangeId = spell.rankIds == nil and spell.id or nil
+				line.drawnScale = nil
+			else
+				SetLineShown(frame, false)
+				UntrackIconLayout(frame, cache)
+			end
+		end
+	end
+	for i = #list, count + 1, -1 do
+		list[i] = nil
+	end
+	list.count, list.passVersion = count, pass.version
+	list.spells, list.learnedVersion = data.thresholdSpells, caches.thresholdLearnedVersion
+	list.frames, list.caches, list.snapshots = frames, caches.values.threshold, snapshots
+	list.bar, list.state, list.data, list.snowflakes = bar, state, data, snowflakes
+	list.resourceType, list.barSettings = bar.resourceType, bar.barSettings
+	node.spellLines = list
+	return list
+end
+
+---Whether something other than its rule hides a line: stealth, a stance, a talent, or an unlearned rank.
+---@param line TRB.Classes.ThresholdLine
+---@param state TRB.Classes.ThresholdState
+---@param data TRB.Classes.ThresholdData
+---@return boolean?
+local function IsSpellLineGated(line, state, data)
+	local attributes = line.spell.attributes
+	return (attributes.stealth and not state.isStealthed)
+		or (attributes.stances ~= nil and not attributes.stances[state.stance])
+		or line.isUntaken
+		-- Asked on every pass: a rank can resolve after the spellbook event that announced it.
+		or (data.requireKnown and not line.spell:IsKnown())
 end
 
 ---A tracked cooldown's state as a line's draw reads it, or nil while the draw follows its timer and must run.
+---@param line TRB.Classes.ThresholdLine
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return integer?
-local function GetCooldownDrawKey(cooldown)
+local function GetCooldownDrawKey(line, cooldown)
 	local onCooldown, isActive = cooldown.onCooldown, cooldown.isActive
-	if issecretvalue(onCooldown) or issecretvalue(isActive) or cooldown:IsUnusable() then
+	if issecretvalue(onCooldown) or issecretvalue(isActive) or line:IsCooldownUnusable() then
 		return nil
 	end
 	return cooldown.version * 4 + (onCooldown and 2 or 0) + (isActive and 1 or 0)
 end
 
----Whether everything a shown spell line's display, position, and icon read matches its last full draw, which then still stands.
----@param cache table
----@param pass table
----@param barVersion integer # From StampBar
+---Draws a spell line its rules show, and records what the draw read.
 ---@param line TRB.Classes.ThresholdLine
----@param spell TRB.Classes.SpellThreshold
----@param frame TRB.Classes.ThresholdFrame
----@param dictEntry table?
----@param layoutActive boolean
+---@param nodeFrame Frame
+---@param scale integer # The list's scale, or 0 when nothing recorded can stand for this draw
 ---@param cooldownKey integer|boolean? # From GetCooldownDrawKey, or false for a line following no cooldown
----@return boolean
-local function IsLineUnchanged(cache, pass, barVersion, line, spell, frame, dictEntry, layoutActive, cooldownKey)
-	local drawn = cache.drawn
-	if drawn == nil or drawn.bar ~= barVersion or drawn.frame ~= frame or drawn.shown ~= frame.trbShown
-		or drawn.level ~= line.frameLevel or drawn.color ~= line.color or drawn.offset ~= line.pairOffset
-		or drawn.amount ~= line.resourceAmount or drawn.entry ~= dictEntry or drawn.snapshot ~= line.snapshot
-		or drawn.cooldownKey ~= cooldownKey or drawn.texture ~= spell.texture
-		or (layoutActive and cache.layoutChanged)
-		-- The overlap layout hands a drawn line's levels back by clearing this.
-		or (drawn.isDrawn and cache.frameLevel == nil) then
-		return false
+---@param range any # The raw range result
+local function DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
+	local Threshold = TRB.Functions.Threshold
+	local bar, pass = line.bar, line.pass
+	local node, settings = bar.node, pass.settings
+	local spell, key, frame, cache = line.spell, line.key, line.frame, line.cache
+	local isDrawn = Threshold:AdjustThresholdDisplay(spell, key, frame, true, line.frameLevel, line.pairOffset, line.color, line.snapshot, settings, line.dictEntry, bar.barSettings, nil, cache)
+	Threshold:RepositionThreshold(settings, key, frame, isDrawn, nodeFrame, line.resourceAmount, bar.maxResource, nil, bar.barSettings, node.width, node.height, cache)
+	if pass.layoutActive then
+		TrackIconLayout(frame, nodeFrame, key, isDrawn, line.dictEntry.icon, cache)
 	end
-	return drawn.inRange == spell:GetIsSpellInRange() and drawn.noTarget == LineHidesWithoutTarget(cache, pass, line, spell)
-end
-
----Records what a shown spell line's full draw read, for IsLineUnchanged.
----@param cache table
----@param pass table
----@param barVersion integer
----@param line TRB.Classes.ThresholdLine
----@param spell TRB.Classes.SpellThreshold
----@param frame TRB.Classes.ThresholdFrame
----@param dictEntry table?
----@param cooldownKey integer|boolean?
----@param isDrawn boolean
-local function RecordLineDrawn(cache, pass, barVersion, line, spell, frame, dictEntry, cooldownKey, isDrawn)
-	local drawn = cache.drawn
-	if drawn == nil then
-		drawn = {}
-		cache.drawn = drawn
+	if cooldownKey == nil or scale == 0 then
+		-- This draw goes unrecorded, so no earlier one describes the line.
+		line.drawnScale = nil
+		return
 	end
-	drawn.bar = barVersion
-	drawn.frame = frame
-	drawn.shown = frame.trbShown
-	drawn.level = line.frameLevel
-	drawn.color = line.color
-	drawn.offset = line.pairOffset
-	drawn.amount = line.resourceAmount
-	drawn.entry = dictEntry
-	drawn.snapshot = line.snapshot
-	drawn.cooldownKey = cooldownKey
-	drawn.texture = spell.texture
-	drawn.isDrawn = isDrawn
-	drawn.inRange = spell:GetIsSpellInRange()
-	drawn.noTarget = LineHidesWithoutTarget(cache, pass, line, spell)
+	line.drawnScale, line.isDrawn, line.drawnShown = scale, isDrawn, frame.trbShown
+	line.drawnColor, line.drawnLevel, line.drawnAmount = line.color, line.frameLevel, line.resourceAmount
+	line.drawnCooldown, line.drawnRange = cooldownKey, range
 end
 
 ---Draws one bar's built-in spell threshold lines. Spell data drives the generic rules; spells flagged
@@ -4218,149 +4252,105 @@ end
 ---@param data TRB.Classes.ThresholdData
 ---@param snowflakes TRB.Classes.ThresholdSnowflakes?
 function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowflakes)
-	local frameLevels = TRB.Data.constants.frameLevels
 	local settings = state.settings
-	local dictionary = settings.thresholds.thresholdDictionary
-	local overColor = settings.colors.threshold.over.color
-	local snapshotData = state.snapshotData
-	local snapshots = snapshotData.snapshots
-	local talents = data.talents
-	local learned = TRB.Data.cache.thresholdSpellsByKey
 	local node = bar.node
 	local nodeFrame = node:GetFrame()
-	local thresholds = node:GetThresholds()
-	local handlers = snowflakes and snowflakes.spells
-	local before = snowflakes and snowflakes.before
-	local after = snowflakes and snowflakes.after
-	local line = spellThresholdLine
-	line.bar = bar
-	line.state = state
-	line.data = data
-	local layoutActive = IsIconLayoutActive(settings)
-	local pairOffsets = thresholdIconPairOffsets[settings]
-	local behavior = settings.thresholds.behavior
-	---@type table?
-	local pass = nil
-	local barVersion = 0
-	local barBlock = bar.barSettings or settings.bar
-	-- Positioning falls back to the character's maximum without one, which no record follows.
-	local barSkippable = barBlock ~= nil and bar.maxResource ~= nil and bar.maxResource ~= 0
+	local pass = self:BeginDisplayPass(settings)
+	local layoutActive = pass.layoutActive
+	local caches = TRB.Data.cache
+	local list = node.spellLines
+	if list == nil or list.passVersion ~= pass.version or list.spells ~= data.thresholdSpells
+		or list.learnedVersion ~= caches.thresholdLearnedVersion or list.frames ~= node:GetThresholds()
+		or list.caches ~= caches.values.threshold or list.snapshots ~= state.snapshotData.snapshots
+		or list.bar ~= bar or list.state ~= state or list.data ~= data or list.snowflakes ~= snowflakes
+		or list.resourceType ~= bar.resourceType or list.barSettings ~= bar.barSettings then
+		list = BuildSpellLines(node, pass, bar, state, data, snowflakes)
+	end
 
-	local index = 0
-	for _, spell in ipairs(data.thresholdSpells) do
-		if spell.barTarget == bar.barTarget then
-			index = index + 1
-			local frame = thresholds[index]
-			if frame == nil then
-				frame = CreateFrame("Frame", nil, nodeFrame) --[[@as TRB.Classes.ThresholdFrame]]
-				self:ResetThresholdLine(frame, settings, true, bar.barSettings)
-				node:RegisterThreshold(frame)
-				thresholds = node:GetThresholds()
+	local count, maxResource = list.count, bar.maxResource
+	if count > 0 then
+		local ranges = caches.values.range
+		-- Positioning falls back to the character's maximum without one, which no record follows.
+		local scale = 0
+		local barBlock = bar.barSettings or settings.bar
+		if barBlock ~= nil and maxResource ~= nil and maxResource ~= 0 then
+			if list.max ~= maxResource or list.width ~= node.width or list.height ~= node.height
+				or list.direction ~= barBlock.fillDirection or list.border ~= barBlock.border or list.rangeInfo ~= caches.values.rangeInfo then
+				list.max, list.width, list.height = maxResource, node.width, node.height
+				list.direction, list.border, list.rangeInfo = barBlock.fillDirection, barBlock.border, caches.values.rangeInfo
+				list.scale = list.scale + 1
+			end
+			scale = list.scale
+		end
+		local before = snowflakes and snowflakes.before
+		local after = snowflakes and snowflakes.after
+		local overColor, overLevel = pass.overColor, pass.frameLevels.thresholdOver
+
+		for i = 1, count do
+			local line = list[i]
+			local spell = line.spell
+			line.resourceAmount = spell:GetPrimaryResourceCost()
+			line.usable, line.cooldownUnusable = nil, nil
+			line.show = true
+			line.color, line.frameLevel = overColor, overLevel
+
+			if before == nil or not before(line) then
+				local handler = line.handler
+				if line.isGated and IsSpellLineGated(line, state, data) then
+					line.show = false
+				elseif handler ~= nil then
+					handler(line)
+				elseif line.resourceAmount == 0 then
+					line.show = false
+				elseif spell.hasCooldown then
+					line:ColorByCooldown()
+				else
+					line:ColorByUsable()
+				end
 			end
 
-			local dictEntry = dictionary[spell.settingKey]
-			-- Cost and usability can reach the WoW API, so only a line that draws or has an audio cue reads them.
-			-- A PvP line with its talent inactive is listed only to keep its frame.
-			local isActive = (dictEntry == nil or dictEntry.enabled == true
-				or (dictEntry.audio ~= nil and dictEntry.audio.enabled == true and dictEntry.audio.sound ~= nil))
-				and (not spell.isPvp or learned[spell.settingKey] ~= nil)
-			if bar.resourceType ~= nil and spell.primaryResourceType ~= bar.resourceType then
-				-- Hidden in place rather than skipped, so a form swap never hands this frame to another spell.
-				SetLineShown(frame, false)
-				if layoutActive then
-					TrackIconLayout(frame, nodeFrame, spell.settingKey, false, dictEntry and dictEntry.icon)
-				elseif frame.trbIconLayout ~= nil then
-					ReleaseIconLayout(frame)
-				end
-			elseif not isActive then
-				-- A disabled line with no sound always ends hidden, and its rules touch only the line and its frame.
-				self:Hide(spell.settingKey, frame)
-				if layoutActive then
-					TrackIconLayout(frame, nodeFrame, spell.settingKey, false, dictEntry and dictEntry.icon)
-				elseif frame.trbIconLayout ~= nil then
-					ReleaseIconLayout(frame)
-				end
-			else
-				local cache = GetThresholdCache(spell.settingKey)
-				line.spell = spell
-				line.frame = frame
-				line.cache = cache
-				line.pairOffset = pairOffsets ~= nil and pairOffsets[spell.settingKey] or (index - 1) * 3
-				line.dictEntry = dictEntry
-				-- An untracked line has no snapshot, so no rule, color, or swipe sees its cooldown.
-				line.snapshot = snapshots[spell.id]
-				if spell.hasCooldown and not self:IsCooldownTracked(behavior, dictEntry) then
-					line.snapshot = nil
-				end
-				line.resourceAmount = spell:GetPrimaryResourceCost()
-				line.usable = nil
-				line.show = true
-				line.color = overColor
-				line.frameLevel = frameLevels.thresholdOver
+			if line.resourceAmount == nil or line.resourceAmount > maxResource then
+				line.show = false
+			end
 
-				if before == nil or not before(line) then
-					local handler = spell.isSnowflake and handlers ~= nil and handlers[spell.settingKey] or nil
-					if spell.attributes.stealth and not state.isStealthed then
-						line:Hide()
-					elseif spell.attributes.stances ~= nil and not spell.attributes.stances[state.stance] then
-						line:Hide()
-					elseif spell.isTalent and not spell.isPvp and not talents:IsTalentActive(spell) then
-						line:Hide()
-					elseif data.requireKnown and not spell:IsKnown() then
-						line:Hide()
-					elseif handler ~= nil then
-						handler(line)
-					elseif line.resourceAmount == 0 then
-						line:Hide()
-					elseif spell.hasCooldown then
-						line:ColorByCooldown()
-					else
-						line:ColorByUsable()
-					end
-				end
+			if after ~= nil then
+				after(line)
+			end
 
-				if line.resourceAmount == nil or line.resourceAmount > bar.maxResource then
-					line:Hide()
-				end
+			-- Only the floor's re-read notices a change that fired no event, so a line no rule asked about keeps it.
+			if line.usable == nil then
+				spell:RefreshStaleUsable()
+			end
 
-				if after ~= nil then
-					after(line)
-				end
-
-				-- Only the floor's re-read notices a change that fired no event, so a line no rule asked about keeps it.
-				if line.usable == nil then
-					spell:RefreshStaleUsable()
-				end
-
-				if pass == nil then
-					pass = self:BeginDisplayPass(settings)
-					if barSkippable then
-						StampPassVersion(pass, settings)
-						barVersion = StampBar(nodeFrame, pass, bar, node, barBlock, layoutActive)
-					end
-				end
-				-- A hidden line's draw is already short, so only a shown one is worth comparing.
-				local skippable = barSkippable and line.show
+			local cache = line.cache
+			if line.show and line.canDraw then
+				local cooldown = line.cooldown
 				---@type integer|boolean?
 				local cooldownKey = false
-				if skippable and spell.hasCooldown and line.snapshot ~= nil then
-					cooldownKey = GetCooldownDrawKey(line.snapshot.cooldown)
-					skippable = cooldownKey ~= nil
+				if cooldown ~= nil then
+					cooldownKey = GetCooldownDrawKey(line, cooldown)
 				end
-				if not skippable or not IsLineUnchanged(cache, pass, barVersion, line, spell, frame, dictEntry, layoutActive, cooldownKey) then
-					local isDrawn = self:AdjustThresholdDisplay(spell, spell.settingKey, frame, line.show, line.frameLevel, line.pairOffset, line.color, line.snapshot, settings, dictEntry, bar.barSettings, nil, cache)
-					self:RepositionThreshold(settings, spell.settingKey, frame, line.show and isDrawn, nodeFrame, line.resourceAmount, bar.maxResource, nil, bar.barSettings, node.width, node.height, cache)
-					if layoutActive then
-						TrackIconLayout(frame, nodeFrame, spell.settingKey, line.show and isDrawn, dictEntry and dictEntry.icon, cache)
-					elseif frame.trbIconLayout ~= nil then
-						ReleaseIconLayout(frame)
+				local range = true
+				if line.checksRange then
+					range = ranges[line.rangeId]
+					if range == nil then
+						range = spell:GetRangeResult()
 					end
-					if skippable then
-						RecordLineDrawn(cache, pass, barVersion, line, spell, frame, dictEntry, cooldownKey, isDrawn)
-					elseif cache.drawn ~= nil then
-						-- This draw goes unrecorded, so the last record no longer describes the line.
-						cache.drawn.bar = nil
-					end
+				end
+				-- An unchanged line's last draw still stands. The overlap layout hands a drawn line's levels back by clearing frameLevel.
+				if line.drawnScale ~= scale or line.drawnColor ~= line.color or line.drawnLevel ~= line.frameLevel
+					or line.drawnAmount ~= line.resourceAmount or line.drawnCooldown ~= cooldownKey or line.drawnRange ~= range
+					or line.drawnShown ~= line.frame.trbShown or (line.isDrawn and cache.frameLevel == nil) then
+					DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
+				end
+			else
+				if line.color == nil then
+					-- A curve owned the color, so the next plain one is written again.
+					cache.color = nil
+				end
+				if line.frame.trbShown ~= false or cache.layoutDrawn then
+					SetLineShown(line.frame, false)
+					UntrackIconLayout(line.frame, cache)
 				end
 			end
 		end

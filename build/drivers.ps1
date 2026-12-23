@@ -50,7 +50,8 @@
 	mounted-conditions checks the Mounted visibility conditions in the Live probe's states and TBC's, and that the Steady Flight
 	split evaluates exactly as before, runs once per save, splits old imports, and keeps presets linked; it runs once per flavor.
 	spell-usable checks that spells sharing an ID share one usability read, that a threshold line reads usability only
-	when a rule asks, and that neither loses the one-second floor or the bar text repaint; it runs once per flavor.
+	when a rule asks, that neither loses the one-second floor or the bar text repaint, and that a cost is read once; it
+	runs once per flavor.
 	finisher-lines checks that a combo point finisher's threshold line is Under with combo points but too little power,
 	and Unusable only with none, on every specialization that has one; it runs once per class.
 	shatter-charges checks the Live Frost Mage Shatter bar's Ice Lance charges: nodes by Polished Focus, the full charge and
@@ -64,11 +65,12 @@
 	title, a met row's colors resolving per bar, and the GCD bar painting them in place of its own; it runs once per class.
 	threshold-line-plans checks that a threshold line, which keeps what it reads from its own settings, follows a redraw,
 	an edit with the options window open or opened and closed, a replaced entry, and a line rebuilt on another frame, keeps
-	drawing from before an edit with the window closed until then, and reads shared settings on every pass; it runs once
-	per flavor.
+	drawing from before an edit with the window closed until then, and reads shared settings again on an edit or a redraw;
+	it runs once per flavor.
 	threshold-line-skip checks that a spell threshold line redraws on the pass anything its draw reads changes (its rule
-	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass, and that a
-	curve-colored line keeps its own colors out of range; it runs once per flavor.
+	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass, that a
+	curve-colored line keeps its own colors out of range, and that a node lists the lines it can draw whenever that
+	changes; it runs once per flavor.
 	indicator-pass-skip checks that a Color Indicator pass resolves again whenever what it resolves from changed, and
 	that a pass where nothing did still hands the caller its bar colors; it runs once per flavor.
 	See build\harness\README.md.
