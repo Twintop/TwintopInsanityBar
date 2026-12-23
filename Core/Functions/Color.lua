@@ -2245,9 +2245,6 @@ function TRB.Functions.Color:ApplyResolvedEndCap(node, barKey)
 	node:ApplyEndCapIndicator(indicators and indicators.endCap or nil, nil)
 end
 
--- Read-only stand-in for a bar no gradient targets; never written to.
-local noGradientTargets = {}
-
 ---Paints a spec bar node's fill, border, and background as given, with its glows and End Cap but no gradient: for a
 ---flavor whose resources are plain numbers, where an overcap indicator is an ordinary flat one.
 ---@param node TRB.Classes.BarNode
@@ -2255,6 +2252,25 @@ local noGradientTargets = {}
 ---@param colors table # { bar = color entry, border = color string, background = color string }
 function TRB.Functions.Color:ApplyNodeColors(node, barKey, colors)
 	TRB.Functions.Bar:PaintNode(node, barKey, colors.bar, colors.border, colors.background)
+end
+
+---The curve each gradient indicator in effect on a bar steps its element along, from the color given up to the indicator's
+---own at the resource's overcap threshold, or nil for an element no gradient targets.
+---@param gradients table<string, table>? # The gradient indicator in effect on each element of the bar, or nil
+---@param colors table # { bar = color entry, border = color string, background = color string }
+---@param overcap table? # The resource's overcap settings
+---@param maxResource number? # The resource's unmodified maximum, when it isn't the primary resource
+---@return LuaColorCurveObject? fillCurve
+---@return LuaColorCurveObject? borderCurve
+---@return LuaColorCurveObject? backgroundCurve
+function TRB.Functions.Color:GetGradientCurves(gradients, colors, overcap, maxResource)
+	if gradients == nil then
+		return nil, nil, nil
+	end
+	local fill, border, background = gradients.bar, gradients.border, gradients.background
+	return fill and self:BuildResourceThresholdCurve(nil, colors.bar, fill.color, overcap, maxResource) or nil,
+		border and self:BuildResourceThresholdCurve(nil, colors.border, border.color, overcap, maxResource) or nil,
+		background and self:BuildResourceThresholdCurve(nil, colors.background, background.color, overcap, maxResource) or nil
 end
 
 ---Paints a spec bar node's fill, border, and background with its glows and End Cap, letting a gradient indicator step any
@@ -2267,20 +2283,6 @@ end
 ---@param overcap table? # That resource's overcap settings
 ---@param maxResource number? # That resource's unmodified maximum, when it isn't the primary resource
 function TRB.Functions.Color:ApplyNodeGradientColors(node, barKey, colors, gradients, powerType, overcap, maxResource)
-	local targets = gradients or noGradientTargets
-	local borderCurve = targets.border and self:BuildResourceThresholdCurve(nil, colors.border, targets.border.color, overcap, maxResource) or nil
-	local fillCurve = targets.bar and self:BuildResourceThresholdCurve(nil, colors.bar, targets.bar.color, overcap, maxResource) or nil
-	local backgroundCurve = targets.background and self:BuildResourceThresholdCurve(nil, colors.background, targets.background.color, overcap, maxResource) or nil
-
-	TRB.Functions.Bar:PaintNode(node, barKey, fillCurve == nil and colors.bar, borderCurve == nil and colors.border,
-		backgroundCurve == nil and colors.background)
-	if borderCurve ~= nil then
-		node:SetBorderColorCurve(UnitPowerPercent("player", powerType, true, borderCurve), self:EvaluateEndCapCurve(node, borderCurve, powerType))
-	end
-	if fillCurve ~= nil then
-		node:SetColorCurve(UnitPowerPercent("player", powerType, true, fillCurve))
-	end
-	if backgroundCurve ~= nil then
-		node:SetBackgroundColorCurve(UnitPowerPercent("player", powerType, true, backgroundCurve))
-	end
+	local fillCurve, borderCurve, backgroundCurve = self:GetGradientCurves(gradients, colors, overcap, maxResource)
+	TRB.Functions.Bar:PaintCurvedNode(node, barKey, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, powerType)
 end

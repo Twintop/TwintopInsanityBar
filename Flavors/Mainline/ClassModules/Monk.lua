@@ -1324,8 +1324,6 @@ local scratch = {
 	conditionMap1 = {},
 	energyBarColors1 = {},
 	barColorMap1 = {},
-	energyOvercapCurves1 = {},
-	stOvercapCurves1 = {},
 	conditionMap2 = {},
 	manaBarColors1 = {},
 	barColorMap2 = {},
@@ -1335,12 +1333,7 @@ local scratch = {
 	chiBarOverrides1 = {},
 	indicatorTargets1 = {},
 	barColorMap3 = {},
-	energyOvercapCurves2 = {},
-	chiOvercapCurves1 = {},
-	energyGradients1 = {},
-	staggerGradients1 = {},
-	energyGradients2 = {},
-	chiGradients1 = {},
+	staggerIndicated1 = {},
 	staggerBarColors1 = {},
 	brewColors1 = { purifyingBrew = {}, celestialBrew = {}, celestialInfusion = {}, fortifyingBrew = {}, blackOxBrew = {} },
 }
@@ -1364,7 +1357,7 @@ local function UpdateBrews(specSettings, specCacheSettings)
 			local charges = GetBrewCharges(brew, cooldown)
 			local durationObject = charges < brew.maxCharges and GetBrewDurationObject(brew, cooldown) or nil
 			local colors = scratch.brewColors1[key]
-			local gradientTargets = Color:GetResolvedGradients(brew.targetKey)
+			local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients(brew.targetKey), colors, specSettings.overcap)
 			-- The End Cap rides the recharging charge, or sits on the last node once every charge is ready.
 			local endCapCharge = math.min(charges + 1, brew.maxCharges)
 
@@ -1386,25 +1379,7 @@ local function UpdateBrews(specSettings, specCacheSettings)
 						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.brew[nodeIndex], node, chargeIndex <= charges and 1 or 0, 1)
 					end
 
-					if gradientTargets and gradientTargets.bar then
-						local barCurve = Color:BuildResourceThresholdCurve(specSettings, colors.bar, gradientTargets.bar.color)
-						node:SetColorCurve(UnitPowerPercent("player", TRB.Data.resource, true, barCurve))
-					else
-						Color:ApplyFillColor(node, colors.bar)
-					end
-					if gradientTargets and gradientTargets.border then
-						local borderCurve = Color:BuildResourceThresholdCurve(specSettings, colors.border, gradientTargets.border.color)
-						node:SetBorderColorCurve(UnitPowerPercent("player", TRB.Data.resource, true, borderCurve), Color:EvaluateEndCapCurve(node, borderCurve))
-					else
-						node:SetBorderColor(colors.border)
-					end
-					if gradientTargets and gradientTargets.background then
-						local backgroundCurve = Color:BuildResourceThresholdCurve(specSettings, colors.background, gradientTargets.background.color)
-						node:SetBackgroundColorCurve(UnitPowerPercent("player", TRB.Data.resource, true, backgroundCurve))
-					else
-						node:SetBackgroundColorFromString(colors.background)
-					end
-					Bar:ApplyNodeIndicators(node, brew.targetKey)
+					Bar:PaintCurvedNode(node, brew.targetKey, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 
 					if node.endCapConfig ~= nil then
 						node.overlaySlots.endCap:SetEndCapShown(chargeIndex == endCapCharge)
@@ -1482,9 +1457,9 @@ local function UpdateResourceBar()
 			wipe(barColorMap)
 			barColorMap.energyBar = energyBarColors
 			-- Seeded empty, so a Stagger element holds a color only when an indicator claimed it.
-			local staggerBarColors = scratch.staggerBarColors1
-			wipe(staggerBarColors)
-			barColorMap.staggerBar = staggerBarColors
+			local staggerIndicated = scratch.staggerIndicated1
+			wipe(staggerIndicated)
+			barColorMap.staggerBar = staggerIndicated
 			local brewBarColors = specSettings.colors.bars.brews
 			for key, brew in pairs(brewNodes) do
 				local nodeColors = scratch.brewColors1[key]
@@ -1508,54 +1483,13 @@ local function UpdateResourceBar()
 				
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "energyBar")
-					
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Monk.BrewmasterSpells.thresholdSnowflakes)
 
-					local energyGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "energyBar", scratch.energyGradients1)
-
-					barColor = energyBarColors.bar
-					barBorderColor = energyBarColors.border
-					barBackgroundColor = energyBarColors.background
-
-					local energyOvercapCurves = scratch.energyOvercapCurves1
-					wipe(energyOvercapCurves)
-					if energyGradients.border then
-						energyOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, energyGradients.border.color)
-					end
-					if energyGradients.bar then
-						energyOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, energyGradients.bar.color)
-					end
-					if energyGradients.background then
-						energyOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, energyGradients.background.color)
-					end
-
 					Bar:ClearPrimaryPulse(barGroups)
-
-					if energyOvercapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.border)
-						primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, energyOvercapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-
-					if energyOvercapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.bar)
-						primaryNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-
-					if energyOvercapCurves.background then
-						local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.background)
-						primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
-
+					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
@@ -1596,45 +1530,15 @@ local function UpdateResourceBar()
 						local cpBorderColor = staggerColors.border
 						if type(cpBorderColor) == "table" then cpBorderColor = cpBorderColor.color end
 
-						-- Flat indicator overrides for stagger border/background (nil = use default)
-						local stBorderOverride = staggerBarColors.border
-						local stBackgroundOverride = staggerBarColors.background
-
-						-- Build gradient curves for stagger targets (border/background only, uses energy scale)
-						local stOvercapCurves = scratch.stOvercapCurves1
-						wipe(stOvercapCurves)
-						local staggerGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "staggerBar", scratch.staggerGradients1)
-						if staggerGradients.border then
-							stOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, stBorderOverride or cpBorderColor, staggerGradients.border.color)
-						end
-						if staggerGradients.background then
-							stOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, stBackgroundOverride or cpBackgroundColor, staggerGradients.background.color)
-						end
+						-- Border and background: gradient (on the energy scale) > flat indicator > default
+						local staggerBarColors = scratch.staggerBarColors1
+						staggerBarColors.border = staggerIndicated.border or cpBorderColor
+						staggerBarColors.background = staggerIndicated.background or cpBackgroundColor
+						local _, stBorderCurve, stBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("staggerBar"), staggerBarColors, specSettings.overcap)
 
 						-- Use ColorCurve for stagger bar fill color
 						staggerNode:SetColorCurve(snapshotData.attributes.staggerColor)
-
-						-- Border: gradient > flat indicator > default
-						if stOvercapCurves.border then
-							local borderResult = UnitPowerPercent("player", TRB.Data.resource, true, stOvercapCurves.border)
-							staggerNode:SetBorderColorCurve(borderResult, Color:EvaluateEndCapCurve(staggerNode, stOvercapCurves.border))
-						else
-							staggerNode:SetBorderColor(stBorderOverride or cpBorderColor)
-						end
-
-						-- Background: gradient > flat indicator > default
-						if stOvercapCurves.background then
-							local bgResult = UnitPowerPercent("player", TRB.Data.resource, true, stOvercapCurves.background)
-							staggerNode:SetBackgroundColorCurve(bgResult)
-						else
-							if stBackgroundOverride then
-								staggerNode:SetBackgroundColorFromString(stBackgroundOverride)
-							else
-								local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpBackgroundColor, true)
-								staggerNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-							end
-						end
-						Bar:ApplyNodeIndicators(staggerNode, "staggerBar")
+						Bar:PaintCurvedNode(staggerNode, "staggerBar", false, staggerBarColors.border, staggerBarColors.background, nil, stBorderCurve, stBackgroundCurve, TRB.Data.resource)
 
 						-- Update Stagger thresholds on the BarNode (use discrete colors, configurable positions)
 						local staggerThresholds = staggerNode:GetThresholds()
@@ -1726,12 +1630,8 @@ local function UpdateResourceBar()
 
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-
 					Bar:ClearPrimaryPulse(barGroups)
-					primaryNode:SetBorderColor(manaBarColors.border)
-					TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-					primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+					Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
@@ -1789,32 +1689,6 @@ local function UpdateResourceBar()
 		indicatorTargets.chiBar = chiBarOverrides
 		TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable)
 
-		local energyGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "energyBar", scratch.energyGradients2)
-		local chiGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "chiBar", scratch.chiGradients1)
-
-		local energyOvercapCurves = scratch.energyOvercapCurves2
-		wipe(energyOvercapCurves)
-		local chiOvercapCurves = scratch.chiOvercapCurves1
-		wipe(chiOvercapCurves)
-		if energyGradients.border then
-			energyOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, energyBarColors.border, energyGradients.border.color)
-		end
-		if energyGradients.bar then
-			energyOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, energyBarColors.bar, energyGradients.bar.color)
-		end
-		if energyGradients.background then
-			energyOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, energyBarColors.background, energyGradients.background.color)
-		end
-		if chiGradients.border then
-			chiOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, chiBarColors.border, chiGradients.border.color)
-		end
-		if chiGradients.bar then
-			chiOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, chiBarColors.bar, chiGradients.bar.color)
-		end
-		if chiGradients.background then
-			chiOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, chiBarColors.background, chiGradients.background.color)
-		end
-
 		if snapshotData.attributes.isTracking then
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1827,84 +1701,39 @@ local function UpdateResourceBar()
 
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "energyBar")
-
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Monk.WindwalkerSpells.thresholdSnowflakes)
 
 					Bar:ClearPrimaryPulse(barGroups)
-
-					if energyOvercapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.border)
-						primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, energyOvercapCurves.border))
-					else
-						primaryNode:SetBorderColor(energyBarColors.border)
-					end
-
-					if energyOvercapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.bar)
-						primaryNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, energyBarColors.bar)
-					end
-
-					if energyOvercapCurves.background then
-						local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, energyOvercapCurves.background)
-						primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-					else
-						primaryNode:SetBackgroundColorFromString(energyBarColors.background)
-					end
-
+					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
 			
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
+				local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("chiBar"), chiBarColors, specSettings.overcap)
+				local isFillClaimed = chiBarOverrides.bar or fillCurve ~= nil
 				-- Update Chi using BarNodes
-				
 				for x = 1, TRB.Data.character.maxResource2 do
-					local cpBorderColor = chiBarColors.border
-					local cpColor = chiBarColors.bar
-					local cpBackgroundColor = chiBarColors.background
-
 					if barGroups and barGroups.secondary then
 						local chiNode = barGroups.secondary:GetNode(x)
 						if chiNode then
+							local cpColor = chiBarColors.bar
 							if snapshotData.attributes.resource2 >= x then
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chiNode, 1, 1)
-								if not chiBarOverrides.bar and not chiOvercapCurves.bar and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))) then
+								if not isFillClaimed and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))) then
 									cpColor = specSettings.colors.comboPoints.penultimate
-								elseif not chiBarOverrides.bar and not chiOvercapCurves.bar and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2) then
+								elseif not isFillClaimed and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2) then
 									cpColor = specSettings.colors.comboPoints.final
 								end
 							else
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chiNode, 0, 1)
 							end
 
-							if chiOvercapCurves.border then
-								local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, chiOvercapCurves.border)
-								chiNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(chiNode, chiOvercapCurves.border))
-							else
-								chiNode:SetBorderColor(cpBorderColor)
-							end
-
-							if chiOvercapCurves.bar then
-								local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, chiOvercapCurves.bar)
-								chiNode:SetColorCurve(barColorResult)
-							else
-								TRB.Functions.Color:ApplyFillColor(chiNode, cpColor)
-							end
-
-							if chiOvercapCurves.background then
-								local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, chiOvercapCurves.background)
-								chiNode:SetBackgroundColorCurve(backgroundColorResult)
-							else
-								chiNode:SetBackgroundColorFromString(cpBackgroundColor)
-							end
-							Bar:ApplyNodeIndicators(chiNode, "chiBar")
+							Bar:PaintCurvedNode(chiNode, "chiBar", cpColor, chiBarColors.border, chiBarColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 						end
 					end
 				end

@@ -2670,10 +2670,6 @@ local scratch = {
 	insanityBarColors1 = {},
 	manaBarColors3 = {},
 	barColorMap3 = {},
-	overcapCurvesInsanity1 = {},
-	overcapCurvesMana1 = {},
-	insanityGradients1 = {},
-	manaGradients1 = {},
 	serenityCues = {
 		{ id = "holyWordSerenityCharge1", condition = false },
 		{ id = "holyWordSerenityCharge2", condition = false },
@@ -2762,12 +2758,9 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 
 				Bar:ClearPrimaryPulse(barGroups)
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -2801,10 +2794,7 @@ local function UpdateResourceBar()
 									cpNode:ClearTimerDuration()
 									Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, 0, 1)
 								end
-								TRB.Functions.Color:ApplyFillColor(cpNode, powerWordsBarColors.bar)
-								cpNode:SetBorderColor(powerWordsBarColors.border)
-								cpNode:SetBackgroundColorFromString(powerWordsBarColors.background)
-								Bar:ApplyNodeIndicators(cpNode, "powerWordsBar")
+								Bar:PaintNode(cpNode, "powerWordsBar", powerWordsBarColors.bar, powerWordsBarColors.border, powerWordsBarColors.background)
 								currentCp = currentCp + 1
 							end
 						end
@@ -2850,9 +2840,7 @@ local function UpdateResourceBar()
 								utilNode:ClearTimerDuration()
 								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
 							end
-							TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-							utilNode:SetBorderColor(utilityColors.border.color)
-							utilNode:SetBackgroundColorFromString(utilityColors.background.color)
+							Bar:PaintNode(utilNode, nil, nodeColor, utilityColors.border.color, utilityColors.background.color)
 						end
 					end
 				end
@@ -3004,18 +2992,10 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
 
-				-- Resolve final mana bar colors from the map
-				local barColor = manaBarColors.bar
-				local barBorderColor = manaBarColors.border
-				local barBackgroundColor = manaBarColors.background
-
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 
 				Bar:ClearPrimaryPulse(barGroups)
-				primaryNode:SetBorderColor(barBorderColor)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				primaryNode:SetBackgroundColorFromString(barBackgroundColor)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -3023,7 +3003,6 @@ local function UpdateResourceBar()
 				local hwColors = specSettings.colors.bars.holyWords
 				local cpBorderColor = holyWordsBarColors.border or hwColors.border.color
 				local cpBackgroundColor = holyWordsBarColors.background or hwColors.background.color
-				local cpBR, cpBG, cpBB, cpBA = Color:GetRGBAFromString(cpBackgroundColor, true)
 				local currentCp = 1
 
 				-- Use BarTypeDefinition ordering to iterate Holy Words in user-configured order
@@ -3054,7 +3033,7 @@ local function UpdateResourceBar()
 									if cpNode then
 										local cpColor = holyWordsBarColors.bar or baseColor
 										local nodeBorderColor = cpBorderColor
-										local nodeBgR, nodeBgG, nodeBgB, nodeBgA = cpBR, cpBG, cpBB, cpBA
+										local nodeBackgroundColor = cpBackgroundColor
 										local cpKey = nodeKeys.comboPoint[currentCp]
 										if chargeIndex <= charges then
 											-- Available charge: full bar
@@ -3074,13 +3053,10 @@ local function UpdateResourceBar()
 										if chargeIndex == charges + 1 then
 											if hwNodeColors.bar then cpColor = hwNodeColors.bar end
 											if hwNodeColors.border then nodeBorderColor = hwNodeColors.border end
-											if hwNodeColors.background then nodeBgR, nodeBgG, nodeBgB, nodeBgA = Color:GetRGBAFromString(hwNodeColors.background, true) end
+											if hwNodeColors.background then nodeBackgroundColor = hwNodeColors.background end
 										end
-										TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-										cpNode:SetBorderColor(nodeBorderColor)
-										cpNode:SetBackgroundColor(nodeBgR, nodeBgG, nodeBgB, nodeBgA)
 										local endCapElement = holyWordEndCapElements[nodeKey]
-										Bar:ApplyNodeIndicators(cpNode, "holyWordsBar", endCapElement, holyWordsBarColors[endCapElement])
+										Bar:PaintNode(cpNode, "holyWordsBar", cpColor, nodeBorderColor, nodeBackgroundColor, endCapElement, holyWordsBarColors[endCapElement])
 									end
 								end
 								currentCp = currentCp + 1
@@ -3128,9 +3104,7 @@ local function UpdateResourceBar()
 								utilNode:ClearTimerDuration()
 								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
 							end
-							TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-							utilNode:SetBorderColor(utilityColors.border.color)
-							utilNode:SetBackgroundColorFromString(utilityColors.background.color)
+							Bar:PaintNode(utilNode, nil, nodeColor, utilityColors.border.color, utilityColors.background.color)
 						end
 					end
 				end
@@ -3162,15 +3136,12 @@ local function UpdateResourceBar()
 								lwNode:ClearTimerDuration()
 								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, 0, 1)
 							end
-							TRB.Functions.Color:ApplyFillColor(lwNode, lightweaverBarColors.bar or nodeColor)
-							lwNode:SetBorderColor(lightweaverBarColors.border or lightweaverColors.border.color)
 							local lwBgColor = lightweaverBarColors.background or lightweaverColors.background.color
 							-- Benediction on lightweaver background is node-specific: only the next empty node
 							if benedictionLightweaverBackground ~= nil and chargeIndex == lwStacks + 1 then
 								lwBgColor = benedictionLightweaverBackground
 							end
-							lwNode:SetBackgroundColorFromString(lwBgColor)
-							Bar:ApplyNodeIndicators(lwNode, "lightweaverBar")
+							Bar:PaintNode(lwNode, "lightweaverBar", lightweaverBarColors.bar or nodeColor, lightweaverBarColors.border or lightweaverColors.border.color, lwBgColor)
 						end
 					end
 				end
@@ -3227,8 +3198,7 @@ local function UpdateResourceBar()
 		local manaBarColor = specSettings.colors.bars.mana.bar.color
 		local manaBorderColor = specSettings.colors.bars.mana.border.color
 		local manaBackgroundColor = specSettings.colors.bars.mana.background.color
-		local overcapCurvesMana = scratch.overcapCurvesMana1
-		wipe(overcapCurvesMana)
+		local manaFillCurve, manaBorderCurve, manaBackgroundCurve = nil, nil, nil
 
 		if snapshotData.attributes.isTracking then
 
@@ -3304,41 +3274,11 @@ local function UpdateResourceBar()
 
 				local isCasting = snapshotData.casting.resourceFinal ~= 0
 
-				-- Find active gradient indicators (separate priority group, always override flat colors when active)
-				local insanityGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "insanityBar", scratch.insanityGradients1)
-				local manaGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "manaBar", scratch.manaGradients1)
-
-				-- Resolve final insanity bar colors from the map
-				barColor = insanityBarColors.bar
-				barBorderColor = insanityBarColors.border
-				barBackgroundColor = insanityBarColors.background
-
 				-- Resolve final mana bar colors from the map
 				manaBarColor = manaBarColors.bar
 				manaBorderColor = manaBarColors.border
 				manaBackgroundColor = manaBarColors.background
-
-				-- Build gradient curves for targeted elements (gradient always wins over flat indicators)
-				local overcapCurvesInsanity = scratch.overcapCurvesInsanity1
-				wipe(overcapCurvesInsanity)
-				if insanityGradients.border then
-					overcapCurvesInsanity.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, insanityGradients.border.color)
-				end
-				if insanityGradients.bar then
-					overcapCurvesInsanity.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, insanityGradients.bar.color)
-				end
-				if insanityGradients.background then
-					overcapCurvesInsanity.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, insanityGradients.background.color)
-				end
-				if manaGradients.border then
-					overcapCurvesMana.border = Color:BuildResourceThresholdCurve(specSettings, manaBorderColor, manaGradients.border.color)
-				end
-				if manaGradients.bar then
-					overcapCurvesMana.bar = Color:BuildResourceThresholdCurve(specSettings, manaBarColor, manaGradients.bar.color)
-				end
-				if manaGradients.background then
-					overcapCurvesMana.background = Color:BuildResourceThresholdCurve(specSettings, manaBackgroundColor, manaGradients.background.color)
-				end
+				manaFillCurve, manaBorderCurve, manaBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("manaBar"), manaBarColors, specSettings.overcap)
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
@@ -3356,26 +3296,7 @@ local function UpdateResourceBar()
 				end
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "insanityBar")
-
-				if overcapCurvesInsanity.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, TRB.Functions.Color:EvaluateEndCapCurve(primaryNode, overcapCurvesInsanity.border))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if overcapCurvesInsanity.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-				if overcapCurvesInsanity.background then
-					local bgColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.background)
-					primaryNode:SetBackgroundColorCurve(bgColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "insanityBar", insanityBarColors, Color:GetResolvedGradients("insanityBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 		end
@@ -3407,25 +3328,7 @@ local function UpdateResourceBar()
 				local maxMana = mana.max
 				manaNode:SetMinMax(0, maxMana)
 				manaNode:SetValue(currentMana)
-				Bar:ApplyNodeIndicators(manaNode, "manaBar")
-				if overcapCurvesMana.bar then
-					local manaBarResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.bar)
-					manaNode:SetColorCurve(manaBarResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(manaNode, manaBarColor)
-				end
-				if overcapCurvesMana.border then
-					local manaBorderResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.border)
-					manaNode:SetBorderColorCurve(manaBorderResult, TRB.Functions.Color:EvaluateEndCapCurve(manaNode, overcapCurvesMana.border))
-				else
-					manaNode:SetBorderColor(manaBorderColor)
-				end
-				if overcapCurvesMana.background then
-					local manaBgResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.background)
-					manaNode:SetBackgroundColorCurve(manaBgResult)
-				else
-					manaNode:SetBackgroundColorFromString(manaBackgroundColor)
-				end
+				Bar:PaintCurvedNode(manaNode, "manaBar", manaBarColor, manaBorderColor, manaBackgroundColor, manaFillCurve, manaBorderCurve, manaBackgroundCurve, TRB.Data.resource)
 			end
 		end
 
@@ -3460,9 +3363,7 @@ local function UpdateResourceBar()
 							utilNode:ClearTimerDuration()
 							Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
 						end
-						TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-						utilNode:SetBorderColor(utilityColors.border.color)
-						utilNode:SetBackgroundColorFromString(utilityColors.background.color)
+						Bar:PaintNode(utilNode, nil, nodeColor, utilityColors.border.color, utilityColors.background.color)
 					end
 				end
 			end

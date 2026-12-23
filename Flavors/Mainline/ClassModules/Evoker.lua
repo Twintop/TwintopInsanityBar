@@ -1031,12 +1031,8 @@ end
 ---@param essenceOverrides table? # Optional { bar = color?, border = color?, background = color? } from indicator system
 local function UpdateEssence(specSettings, specCacheSettings, essenceOverrides)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(specSettings.colors.comboPoints.background.color, true)
+	local cpBackgroundColor = (essenceOverrides and essenceOverrides.background) or specSettings.colors.comboPoints.background.color
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-
-	if essenceOverrides and essenceOverrides.background then
-		cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(essenceOverrides.background, true)
-	end
 
 	local barOverrideActive = essenceOverrides and essenceOverrides.bar
 	local regeneratingColor = specSettings.colors.comboPoints.regenerating
@@ -1073,10 +1069,7 @@ local function UpdateEssence(specSettings, specCacheSettings, essenceOverrides)
 			local essenceNode = barGroups.secondary:GetNode(x)
 			if essenceNode then
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.essence[x], essenceNode, essenceValue, 1000)
-				essenceNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(essenceNode, cpColor)
-				essenceNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(essenceNode, "essences")
+				Bar:PaintNode(essenceNode, "essences", cpColor, cpBorderColor, cpBackgroundColor)
 			end
 		end
 	end
@@ -1217,11 +1210,6 @@ local function UpdateResourceBar()
 			-- Apply flat indicator colors (priority order, last writer wins)
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
-			-- Read final mana bar colors from the color map
-			barColor = manaBarColors.bar
-			barBorderColor = manaBarColors.border
-			barBackgroundColor = manaBarColors.background
-
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
 				local targetData = snapshotData.targetData
@@ -1229,12 +1217,8 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 				Bar:ClearPrimaryPulse(barGroups)
-
-				primaryNode:SetBorderColor(barBorderColor)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				primaryNode:SetBackgroundColorFromString(barBackgroundColor)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1244,10 +1228,7 @@ local function UpdateResourceBar()
 				local dragonrageNode = barGroups and barGroups.dragonrage and barGroups.dragonrage:GetNode(1)
 				if dragonrageNode then
 					if dragonrageBarColors then
-						TRB.Functions.Color:ApplyFillColor(dragonrageNode, dragonrageColors.bar)
-						dragonrageNode:SetBorderColor(dragonrageColors.border)
-						dragonrageNode:SetBackgroundColorFromString(dragonrageColors.background)
-						Bar:ApplyNodeIndicators(dragonrageNode, "dragonrageBar")
+						Bar:PaintNode(dragonrageNode, "dragonrageBar", dragonrageColors.bar, dragonrageColors.border, dragonrageColors.background)
 					end
 
 					-- Read after GetRemainingTime above: an expired buff resets and drops its start time.
@@ -1312,20 +1293,12 @@ local function UpdateResourceBar()
 			-- Apply flat indicator colors (priority order, last writer wins)
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
-			-- Read final mana bar colors from the color map
-			barColor = manaBarColors.bar
-			barBorderColor = manaBarColors.border
-			barBackgroundColor = manaBarColors.background
-
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(barBorderColor)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				primaryNode:SetBackgroundColorFromString(barBackgroundColor)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1397,11 +1370,6 @@ local function UpdateResourceBar()
 			-- Apply flat indicator colors (priority order, last writer wins)
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
-			-- Read final mana bar colors from the color map
-			barColor = manaBarColors.bar
-			barBorderColor = manaBarColors.border
-			barBackgroundColor = manaBarColors.background
-
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
 				local targetData = snapshotData.targetData
@@ -1409,12 +1377,8 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 				Bar:ClearPrimaryPulse(barGroups)
-
-				primaryNode:SetBorderColor(barBorderColor)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				primaryNode:SetBackgroundColorFromString(barBackgroundColor)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1426,10 +1390,7 @@ local function UpdateResourceBar()
 					-- Colors first: the engine fill mirrors this node's art, so it would otherwise trail
 					-- a color change by a frame.
 					if ebonMightBarColors then
-						TRB.Functions.Color:ApplyFillColor(ebonMightNode, ebonMightColors.bar)
-						ebonMightNode:SetBorderColor(ebonMightColors.border)
-						ebonMightNode:SetBackgroundColorFromString(ebonMightColors.background)
-						Bar:ApplyNodeIndicators(ebonMightNode, "ebonMight")
+						Bar:PaintNode(ebonMightNode, "ebonMight", ebonMightColors.bar, ebonMightColors.border, ebonMightColors.background)
 					end
 
 					-- Mastery scales the duration and Sands of Time extends it, so only the live aura

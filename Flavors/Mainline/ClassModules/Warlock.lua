@@ -1417,7 +1417,7 @@ end
 local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
@@ -1444,9 +1444,6 @@ local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, norma
 	for x = 1, TRB.Data.character.maxResource2 do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = normalizedResource2 >= x
 		local overlayAmount = GetSoulShardOverlayAmount(overlayBaseline, incomingShards, spendingShards, x)
 
@@ -1476,10 +1473,7 @@ local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, norma
 			local shardNode = barGroups.secondary:GetNode(x)
 			if shardNode then
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+				Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
 				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
 					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeSpendingSettings, castingTexture)
@@ -1492,7 +1486,7 @@ end
 local function UpdateSoulShardsAffliction(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar or specCacheSettings.textures.castingBar or specCacheSettings.textures.resourceBar
@@ -1508,9 +1502,6 @@ local function UpdateSoulShardsAffliction(specSettings, specCacheSettings, norma
 	for x = 1, TRB.Data.character.maxResource2 do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = normalizedResource2 >= x
 		local overlayAmount = GetSoulShardOverlayAmount(overlayBaseline, incomingShards, spendingShards, x)
 
@@ -1530,10 +1521,7 @@ local function UpdateSoulShardsAffliction(specSettings, specCacheSettings, norma
 			local shardNode = barGroups.secondary:GetNode(x)
 			if shardNode then
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+				Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
 				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
 					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
@@ -1546,7 +1534,7 @@ end
 local function UpdateSoulShardsDestruction(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local regeneratingColor = specSettings.colors.comboPoints.regenerating
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
@@ -1558,9 +1546,6 @@ local function UpdateSoulShardsDestruction(specSettings, specCacheSettings, norm
 	for x = 1, TRB.Data.character.maxResource2 do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local fillValue = 0
 		local overlayAmount = GetSoulShardOverlayAmount(normalizedResource2, incomingShards, spendingShards, x)
 
@@ -1585,10 +1570,7 @@ local function UpdateSoulShardsDestruction(specSettings, specCacheSettings, norm
 			local shardNode = barGroups.secondary:GetNode(x)
 			if shardNode then
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, fillValue, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+				Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
 				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
 					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
@@ -1666,10 +1648,7 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1752,10 +1731,7 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1818,10 +1794,7 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end

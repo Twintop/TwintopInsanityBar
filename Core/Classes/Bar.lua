@@ -86,6 +86,12 @@ local barNodeCounter = 0
 ---@field public endCapElement string?
 ---@field public endCapColor string?
 ---@field public source table? # The settings a shared bar's colors came from, nil while a gradient row colors its border or background
+---@field public curved boolean? # Whether the node still wears the curve colors below, over the elements recorded as false above
+---@field public power integer? # CurveMemo.powerVersion they were drawn at
+---@field public powerType Enum.PowerType?
+---@field public fillCurve LuaColorCurveObject?
+---@field public borderCurve LuaColorCurveObject?
+---@field public backgroundCurve LuaColorCurveObject?
 
 ---@class TRB.Classes.BarNode
 ---@field public frame TRB.Classes.BarNode.Frame # The single consolidated StatusBar frame
@@ -331,8 +337,11 @@ function TRB.Classes.BarNode:SetColorCurve(colorResult)
 		return
 	end
 	-- A curve painting over its own element leaves the rest of the record standing.
-	if self.painted.fill ~= false then
-		self.painted.valid = false
+	local painted = self.painted
+	if painted.fill ~= false then
+		painted.valid = false
+	elseif painted.fillCurve ~= nil then
+		painted.curved = false
 	end
 	self:ClearGradient()
 	TRB.Data.cache.colors.bar[self.resourceKey] = nil
@@ -444,8 +453,11 @@ function TRB.Classes.BarNode:SetBorderColorCurve(colorResult, endCapColorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
 	end
-	if self.painted.border ~= false then
-		self.painted.valid = false
+	local painted = self.painted
+	if painted.border ~= false then
+		painted.valid = false
+	elseif painted.borderCurve ~= nil then
+		painted.curved = false
 	end
 	TRB.Data.cache.colors.border[self.borderKey] = nil
 	self.borderWrites = self.borderWrites + 1
@@ -497,8 +509,11 @@ function TRB.Classes.BarNode:SetBackgroundColorCurve(colorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
 	end
-	if self.painted.background ~= false then
-		self.painted.valid = false
+	local painted = self.painted
+	if painted.background ~= false then
+		painted.valid = false
+	elseif painted.backgroundCurve ~= nil then
+		painted.curved = false
 	end
 	TRB.Data.cache.colors.backdrop[self.backgroundKey] = nil
 	self.frame:SetBackdropColor(colorResult:GetRGBA())

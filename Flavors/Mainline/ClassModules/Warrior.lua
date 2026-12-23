@@ -1063,7 +1063,6 @@ local defensiveGradients = {}
 local noDefensiveGradients = {}
 local whirlwindGradientConditions = {}
 local whirlwindGradients = {}
-local whirlwindBarResults = {}
 
 ---Updates the defensive buff secondary bar nodes for Protection
 ---@param specSettings table
@@ -1107,9 +1106,6 @@ local function UpdateDefensiveBuffs(specSettings, specCacheSettings, barColorMap
 			if talents:IsTalentActive(spell) and defensiveBarEnabled then
 				local defensiveBarTargetKey = defensiveBarTargetKeys[colorKey]
 				local nodeColors = barColorMap[defensiveBarTargetKey]
-				local cpColor = nodeColors.bar
-				local nodeBorderColor = nodeColors.border
-				local nodeBackgroundColor = nodeColors.background
 				local buff = snapshots[spell.id].buff
 				
 				-- Refresh isActive before reading it (GetRemainingTime updates isActive as a side-effect)
@@ -1148,30 +1144,7 @@ local function UpdateDefensiveBuffs(specSettings, specCacheSettings, barColorMap
 						defensiveNode:SetMinMax(0, cpDuration)
 						defensiveNode:SetValue(cpTime)
 						local nodeGradients = defensiveBarTargetKey ~= nil and Color:ResolveGradientTargets(sharedColors, defensiveGradientConditions, defensiveBarTargetKey, defensiveGradients) or noDefensiveGradients
-						if nodeGradients.border then
-							local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, nodeBorderColor, nodeGradients.border.color)
-							local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-							defensiveNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(defensiveNode, overcapBorderCurve))
-						else
-							defensiveNode:SetBorderColor(nodeBorderColor)
-						end
-
-						if nodeGradients.bar then
-							local overcapBarCurve = Color:BuildResourceThresholdCurve(specSettings, cpColor, nodeGradients.bar.color)
-							local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBarCurve)
-							defensiveNode:SetColorCurve(barColorResult)
-						else
-							TRB.Functions.Color:ApplyFillColor(defensiveNode, cpColor)
-						end
-
-						if nodeGradients.background then
-							local overcapBackgroundCurve = Color:BuildResourceThresholdCurve(specSettings, nodeBackgroundColor, nodeGradients.background.color)
-							local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBackgroundCurve)
-							defensiveNode:SetBackgroundColorCurve(backgroundColorResult)
-						else
-							defensiveNode:SetBackgroundColorFromString(nodeBackgroundColor)
-						end
-						Bar:ApplyNodeIndicators(defensiveNode, defensiveBarTargetKey)
+						Color:ApplyNodeGradientColors(defensiveNode, defensiveBarTargetKey, nodeColors, nodeGradients, TRB.Data.resource, specSettings.overcap)
 					end
 				end
 				
@@ -1215,21 +1188,10 @@ local function UpdateWhirlwindCharges(specSettings, specCacheSettings, flatColor
 	-- Overcap's combat gate is its Only In Combat modifier.
 	whirlwindGradientConditions.borderOvercap = true
 	local whirlwindTargets = Color:ResolveGradientTargets(sharedColors, whirlwindGradientConditions, "whirlwindBar", whirlwindGradients)
-	local overcapBorderColorResult = nil
-	local overcapBorderCurve = nil
-	local overcapBackgroundColorResult = nil
-	local overcapBarColorResults = whirlwindBarResults
-	wipe(overcapBarColorResults)
-	local borderBaseColor = flatColors.border
-	local backgroundBaseColor = flatColors.background
-	if whirlwindTargets.border then
-		overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, borderBaseColor, whirlwindTargets.border.color)
-		overcapBorderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-	end
-	if whirlwindTargets.background then
-		local overcapBackgroundCurve = Color:BuildResourceThresholdCurve(specSettings, backgroundBaseColor, whirlwindTargets.background.color)
-		overcapBackgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBackgroundCurve)
-	end
+	local overcap = specSettings.overcap
+	local fillGradient = whirlwindTargets.bar
+	local borderCurve = whirlwindTargets.border and Color:BuildResourceThresholdCurve(nil, flatColors.border, whirlwindTargets.border.color, overcap)
+	local backgroundCurve = whirlwindTargets.background and Color:BuildResourceThresholdCurve(nil, flatColors.background, whirlwindTargets.background.color, overcap)
 
 	for x = 1, 4 do
 		local cpColor = whirlwindColors.nodeColors.charge1
@@ -1250,31 +1212,8 @@ local function UpdateWhirlwindCharges(specSettings, specCacheSettings, flatColor
 		local node = barGroups.secondary:GetNode(x)
 		if node then
 			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, filled and 1 or 0, 1)
-			if overcapBorderColorResult then
-				node:SetBorderColorCurve(overcapBorderColorResult, Color:EvaluateEndCapCurve(node, overcapBorderCurve))
-			else
-				node:SetBorderColor(borderBaseColor)
-			end
-
-			if whirlwindTargets.bar then
-				local overcapBarCacheKey = type(cpColor) == "table" and cpColor.color or cpColor
-				local barColorResult = overcapBarColorResults[overcapBarCacheKey]
-				if barColorResult == nil then
-					local overcapBarCurve = Color:BuildResourceThresholdCurve(specSettings, cpColor, whirlwindTargets.bar.color)
-					barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBarCurve)
-					overcapBarColorResults[overcapBarCacheKey] = barColorResult
-				end
-				node:SetColorCurve(barColorResult)
-			else
-				TRB.Functions.Color:ApplyFillColor(node, cpColor)
-			end
-
-			if overcapBackgroundColorResult then
-				node:SetBackgroundColorCurve(overcapBackgroundColorResult)
-			else
-				node:SetBackgroundColorFromString(backgroundBaseColor)
-			end
-			Bar:ApplyNodeIndicators(node, "whirlwindBar")
+			local fillCurve = fillGradient and Color:BuildResourceThresholdCurve(nil, cpColor, fillGradient.color, overcap)
+			Bar:PaintCurvedNode(node, "whirlwindBar", cpColor, flatColors.border, flatColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 		end
 	end
 end
@@ -1306,13 +1245,26 @@ local scratch = {
 	rageColors2 = {},
 	rageColors3 = {},
 	whirlwindColors2 = {},
-	rageGradients1 = {},
 	defensiveColors3 = {
 		defensivesIgnorePainTimeBar = {},
 		defensivesIgnorePainAbsorbBar = {},
 		defensivesShieldBlockBar = {},
 	},
 }
+
+---Paints the rage bar. While no indicator steps its border at the overcap threshold, the older Overcap border setting does, in combat only.
+---@param primaryNode TRB.Classes.BarNode
+---@param specSettings table
+---@param rageColors table # The bar's resolved flat indicator colors
+local function PaintRageBar(primaryNode, specSettings, rageColors)
+	local overcap = specSettings.overcap
+	local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("rageBar"), rageColors, overcap)
+	local borderOvercap = specSettings.colors.bar.borderOvercap
+	if borderCurve == nil and borderOvercap and borderOvercap.enabled and TRB.Data.character.inCombat then
+		borderCurve = Color:BuildResourceThresholdCurve(nil, rageColors.border, borderOvercap.color, overcap)
+	end
+	Bar:PaintCurvedNode(primaryNode, "rageBar", rageColors.bar, rageColors.border, rageColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
+end
 
 local function UpdateResourceBar()
 	local currentTime = GetTime()
@@ -1351,8 +1303,6 @@ local function UpdateResourceBar()
 		UpdateSnapshot_Arms()
 
 		if snapshotData.attributes.isTracking then
-			local affectingCombat = TRB.Data.character.inCombat
-
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
 			local barColor = specSettings.colors.bar.base
@@ -1373,10 +1323,6 @@ local function UpdateResourceBar()
 			wipe(barColorMap)
 			barColorMap.rageBar = rageColors
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap)
-			-- Flat indicators settle the base colors; the overcap gradient below curves from them.
-			barColor = rageColors.bar
-			barBorderColor = rageColors.border
-			barBackgroundColor = rageColors.background
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1390,41 +1336,14 @@ local function UpdateResourceBar()
 				end
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "rageBar")
-				
+
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Warrior.ArmsSpells.thresholdSnowflakes)
-				local rageGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "rageBar", scratch.rageGradients1)
 
 				Bar:ClearPrimaryPulse(barGroups)
-				if rageGradients.border then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, rageGradients.border.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				elseif specSettings.colors.bar.borderOvercap and specSettings.colors.bar.borderOvercap.enabled and affectingCombat then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, specSettings.colors.bar.borderOvercap.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if rageGradients.bar then
-					local overcapBarCurve = Color:BuildResourceThresholdCurve(specSettings, barColor, rageGradients.bar.color)
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBarCurve)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-
-				if rageGradients.background then
-					local overcapBackgroundCurve = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, rageGradients.background.color)
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBackgroundCurve)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				PaintRageBar(primaryNode, specSettings, rageColors)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1445,7 +1364,6 @@ local function UpdateResourceBar()
 		UpdateSnapshot_Fury()
 
 		if snapshotData.attributes.isTracking then
-			local affectingCombat = TRB.Data.character.inCombat
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.FurySpells]]
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
@@ -1502,10 +1420,6 @@ local function UpdateResourceBar()
 			-- Enrage is read from the Cooldown Manager, so it is unavailable while it isn't tracked there.
 			Color:MarkIndicatorUnavailable(scratch.gateState1, "enrage", snapshotData.attributes.enrageTracked ~= true)
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
-			-- Flat indicators settle the base colors; the overcap gradient below curves from them.
-			barColor = rageColors.bar
-			barBorderColor = rageColors.border
-			barBackgroundColor = rageColors.background
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1518,41 +1432,14 @@ local function UpdateResourceBar()
 				end
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "rageBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Warrior.FurySpells.thresholdSnowflakes)
 
-				local rageGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "rageBar", scratch.rageGradients1)
 				Bar:ClearPrimaryPulse(barGroups)
-				if rageGradients.border then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, rageGradients.border.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				elseif specSettings.colors.bar.borderOvercap and specSettings.colors.bar.borderOvercap.enabled and affectingCombat then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, specSettings.colors.bar.borderOvercap.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if rageGradients.bar then
-					local overcapBarCurve = Color:BuildResourceThresholdCurve(specSettings, barColor, rageGradients.bar.color)
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBarCurve)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-
-				if rageGradients.background then
-					local overcapBackgroundCurve = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, rageGradients.background.color)
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBackgroundCurve)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				PaintRageBar(primaryNode, specSettings, rageColors)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1570,10 +1457,7 @@ local function UpdateResourceBar()
 					-- Colors first: the engine fill mirrors this node's art, so it would otherwise trail
 					-- a color change by a frame.
 					if enrageBarColors then
-						TRB.Functions.Color:ApplyFillColor(enrageNode, enrageColors.bar)
-						enrageNode:SetBorderColor(enrageColors.border)
-						enrageNode:SetBackgroundColorFromString(enrageColors.background)
-						Bar:ApplyNodeIndicators(enrageNode, "enrageBar")
+						Bar:PaintNode(enrageNode, "enrageBar", enrageColors.bar, enrageColors.border, enrageColors.background)
 					end
 
 					-- Both IDs: the engine matches the aura, not the passive the CDM is keyed by.
@@ -1604,7 +1488,6 @@ local function UpdateResourceBar()
 		UpdateSnapshot_Protection()
 
 		if snapshotData.attributes.isTracking then
-			local affectingCombat = TRB.Data.character.inCombat
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ProtectionSpells]]
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
@@ -1641,10 +1524,6 @@ local function UpdateResourceBar()
 			end
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.protection, spells, talents)
 			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
-			-- Flat indicators settle the base colors; the overcap gradient below curves from them.
-			barColor = rageColors.bar
-			barBorderColor = rageColors.border
-			barBackgroundColor = rageColors.background
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1657,42 +1536,14 @@ local function UpdateResourceBar()
 				end
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "rageBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Warrior.ProtectionSpells.thresholdSnowflakes)
 				
-				local rageGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "rageBar", scratch.rageGradients1)
-
 				Bar:ClearPrimaryPulse(barGroups)
-				if rageGradients.border then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, rageGradients.border.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				elseif specSettings.colors.bar.borderOvercap and specSettings.colors.bar.borderOvercap.enabled and affectingCombat then
-					local overcapBorderCurve = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, specSettings.colors.bar.borderOvercap.color)
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBorderCurve)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapBorderCurve))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if rageGradients.bar then
-					local overcapBarCurve = Color:BuildResourceThresholdCurve(specSettings, barColor, rageGradients.bar.color)
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBarCurve)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-
-				if rageGradients.background then
-					local overcapBackgroundCurve = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, rageGradients.background.color)
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapBackgroundCurve)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				PaintRageBar(primaryNode, specSettings, rageColors)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
