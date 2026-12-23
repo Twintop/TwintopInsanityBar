@@ -1123,8 +1123,32 @@ do
 		}
 	end
 
+	-- Roll the Bones' outcomes, each played by its own roll.
+	local rollTheBonesCues = {}
+	for _, outcome in ipairs({ "OneOfAKind", "DoubleTrouble", "TripleThreat", "Jackpot" }) do
+		local cue = {
+			id = outcome:sub(1, 1):lower() .. outcome:sub(2),
+			label = L["RogueOutlawAudio" .. outcome],
+			trigger = L["RogueOutlawAudioTrigger" .. outcome],
+			tooltip = L["RogueOutlawAudioCheckbox" .. outcome .. "Tooltip"],
+		}
+		if outcome ~= "Jackpot" then
+			cue.config = {
+				{
+					key = "orHigher",
+					control = "checkbox",
+					label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
+					tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
+					default = false,
+				},
+			}
+		end
+		table.insert(rollTheBonesCues, cue)
+	end
+
 	for _, specName in ipairs({ "assassination", "outlaw", "subtlety" }) do
 		TRB.Functions.AudioCues:Register("rogue_" .. specName, {
+			builtIns = specName == "outlaw" and rollTheBonesCues or nil,
 			counters = { ComboPointSource() },
 		})
 	end

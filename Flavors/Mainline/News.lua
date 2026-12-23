@@ -13,6 +13,7 @@ TRB.Flavor.newsContent = [====[
 ### Outlaw
 
 - [#910](#910) Add One of a Kind, Double Trouble, Triple Threat, Jackpot, and Roll the Bones Ending Color Indicators. One of a Kind, Triple Threat, and Jackpot color the Energy bar border by default.
+- [#910](#910) Add One of a Kind, Double Trouble, Triple Threat, and Jackpot audio cues, played when Roll the Bones lands that buff. One of a Kind, Double Trouble, and Triple Threat can also play on a higher roll.
 - [#910](#910) Remove the unused Roll the Bones border colors.
 
 ---

@@ -1,5 +1,5 @@
 -- Checks the Live Outlaw Rogue's Roll the Bones Color Indicators (#910): a row per outcome, the Ending row, and their
--- defaults.
+-- defaults, and the audio cue each roll plays.
 local desktop = _G --[[@as table<string, any>]]
 local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
@@ -9,8 +9,8 @@ local ROLL_THE_BONES = 1214909
 local ONE_OF_A_KIND, DOUBLE_TROUBLE, TRIPLE_THREAT, JACKPOT = 1214933, 1214934, 1214935, 1214937
 local BASE, BAD, GOOD, ENDING, JACKPOT_COLOR, DOUBLE_COLOR = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456", "FF654321", "FFABCDEF"
 
--- The test clock and the border colors a draw painted.
-local drv = { now = 1000, borders = {} }
+-- The test clock, the border colors a draw painted, and the sound files played.
+local drv = { now = 1000, borders = {}, sounds = {} }
 
 local function IsLiveRogue(ctx)
 	return ctx.classId == 4 and not ctx.tocRel:find("^Flavors/")
@@ -19,11 +19,14 @@ end
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = IsLiveRogue(ctx) and 2 or 1, holdDeferredSetup = true })
 	desktop.GetTime = function() return drv.now end
+	desktop.PlaySoundFile = function(file) table.insert(drv.sounds, file) end
 end
 
 function hooks.afterLoad(ctx)
 	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup before optionsPanelFinished.
 	ctx.TRB.Functions.News.Init = function() end
+	-- The stubs resolve every sound name to the default file; a cue's own file tells the cues apart.
+	ctx.TRB.Functions.LibSharedMedia.ResolveSound = function(_, _, savedPath) return savedPath end
 	local BarNode = ctx.TRB.Classes.BarNode
 	local setBorder = BarNode.SetBorderColor
 	BarNode.SetBorderColor = function(self, color, ...)
@@ -172,6 +175,35 @@ function hooks.afterEvents(ctx)
 	check("a reroll onto the same outcome closes that window", Resolves(1) == 1 and Resolves(20) == 0)
 	check("and the outcome's end works them out once more", Resolves(1, 30) == 1 and attributes.rollTheBonesLevel == 0 and Resolves(20) == 0)
 	TRB.Functions.Color.ResolveIndicatorPass = resolve
+
+	-- Audio cues: each roll plays the highest matching cue, once.
+	local audio = spec.audio
+	local function Played(outcomeId)
+		wipe(drv.sounds)
+		Roll(outcomeId)
+		return table.concat(drv.sounds, ",")
+	end
+	check("the four cues are off by default, and only Jackpot lacks the higher roll option", audio.oneOfAKind.enabled == false
+		and audio.doubleTrouble.enabled == false and audio.tripleThreat.enabled == false and audio.jackpot.enabled == false
+		and audio.oneOfAKind.configuration.orHigher == false and audio.tripleThreat.configuration.orHigher == false
+		and audio.jackpot.configuration == nil and Played(JACKPOT) == "")
+	for _, id in ipairs({ "oneOfAKind", "doubleTrouble", "tripleThreat", "jackpot" }) do
+		audio[id].enabled = true
+		audio[id].sound = id
+	end
+	check("a roll plays its own outcome's cue", Played(TRIPLE_THREAT) == "tripleThreat" and Played(ONE_OF_A_KIND) == "oneOfAKind")
+	check("a reroll onto the same outcome plays again", Played(ONE_OF_A_KIND) == "oneOfAKind")
+	audio.doubleTrouble.configuration.orHigher = true
+	audio.jackpot.enabled = false
+	check("an or higher cue plays on a higher roll while that outcome's own cue is off", Played(JACKPOT) == "doubleTrouble")
+	check("the higher outcome's own cue wins over it", Played(TRIPLE_THREAT) == "tripleThreat")
+	check("and it stays silent on a lower roll", Played(ONE_OF_A_KIND) == "oneOfAKind")
+	audio.oneOfAKind.enabled = false
+	check("a roll with no matching cue is silent", Played(ONE_OF_A_KIND) == "")
+	wipe(drv.sounds)
+	try("death", function() Class:ResetProcsOnDeath() end)
+	Border(0, BASE)
+	check("losing the outcome plays nothing", #drv.sounds == 0 and attributes.rollTheBonesLevel == 0)
 
 	return errors
 end
