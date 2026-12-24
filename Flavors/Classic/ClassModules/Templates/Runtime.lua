@@ -454,31 +454,34 @@ function TRB.Classic.Templates.Runtime:Install(className)
 				local comboPointsColors = specSettings.colors.comboPoints
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				-- An element an indicator owns keeps the indicator's color over the per-point colors.
-				local fillClaimed = claimed.comboPointsBar.bar
-				local nodeColors = scratch.comboPointNodeColors
-				for x = 1, max do
-					local node = barGroups.secondary:GetNode(x)
-					if node then
-						nodeColors.bar = comboPointColors.bar
-						nodeColors.border = comboPointColors.border
-						nodeColors.background = comboPointColors.background
-						if current >= x then
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-							if not fillClaimed then
-								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-								if penultimateActive then
-									nodeColors.bar = comboPointsColors.penultimate
-								elseif finalActive then
-									nodeColors.bar = comboPointsColors.final
+				if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+					-- An element an indicator owns keeps the indicator's color over the per-point colors.
+					local fillClaimed = claimed.comboPointsBar.bar
+					local nodeColors = scratch.comboPointNodeColors
+					for x = 1, max do
+						local node = barGroups.secondary:GetNode(x)
+						if node then
+							nodeColors.bar = comboPointColors.bar
+							nodeColors.border = comboPointColors.border
+							nodeColors.background = comboPointColors.background
+							if current >= x then
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+								if not fillClaimed then
+									local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+									local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+									if penultimateActive then
+										nodeColors.bar = comboPointsColors.penultimate
+									elseif finalActive then
+										nodeColors.bar = comboPointsColors.final
+									end
 								end
+							else
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 							end
-						else
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							Color:ApplyNodeColors(node, "comboPointsBar", nodeColors)
 						end
-						Color:ApplyNodeColors(node, "comboPointsBar", nodeColors)
 					end
+					Bar:HoldGroup(barGroups.secondary, max, current)
 				end
 			end
 

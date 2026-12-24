@@ -42,6 +42,8 @@ TRB.Data.specCache = specCache
 ---@field maxCharges integer # Charges with the current talents; 0 when not talented
 ---@field firstNode integer? # First node of its run on the Brews bar; nil while disabled or not talented
 ---@field spent integer # Charges a multi-charge brew is missing
+---@field drawnCharges integer? # Charges its nodes were last drawn with
+---@field drawnDuration any? # The duration object they were last drawn with
 
 -- Brews bar nodes by key. MapBrewNodes keeps maxCharges and firstNode current.
 ---@type table<string, TRB.Classes.Mainline.Monk.BrewNode>
@@ -1324,11 +1326,26 @@ local function UpdateBrews(specSettings, specCacheSettings)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
 	local snapshots = TRB.Data.snapshotData.snapshots
 
-	for key, brew in pairs(brewNodes) do
+	local isHeld = Bar:IsGroupHeld(group, brewNodeCount, brewMapVersion)
+	for _, brew in pairs(brewNodes) do
 		if brew.firstNode ~= nil then
 			local cooldown = snapshots[spells[brew.spellKey].id].cooldown
 			local charges = GetBrewCharges(brew, cooldown)
 			local durationObject = charges < brew.maxCharges and GetBrewDurationObject(brew, cooldown) or nil
+			if brew.drawnCharges ~= charges or brew.drawnDuration ~= durationObject then
+				brew.drawnCharges, brew.drawnDuration = charges, durationObject
+				isHeld = false
+			end
+		end
+	end
+	if isHeld then
+		return
+	end
+	group:DropHold()
+
+	for key, brew in pairs(brewNodes) do
+		if brew.firstNode ~= nil then
+			local charges, durationObject = brew.drawnCharges, brew.drawnDuration
 			local colors = scratch.brewColors1[key]
 			local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients(brew.targetKey), colors, specSettings.overcap)
 			-- The End Cap rides the recharging charge, or sits on the last node once every charge is ready.
@@ -1361,6 +1378,7 @@ local function UpdateBrews(specSettings, specCacheSettings)
 			end
 		end
 	end
+	Bar:HoldGroup(group, brewNodeCount, brewMapVersion)
 end
 
 local function UpdateResourceBar()
@@ -1687,19 +1705,21 @@ local function UpdateResourceBar()
 			
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("chiBar"), chiBarColors, specSettings.overcap)
-				local isFillClaimed = chiBarOverrides.bar or fillCurve ~= nil
+				local chi, maxChi = snapshotData.attributes.resource2, TRB.Data.character.maxResource2
+				local chiGroup = barGroups and barGroups.secondary
 				-- Update Chi using BarNodes
-				for x = 1, TRB.Data.character.maxResource2 do
-					if barGroups and barGroups.secondary then
-						local chiNode = barGroups.secondary:GetNode(x)
+				if chiGroup and not Bar:IsGroupHeld(chiGroup, maxChi, chi) then
+					local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("chiBar"), chiBarColors, specSettings.overcap)
+					local isFillClaimed = chiBarOverrides.bar or fillCurve ~= nil
+					for x = 1, maxChi do
+						local chiNode = chiGroup:GetNode(x)
 						if chiNode then
 							local cpColor = chiBarColors.bar
-							if snapshotData.attributes.resource2 >= x then
+							if chi >= x then
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chiNode, 1, 1)
-								if not isFillClaimed and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))) then
+								if not isFillClaimed and ((specSettings.comboPoints.sameColor and chi == (maxChi - 1)) or (not specSettings.comboPoints.sameColor and x == (maxChi - 1))) then
 									cpColor = specSettings.colors.comboPoints.penultimate
-								elseif not isFillClaimed and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2) then
+								elseif not isFillClaimed and ((specSettings.comboPoints.sameColor and chi == maxChi) or x == maxChi) then
 									cpColor = specSettings.colors.comboPoints.final
 								end
 							else
@@ -1709,6 +1729,7 @@ local function UpdateResourceBar()
 							Bar:PaintCurvedNode(chiNode, "chiBar", cpColor, chiBarColors.border, chiBarColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 						end
 					end
+					Bar:HoldGroup(chiGroup, maxChi, chi)
 				end
 			end
 

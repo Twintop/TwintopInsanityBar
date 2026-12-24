@@ -1250,6 +1250,19 @@ local function HideShatterChargeOverlays(group)
 	end
 end
 
+---Gives the Ice Lance charge colors showing a new count.
+---@param group TRB.Classes.BarGroup
+---@param shatterStacks number # Possibly secret
+local function UpdateShatterChargeCount(group, shatterStacks)
+	for x = 1, group.nodeCount do
+		local node = group:GetNode(x)
+		local slot = node and node:GetOverlaySlot(SHATTER_CHARGE_SLOT)
+		if slot ~= nil then
+			slot:SetShownRangeOverlayValues(shatterStacks)
+		end
+	end
+end
+
 ---Paints one Ice Lance charge. Gates recolor its fill once the count reaches a custom indicator's
 ---stack inside it or, without one, a full Ice Lance's worth.
 ---@param node TRB.Classes.BarNode
@@ -1337,7 +1350,18 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 		return
 	end
 
+	local group = barGroups.shatter
+	local bounds = group.nodeBounds
+	local nodeCount = bounds ~= nil and group.nodeCount or maxShatter
 	local stackThreshold = TRB.Data.character.shatterStackThreshold or spells.shatter.attributes.stackThreshold
+	-- What the custom indicators' modes ask about.
+	local isSpellslinger, isFrostfire = TRB.Data.character.spellslingerTalented, TRB.Data.character.frostfireTalented
+	if Bar:RefreshHeldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire) then
+		if shatterChargeOverlaysShown and issecretvalue(shatterStacks) then
+			UpdateShatterChargeCount(group, shatterStacks)
+		end
+		return
+	end
 	local thresholdEnabled = shatterColors.threshold ~= nil and shatterColors.threshold.enabled == true
 
 	-- First indicator on a stack wins, so two set to the same stack cannot fight over the node.
@@ -1351,13 +1375,11 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 		end
 	end
 
-	local group = barGroups.shatter
-	local bounds = group.nodeBounds
 	if bounds ~= nil then
 		-- The charge colors replace the bar's fill, so they take its texture, which Lock Bar swaps for the main bar's.
 		local textures = specCacheSettings.textures
 		local rangeTexture = textures and ((not textures.lockBar and textures.shatterBar) or textures.resourceBar)
-		for x = 1, group.nodeCount do
+		for x = 1, nodeCount do
 			local shatterNode = group:GetNode(x)
 			local chargeMin, chargeMax = bounds[x], bounds[x + 1]
 			if shatterNode and chargeMax ~= nil then
@@ -1367,6 +1389,7 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 				UpdateShatterChargeColors(shatterNode, chargeMin, chargeMax, shatterStacks, barColors, shatterColors, stackThreshold or 0, thresholdEnabled, fillIndicated, rangeTexture)
 			end
 		end
+		Bar:HoldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire)
 		return
 	end
 	HideShatterChargeOverlays(group)
@@ -1387,6 +1410,7 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 			Bar:PaintNode(shatterNode, "shatterBar", fillColor, barColors.border, barColors.background)
 		end
 	end
+	Bar:HoldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire)
 end
 
 
@@ -1421,13 +1445,21 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 		return
 	end
 
+	local group = barGroups.arcaneSalvo
 	local maxStacks = TRB.Data.character.arcaneSalvoMaxStacks or spells.arcaneSalvo.maxStacks
+	local stacks = snapshotData.attributes.arcaneSalvoStacks or 0
+	if arcaneSalvoAppliedMax == maxStacks and Bar:RefreshHeldCount(group, 1, stacks, maxStacks) then
+		local shownSlot = node:GetOverlaySlot("arcaneSalvoRange")
+		if shownSlot ~= nil and issecretvalue(stacks) then
+			shownSlot:SetShownRangeOverlayValues(stacks)
+		end
+		return
+	end
 	if arcaneSalvoAppliedMax ~= maxStacks then
 		node:SetMinMax(0, maxStacks)
 		arcaneSalvoAppliedMax = maxStacks
 	end
 
-	local stacks = snapshotData.attributes.arcaneSalvoStacks or 0
 	Bar:SetBarNodeValue(specCacheSettings, "arcaneSalvo", node, stacks, maxStacks)
 
 	Bar:PaintNode(node, "arcaneSalvo", barColors.bar, barColors.border, barColors.background)
@@ -1450,6 +1482,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 			slot:HideRangeOverlays()
 			slot:SetParentFillHidden(false)
 		end
+		Bar:HoldCount(group, 1, stacks, maxStacks)
 		return
 	end
 
@@ -1478,6 +1511,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 	for index = #arcaneSalvoActiveRanges + 1, #slot.rangeOverlayFrames do
 		slot:HideRangeOverlay(index)
 	end
+	Bar:HoldCount(group, 1, stacks, maxStacks)
 end
 
 
@@ -1660,30 +1694,33 @@ local function UpdateResourceBar()
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
 				local currentCharges = snapshotData.attributes.resource2 or 0
-				for x = 1, TRB.Data.character.maxResource2 do
-					local cpColor = specSettings.colors.comboPoints.base
-					local filled = currentCharges >= x
+				local maxCharges = TRB.Data.character.maxResource2
+				local chargeGroup = barGroups and barGroups.secondary
+				if chargeGroup and not Bar:IsGroupHeld(chargeGroup, maxCharges, currentCharges) then
+					for x = 1, maxCharges do
+						local cpColor = specSettings.colors.comboPoints.base
+						local filled = currentCharges >= x
 
-					if filled then
-						if (specSettings.comboPoints.sameColor and currentCharges == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
-							cpColor = specSettings.colors.comboPoints.penultimate
-						elseif (specSettings.comboPoints.sameColor and currentCharges == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
-							cpColor = specSettings.colors.comboPoints.final
+						if filled then
+							if (specSettings.comboPoints.sameColor and currentCharges == (maxCharges - 1)) or (not specSettings.comboPoints.sameColor and x == (maxCharges - 1)) then
+								cpColor = specSettings.colors.comboPoints.penultimate
+							elseif (specSettings.comboPoints.sameColor and currentCharges == maxCharges) or x == maxCharges then
+								cpColor = specSettings.colors.comboPoints.final
+							end
 						end
-					end
 
-					-- An indicator on the fill wins over the per-node base/penultimate/final choice.
-					if indicatorTargets.arcaneChargesBar.bar then
-						cpColor = arcaneChargesBarColors.bar
-					end
+						-- An indicator on the fill wins over the per-node base/penultimate/final choice.
+						if indicatorTargets.arcaneChargesBar.bar then
+							cpColor = arcaneChargesBarColors.bar
+						end
 
-					if barGroups and barGroups.secondary then
-						local chargeNode = barGroups.secondary:GetNode(x)
+						local chargeNode = chargeGroup:GetNode(x)
 						if chargeNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chargeNode, filled and 1 or 0, 1)
 							Bar:PaintNode(chargeNode, "arcaneChargesBar", cpColor, arcaneChargesBarColors.border, arcaneChargesBarColors.background)
 						end
 					end
+					Bar:HoldGroup(chargeGroup, maxCharges, currentCharges)
 				end
 			end
 
@@ -1935,30 +1972,32 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentIcicles = snapshots[spells.icicles.id].buff.applications or 0
 				local maxIcicles = spells.icicles.maxStacks
-				for x = 1, maxIcicles do
-					local cpColor = specSettings.colors.comboPoints.base
-					local filled = currentIcicles >= x
+				local icicleGroup = barGroups and barGroups.secondary
+				if icicleGroup and not Bar:IsGroupHeld(icicleGroup, maxIcicles, currentIcicles) then
+					for x = 1, maxIcicles do
+						local cpColor = specSettings.colors.comboPoints.base
+						local filled = currentIcicles >= x
 
-					if filled then
-						if (specSettings.colors.comboPoints.sameColor and currentIcicles == (maxIcicles - 1)) or (not specSettings.colors.comboPoints.sameColor and x == (maxIcicles - 1)) then
-							cpColor = specSettings.colors.comboPoints.penultimate
-						elseif (specSettings.colors.comboPoints.sameColor and currentIcicles == maxIcicles) or x == maxIcicles then
-							cpColor = specSettings.colors.comboPoints.final
+						if filled then
+							if (specSettings.colors.comboPoints.sameColor and currentIcicles == (maxIcicles - 1)) or (not specSettings.colors.comboPoints.sameColor and x == (maxIcicles - 1)) then
+								cpColor = specSettings.colors.comboPoints.penultimate
+							elseif (specSettings.colors.comboPoints.sameColor and currentIcicles == maxIcicles) or x == maxIcicles then
+								cpColor = specSettings.colors.comboPoints.final
+							end
 						end
-					end
 
-					-- An indicator on the fill wins over the per-node base/penultimate/final choice.
-					if indicatorTargets.iciclesBar.bar then
-						cpColor = iciclesBarColors.bar
-					end
+						-- An indicator on the fill wins over the per-node base/penultimate/final choice.
+						if indicatorTargets.iciclesBar.bar then
+							cpColor = iciclesBarColors.bar
+						end
 
-					if barGroups and barGroups.secondary then
-						local icicleNode = barGroups.secondary:GetNode(x)
+						local icicleNode = icicleGroup:GetNode(x)
 						if icicleNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], icicleNode, filled and 1 or 0, 1)
 							Bar:PaintNode(icicleNode, "iciclesBar", cpColor, iciclesBarColors.border, iciclesBarColors.background)
 						end
 					end
+					Bar:HoldGroup(icicleGroup, maxIcicles, currentIcicles)
 				end
 			end
 

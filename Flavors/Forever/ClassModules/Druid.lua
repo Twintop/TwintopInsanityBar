@@ -518,27 +518,30 @@ local function UpdateResourceBar()
 			local comboPointsColors = specSettings.colors.comboPoints
 			local current = snapshotData.attributes.resource2 or 0
 			local max = TRB.Data.character.maxResource2 or 5
-			for x = 1, max do
-				local node = barGroups.secondary:GetNode(x)
-				if node then
-					local fillColor = comboPointColors.bar
-					if current >= x then
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-						-- An indicator on the fill keeps its color over the per-point colors.
-						if not claimed.comboPointsBar.bar then
-							local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-							local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-							if penultimateActive then
-								fillColor = comboPointsColors.penultimate
-							elseif finalActive then
-								fillColor = comboPointsColors.final
+			if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+				for x = 1, max do
+					local node = barGroups.secondary:GetNode(x)
+					if node then
+						local fillColor = comboPointColors.bar
+						if current >= x then
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+							-- An indicator on the fill keeps its color over the per-point colors.
+							if not claimed.comboPointsBar.bar then
+								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+								if penultimateActive then
+									fillColor = comboPointsColors.penultimate
+								elseif finalActive then
+									fillColor = comboPointsColors.final
+								end
 							end
+						else
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 						end
-					else
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+						Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 					end
-					Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 				end
+				Bar:HoldGroup(barGroups.secondary, max, current)
 			end
 		end
 
@@ -546,17 +549,21 @@ local function UpdateResourceBar()
 			refreshText = true
 			local eclipse = GetEclipse()
 			local stored = eclipse ~= nil and eclipse.isActive and eclipse.applications or 0
-			for x = 1, barGroups.eclipse.maxNodes do
-				local node = barGroups.eclipse:GetNode(x)
-				if node then
-					local fillColor = eclipseColors.bar
-					-- An indicator on the fill keeps its color over the per-charge colors.
-					if not claimed.eclipseBar.bar then
-						fillColor = eclipseSettings.nodeColors[nodeKeys.charge[(eclipseSettings.sameColor and stored >= x) and stored or x]]
+			local max = barGroups.eclipse.maxNodes
+			if not Bar:IsGroupHeld(barGroups.eclipse, max, stored) then
+				for x = 1, max do
+					local node = barGroups.eclipse:GetNode(x)
+					if node then
+						local fillColor = eclipseColors.bar
+						-- An indicator on the fill keeps its color over the per-charge colors.
+						if not claimed.eclipseBar.bar then
+							fillColor = eclipseSettings.nodeColors[nodeKeys.charge[(eclipseSettings.sameColor and stored >= x) and stored or x]]
+						end
+						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.eclipse[x], node, stored >= x and 1 or 0, 1)
+						Bar:PaintNode(node, "eclipseBar", fillColor, eclipseColors.border, eclipseColors.background)
 					end
-					Bar:SetBarNodeValue(specCacheSettings, nodeKeys.eclipse[x], node, stored >= x and 1 or 0, 1)
-					Bar:PaintNode(node, "eclipseBar", fillColor, eclipseColors.border, eclipseColors.background)
 				end
+				Bar:HoldGroup(barGroups.eclipse, max, stored)
 			end
 		end
 

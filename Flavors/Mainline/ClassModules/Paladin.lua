@@ -819,7 +819,12 @@ local scratch = {
 local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors, castingHolyPower, refundingHolyPower)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local group = barGroups and barGroups.secondary
 	local currentHolyPower = snapshotData.attributes.resource2 or 0
+	local maxHolyPower = TRB.Data.character.maxResource2
+	if group == nil or Bar:IsGroupHeld(group, maxHolyPower, currentHolyPower, castingHolyPower, refundingHolyPower) then
+		return
+	end
 	local backgroundColor = holyPowerColors and holyPowerColors.background or specSettings.colors.comboPoints.background.color
 	local barOverrideActive = holyPowerColors and holyPowerColors.barOverridden == true
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
@@ -827,7 +832,7 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
 	local incomingHolyPower = castingHolyPower or 0
 	local firstRefundedNode = currentHolyPower - (refundingHolyPower or 0) + 1
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxHolyPower do
 		local cpBorderColor = holyPowerColors and holyPowerColors.border or specSettings.colors.comboPoints.border.color
 		local cpColor = holyPowerColors and holyPowerColors.bar or specSettings.colors.comboPoints.base
 		local filled = currentHolyPower >= x
@@ -836,18 +841,18 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 		if incomingHolyPower > 0 then
 			local nodeStart = x - 1
 			local nodeEnd = x
-			local predictionEnd = math.min(currentHolyPower + incomingHolyPower, TRB.Data.character.maxResource2)
+			local predictionEnd = math.min(currentHolyPower + incomingHolyPower, maxHolyPower)
 			overlayAmount = math.max(0, math.min(predictionEnd, nodeEnd) - math.max(currentHolyPower, nodeStart))
 		end
 
 		if filled and not barOverrideActive then
-			if (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 3)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 3)) then
+			if (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 3)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 3)) then
 				cpColor = specSettings.colors.comboPoints.second
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 2)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 2)) then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 2)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 2)) then
 				cpColor = specSettings.colors.comboPoints.third
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 1)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 1)) then
 				cpColor = specSettings.colors.comboPoints.penultimate
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == maxHolyPower) or x == maxHolyPower then
 				cpColor = specSettings.colors.comboPoints.final
 			end
 		end
@@ -858,19 +863,18 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 			nodeRefundingSettings = refundingSettings
 		end
 
-		if barGroups and barGroups.secondary then
-			local holyPowerNode = barGroups.secondary:GetNode(x)
-			if holyPowerNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyPowerNode, filled and 1 or 0, 1)
-				Bar:PaintNode(holyPowerNode, "holyPowerBar", cpColor, cpBorderColor, backgroundColor)
+		local holyPowerNode = group:GetNode(x)
+		if holyPowerNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyPowerNode, filled and 1 or 0, 1)
+			Bar:PaintNode(holyPowerNode, "holyPowerBar", cpColor, cpBorderColor, backgroundColor)
 
-				-- No casting gate: Retribution has no casting colors, but its refund overlay still has to clear.
-				if overlayAmount ~= 0 or holyPowerNode:GetOverlaySlot("casting") ~= nil then
-					Bar:UpdateCastingResourceOverlay(holyPowerNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeRefundingSettings, castingTexture)
-				end
+			-- No casting gate: Retribution has no casting colors, but its refund overlay still has to clear.
+			if overlayAmount ~= 0 or holyPowerNode:GetOverlaySlot("casting") ~= nil then
+				Bar:UpdateCastingResourceOverlay(holyPowerNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeRefundingSettings, castingTexture)
 			end
 		end
 	end
+	Bar:HoldGroup(group, maxHolyPower, currentHolyPower, castingHolyPower, refundingHolyPower)
 end
 
 ---Resolves flat indicator colors into a bar color map, marking each bar whose fill an indicator claimed.

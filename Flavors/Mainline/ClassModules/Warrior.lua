@@ -1153,6 +1153,9 @@ local function UpdateWhirlwindCharges(specSettings, specCacheSettings, flatColor
 	local stacks = (wwBuff and wwBuff.isActive and wwBuff.applications) or 0
 	if stacks < 0 then stacks = 0 end
 	if stacks > 4 then stacks = 4 end
+	if Bar:IsGroupHeld(barGroups.secondary, 4, stacks) then
+		return
+	end
 
 	local whirlwindColors = specSettings.colors.bars.whirlwind
 
@@ -1189,6 +1192,7 @@ local function UpdateWhirlwindCharges(specSettings, specCacheSettings, flatColor
 			Bar:PaintCurvedNode(node, "whirlwindBar", cpColor, flatColors.border, flatColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 		end
 	end
+	Bar:HoldGroup(barGroups.secondary, 4, stacks)
 end
 
 

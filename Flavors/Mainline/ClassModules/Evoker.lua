@@ -994,48 +994,64 @@ end
 ---@param essenceOverrides table? # Optional { bar = color?, border = color?, background = color? } from indicator system
 local function UpdateEssence(specSettings, specCacheSettings, essenceOverrides)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local cpBackgroundColor = (essenceOverrides and essenceOverrides.background) or specSettings.colors.comboPoints.background.color
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local essenceGroup = barGroups and barGroups.secondary
+	if not essenceGroup then
+		return
+	end
 
+	local essence, maxEssence = snapshotData.attributes.resource2, TRB.Data.character.maxResource2
+	local partialEssence = 0
+	if essence < maxEssence then
+		partialEssence = snapshotData.attributes.essencePartial or UnitPartialPower("player", Enum.PowerType.Essence)
+	end
+	local isRegenerating = partialEssence > 0 and partialEssence < 1000
+	if Bar:IsGroupHeld(essenceGroup, maxEssence, essence, isRegenerating) then
+		if essence < maxEssence then
+			Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.essence[essence + 1], essenceGroup:GetNode(essence + 1), partialEssence, 1000)
+		end
+		return
+	end
+
+	local cpBackgroundColor = (essenceOverrides and essenceOverrides.background) or specSettings.colors.comboPoints.background.color
+	local cpBorderColor = (essenceOverrides and essenceOverrides.border) or specSettings.colors.comboPoints.border.color
 	local barOverrideActive = essenceOverrides and essenceOverrides.bar
 	local regeneratingColor = specSettings.colors.comboPoints.regenerating
 
-	for x = 1, TRB.Data.character.maxResource2 do
-		local cpBorderColor = (essenceOverrides and essenceOverrides.border) or specSettings.colors.comboPoints.border.color
+	for x = 1, maxEssence do
 		local cpColor = (barOverrideActive) or specSettings.colors.comboPoints.base
 
 		local essenceValue = 0
-		if snapshotData.attributes.resource2 >= x then
+		if essence >= x then
 			essenceValue = 1000
 			-- Color logic for penultimate/final (only when no indicator bar override)
 			if not barOverrideActive then
-				if (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
+				if (specSettings.comboPoints.sameColor and essence == (maxEssence - 1)) or (not specSettings.comboPoints.sameColor and x == (maxEssence - 1)) then
 					cpColor = specSettings.colors.comboPoints.penultimate
-				elseif (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == TRB.Data.character.maxResource2) or x == TRB.Data.character.maxResource2 then
+				elseif (specSettings.comboPoints.sameColor and essence == maxEssence) or x == maxEssence then
 					cpColor = specSettings.colors.comboPoints.final
 				end
 			end
-		elseif snapshotData.attributes.resource2 + 1 == x then
-			essenceValue = snapshotData.attributes.essencePartial or UnitPartialPower("player", Enum.PowerType.Essence)
-			if not barOverrideActive and essenceValue > 0 and essenceValue < 1000 then
+		elseif essence + 1 == x then
+			essenceValue = partialEssence
+			if not barOverrideActive and isRegenerating then
 				if regeneratingColor and regeneratingColor.enabled then
 					cpColor = regeneratingColor
-				elseif x == (TRB.Data.character.maxResource2 - 1) then
+				elseif x == (maxEssence - 1) then
 					cpColor = specSettings.colors.comboPoints.penultimate
-				elseif x == TRB.Data.character.maxResource2 then
+				elseif x == maxEssence then
 					cpColor = specSettings.colors.comboPoints.final
 				end
 			end
 		end
 
-		if barGroups and barGroups.secondary then
-			local essenceNode = barGroups.secondary:GetNode(x)
-			if essenceNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.essence[x], essenceNode, essenceValue, 1000)
-				Bar:PaintNode(essenceNode, "essences", cpColor, cpBorderColor, cpBackgroundColor)
-			end
+		local essenceNode = essenceGroup:GetNode(x)
+		if essenceNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.essence[x], essenceNode, essenceValue, 1000)
+			Bar:PaintNode(essenceNode, "essences", cpColor, cpBorderColor, cpBackgroundColor)
 		end
 	end
+	Bar:HoldGroup(essenceGroup, maxEssence, essence, isRegenerating)
 end
 
 

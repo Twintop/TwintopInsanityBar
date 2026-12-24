@@ -900,17 +900,17 @@ end
 ---@param colors table # { bar, border, background } as the indicator pass left them
 ---@param indicatorFlags table<string, boolean> # The elements a flat indicator colors
 local function UpdateComboPoints(specSettings, specCacheSettings, group, points, colors, indicatorFlags)
-	if group == nil then
+	local maxPoints = TRB.Data.character.maxResource2
+	local charged = TRB.Functions.Castbar:GetChargedPoints()
+	if group == nil or Bar:IsGroupHeld(group, maxPoints, points, charged) then
 		return
 	end
 	local pointColors = specSettings.colors.comboPoints
 	local sameColor = specSettings.comboPoints.sameColor
-	local maxPoints = TRB.Data.character.maxResource2
 	local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("comboPointsBar"), colors, specSettings.overcap)
 	local isFillClaimed = indicatorFlags.bar or fillCurve ~= nil
 	local isBorderClaimed = indicatorFlags.border or borderCurve ~= nil
 	local isBackgroundClaimed = indicatorFlags.background or backgroundCurve ~= nil
-	local charged = TRB.Functions.Castbar:GetChargedPoints()
 	for x = 1, maxPoints do
 		local node = group:GetNode(x)
 		if node then
@@ -954,6 +954,7 @@ local function UpdateComboPoints(specSettings, specCacheSettings, group, points,
 			Bar:PaintCurvedNode(node, "comboPointsBar", fill, border, background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 		end
 	end
+	Bar:HoldGroup(group, maxPoints, points, charged)
 end
 
 
