@@ -2,75 +2,11 @@
 -- would (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
+local watch = desktop.require("drivers.watch")
 
 local hooks = {}
--- What every widget was last told, by widget, then setter.
-local watch = { state = {}, writes = 0, last = nil }
 local FILL, BORDER, BACKGROUND, CAP, OTHER = "FF111111", "FF222222", "80333333", "FF444444", "FF555555"
 local KEY = "barHoldProbe"
-
----@return string
-local function Describe(...)
-	local parts = {}
-	for i = 1, select("#", ...) do
-		local value = select(i, ...)
-		if type(value) == "number" then
-			parts[i] = ("%.6f"):format(value)
-		elseif type(value) == "table" and rawget(value, "r") ~= nil then
-			parts[i] = ("%.4f/%.4f/%.4f/%.4f"):format(value.r, value.g, value.b, value.a or 1)
-		else
-			parts[i] = tostring(value)
-		end
-	end
-	return table.concat(parts, ",")
-end
-
----@param widget table
----@param setter string
-local function Record(widget, setter, ...)
-	watch.writes, watch.last = watch.writes + 1, setter
-	local state = watch.state[widget]
-	if state == nil then
-		state = { points = "" }
-		watch.state[widget] = state
-	end
-	if setter == "Show" or setter == "Hide" then
-		state.shown = setter
-	elseif setter == "ClearAllPoints" then
-		state.points = ""
-	elseif setter == "SetPoint" then
-		state.points = state.points .. "(" .. Describe(...) .. ")"
-	else
-		state[setter] = Describe(...)
-	end
-end
-
----@return table<table, table<string, string>>
-local function CopyState()
-	local copy = {}
-	for widget, state in pairs(watch.state) do
-		copy[widget] = {}
-		for setter, value in pairs(state) do
-			copy[widget][setter] = value
-		end
-	end
-	return copy
-end
-
----What a widget was told since a copy of the state that isn't what it was told before.
----@param before table<table, table<string, string>>
----@return string?
-local function FindChange(before)
-	for widget, state in pairs(watch.state) do
-		for setter, value in pairs(state) do
-			local old = before[widget] ~= nil and before[widget][setter] or nil
-			if old ~= value and not (setter == "points" and old == nil and value == "") then
-				return tostring(rawget(widget, "__name")) .. " " .. setter .. ": " .. tostring(old) .. " to " .. value
-			end
-		end
-	end
-	return nil
-end
 
 -- Secrets still compare as the numbers they are, so only a hold that asks about one treats it as one.
 local secrets = {}
@@ -83,26 +19,9 @@ end
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
+	watch.Install()
 	desktop.UnitStagger = function() return 0 end
 	desktop.issecretvalue = function(value) return secrets[value] == true end
-	local meta = getmetatable(desktop.CreateFrame("Frame"))
-	local index = meta.__index
-	local setters = {}
-	meta.__index = function(self, key)
-		if type(key) == "string" and (key:find("^Set") ~= nil or key == "Show" or key == "Hide" or key == "ClearAllPoints") then
-			if setters[key] == nil then
-				setters[key] = function(widget, ...)
-					Record(widget, key, ...)
-					local method = index(widget, key)
-					if type(method) == "function" then
-						return method(widget, ...)
-					end
-				end
-			end
-			return setters[key]
-		end
-		return index(self, key)
-	end
 end
 
 -- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
@@ -207,10 +126,10 @@ function hooks.afterEvents(ctx)
 		local settled = not Pass()
 		change()
 		local first, second = Pass(), Pass()
-		local before = CopyState()
+		local before = watch.Copy()
 		group:DropHold()
 		Pass()
-		local found = FindChange(before)
+		local found = watch.FindChange(before)
 		check(label .. " has the bar drawn once", settled and first and not second and found == nil,
 			tostring(settled) .. " " .. tostring(first) .. " " .. tostring(second) .. " " .. tostring(found))
 	end
@@ -375,10 +294,10 @@ function hooks.afterEvents(ctx)
 	---@param expected boolean # Whether the pass draws the bar
 	local function Steps(label, expected)
 		local drawn = SteppedPass()
-		local before = CopyState()
+		local before = watch.Copy()
 		stepped:DropHold()
 		SteppedPass()
-		check(label, drawn == expected and FindChange(before) == nil, tostring(drawn) .. " " .. tostring(FindChange(before)))
+		check(label, drawn == expected and watch.FindChange(before) == nil, tostring(drawn) .. " " .. tostring(watch.FindChange(before)))
 	end
 	Steps("A stepped bar draws first", true)
 	Steps("and not again for the same count", false)
@@ -594,12 +513,12 @@ function hooks.afterEvents(ctx)
 			-- Whatever ends at this time ends on the first of these.
 			Update()
 			Update()
-			local before = CopyState()
+			local before = watch.Copy()
 			for target in pairs(asked) do
 				target:DropHold()
 			end
 			Update()
-			local found = FindChange(before)
+			local found = watch.FindChange(before)
 			if found ~= nil and late == nil then
 				late = "step " .. step .. ": " .. found
 			end

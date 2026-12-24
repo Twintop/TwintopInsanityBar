@@ -1091,7 +1091,7 @@ local function UpdateResourceBar()
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
-					thresholdState.metamorphosis = metaTime > 0
+					thresholdState.stance = metaTime > 0 and "metamorphosis" or "normal"
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.DemonHunter.HavocSpells.thresholdSnowflakes)
 

@@ -243,7 +243,8 @@ function hooks.afterEvents(ctx)
 		state:Refresh(settings)
 		local data = { thresholdSpells = { targetSpell }, spells = TRB.Data.spellsData.spells, talents = TRB.Data.talents, requireKnown = false }
 		-- A cost on the bar, so the line draws.
-		local snowflakes = { before = function(line) line.resourceAmount = 1 return true end }
+		targetSpell.attributes.trbDriver = true
+		local snowflakes = { before = { trbDriver = function(line) line.resourceAmount = 1 return true end } }
 		local inRange = nil
 		local saved = { G.C_Spell.IsSpellInRange, G.C_Spell.SpellHasRange, G.C_Spell.IsSpellHarmful, TRB.Data.character.inCombat, shared.enabled, shared.outOfCombat,
 			dictEntry.behavior, dictEntry.colors }
@@ -307,6 +308,7 @@ function hooks.afterEvents(ctx)
 		TRB.Data.character.inCombat = saved[4]
 		SetShared(saved[5], saved[6])
 		dictEntry.behavior = saved[7]
+		targetSpell.attributes.trbDriver = nil
 		Edited()
 		TRB.Data.cache.values.rangeInfo = {}
 		TRB.Functions.Character:InvalidateSpellRanges()
@@ -898,14 +900,17 @@ function hooks.afterEvents(ctx)
 		state:Refresh(settings)
 		local data = { thresholdSpells = { behaviorSpell }, spells = TRB.Data.spellsData.spells, talents = TRB.Data.talents, requireKnown = false }
 		local seen = {}
+		behaviorSpell.attributes.trbDriver = true
 		local snowflakes = {
-			before = function(line)
-				seen.ran = true
-				seen.snapshot = line.snapshot
-				-- A cost on the bar, so the line draws.
-				line.resourceAmount = 1
-				return true
-			end,
+			before = {
+				trbDriver = function(line)
+					seen.ran = true
+					seen.snapshot = line.snapshot
+					-- A cost on the bar, so the line draws.
+					line.resourceAmount = 1
+					return true
+				end,
+			},
 		}
 		local function Tick()
 			seen = {}
@@ -926,6 +931,7 @@ function hooks.afterEvents(ctx)
 		durationObject.EvaluateRemainingDuration = function(_, curve) return curve:Evaluate(secretRemaining) end
 		local function Hiding(enabled, mode, timeMax)
 			liveBehavior.hideOnCooldown = { enabled = enabled, mode = mode or "time", gcdsMax = 2, timeMax = timeMax or 5 }
+			Edited()
 		end
 		local function StartCooldown(plain)
 			readings[id] = plain and Reading(true, false, now, 30) or Reading(true, false)
@@ -1019,6 +1025,7 @@ function hooks.afterEvents(ctx)
 			check(key .. ": resetting a combo point line brings its alpha back", gatedBeforeComboPointReset and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
 		end
 		liveBehavior.hideOnCooldown = hideSaved
+		behaviorSpell.attributes.trbDriver = nil
 		durationObject.EvaluateRemainingDuration = nil
 
 		for _, lineEntry in ipairs(lineEntries) do

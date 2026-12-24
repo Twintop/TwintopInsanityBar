@@ -426,15 +426,11 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Druid.BalanceSpells.thresholdSnowflakes = {
-	spells = {
-		starsurge = function(line)
-			line:ColorByUsable()
-		end,
+	steadySpells = {
+		starsurge = TRB.Classes.ThresholdLine.ColorByUsable,
 		starsurge2 = StarsurgeMulticast,
 		starsurge3 = StarsurgeMulticast,
-		starfall = function(line)
-			line:ColorByUsable()
-		end,
+		starfall = TRB.Classes.ThresholdLine.ColorByUsable,
 	},
 }
 
@@ -742,22 +738,21 @@ end
 ---Another spec's form has none of that form spec's rules, but its shared lines still need theirs.
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Druid.DruidBaseSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		ferociousBiteMaximum = MaximumCostCurve,
 	},
 }
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
-	-- A Clearcasting-empowered ability keeps the over color and skips every other rule.
-	before = function(line)
-		if not line.spell.attributes.isClearcasting then
-			return false
-		end
-		local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
-		local applications = line.state.snapshotData.snapshots[spells.clearcasting.id].buff.applications
-		return applications ~= nil and applications > 0
-	end,
+	before = {
+		-- A Clearcasting-empowered ability keeps the over color and skips every other rule.
+		isClearcasting = function(line)
+			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
+			local applications = line.state.snapshotData.snapshots[spells.clearcasting.id].buff.applications
+			return applications ~= nil and applications > 0
+		end,
+	},
 	spells = {
 		ferociousBiteMinimum = function(line)
 			if IsRavageActive(line) then
@@ -787,6 +782,8 @@ TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
 				FinisherMaximum(line)
 			end
 		end,
+	},
+	steadySpells = {
 		moonfire = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
 			if not line.data.talents:IsTalentActive(spells.lunarInspiration) then
@@ -1024,7 +1021,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Druid.GuardianSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		maul = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.GuardianSpells]]
 			local talentData = line.data.talents

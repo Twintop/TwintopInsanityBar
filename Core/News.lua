@@ -25,6 +25,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1094](#1094) Improve bar text update performance, primarily each time your resource changes.
 - [#1095](#1095) Improve overall update performance, primarily while nothing is changing.
 - [#1096](#1096) Improve bar update performance, primarily for bars of points, charges, stacks, or runes that aren't changing.
+- [#1097](#1097) Improve threshold line update performance, primarily for lines whose ability is on cooldown.
 
 ## Edit Mode
 

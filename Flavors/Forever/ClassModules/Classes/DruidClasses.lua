@@ -318,7 +318,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Forever.Druid.GeneralSpells.thresholdSnowflakes = {
-	after = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
+	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
 }
 
 TRB.Data.barTextVariablesRegistry = TRB.Data.barTextVariablesRegistry or {}
