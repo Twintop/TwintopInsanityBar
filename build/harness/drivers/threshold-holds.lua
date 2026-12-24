@@ -7,7 +7,7 @@ local watch = desktop.require("drivers.watch")
 local hooks = {}
 
 -- What the client reports. A spell with no entry is usable, costs 30, and is in range and known.
-local world = { now = 5000, power = 60, points = 2, stance = 0, usable = {}, short = {}, costs = {}, range = {}, unknown = {}, cooldowns = {}, charges = {}, usableReads = 0, curveReads = 0 }
+local world = { now = 5000, power = 60, points = 2, stance = 0, gcd = 1.5, gcdId = nil, usable = {}, short = {}, costs = {}, range = {}, unknown = {}, cooldowns = {}, charges = {}, ends = {}, usableReads = 0, curveReads = 0, durationReads = 0 }
 
 -- Secrets still compare as the numbers they are, so only code that asks about one treats it as one.
 local secrets = {}
@@ -18,11 +18,18 @@ local function Secret(value)
 	return value + 0.000123
 end
 
----@param remaining number
----@return table # Stands for a duration object
-local function NewDuration(remaining)
-	return setmetatable({ EvaluateRemainingDuration = function(_, curve) return curve:Evaluate(remaining) end },
-		{ __index = function() return function() return remaining end end })
+---@param endsAt number
+---@return table # Stands for a duration object, whose time left runs with the clock
+local function NewDuration(endsAt)
+	local function GetRemaining()
+		return math.max(0, endsAt - world.now)
+	end
+	return setmetatable({
+		EvaluateRemainingDuration = function(_, curve)
+			world.durationReads = world.durationReads + 1
+			return curve:Evaluate(GetRemaining())
+		end,
+	}, { __index = function() return GetRemaining end })
 end
 
 function hooks.afterInstall(ctx)
@@ -72,7 +79,14 @@ function hooks.afterInstall(ctx)
 		return world.cooldowns[id] or { startTime = 0, duration = 0, isEnabled = true, modRate = 1, isActive = false, isOnGCD = false }
 	end
 	spellApi.GetSpellCharges = function(id) return world.charges[id] end
-	spellApi.GetSpellCooldownDuration = function() return NewDuration(3) end
+	spellApi.GetSpellCooldownDuration = function(id)
+		if world.ends[id] == "none" then
+			return nil
+		elseif id == world.gcdId then
+			return NewDuration(world.now + world.gcd)
+		end
+		return NewDuration(world.ends[id] or world.now + 3)
+	end
 	spellApi.GetSpellChargeDuration = spellApi.GetSpellCooldownDuration
 	desktop.C_SpellBook.IsSpellKnown = function(id) return not world.unknown[id] end
 	desktop.GetShapeshiftForm = function() return world.stance end
@@ -81,6 +95,7 @@ end
 -- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
 function hooks.afterLoad(ctx)
 	ctx.TRB.Functions.News.Init = function() end
+	world.gcdId = ctx.TRB.Flavor.gcdSpellId
 end
 
 function hooks.afterEvents(ctx)
@@ -226,6 +241,9 @@ function hooks.afterEvents(ctx)
 	local function LineColor()
 		return TRB.Data.cache.values.threshold[KEY].color
 	end
+	local function LineLevel()
+		return TRB.Data.cache.values.threshold[KEY].stateLevel
+	end
 
 	check("The first pass runs the line's rules", Pass() == 1)
 	check("A pass with nothing changed leaves it alone", Pass() == 0)
@@ -352,19 +370,203 @@ function hooks.afterEvents(ctx)
 	Runs("A recharge ending with no new version", function() cooldown.isActive = false end)
 	Runs("No charges left, by the event's flags,", function() cooldown.charges, cooldown.secretOnCooldown = Secret(1), true end)
 	Runs("One back, by them,", function() cooldown.secretOnCooldown = nil end)
+
+	-- A line that hides until a window of its cooldown.
+	local shared, attributes = thresholds.behavior.hideOnCooldown, TRB.Data.snapshotData.attributes
+	local savedGcd = attributes.gcdDuration
 	cooldown:Start(Info(world.now))
-	EveryPass("Hiding until a window of a running cooldown", function()
-		thresholds.behavior.hideOnCooldown.enabled = true
+	Runs("Hiding until a window of a running cooldown", function()
+		shared.enabled = true
 		Edited()
 	end)
 	check("and hides the line", frames[1]:IsShown() == false)
-	world.now = world.now + 29.5
-	Pass()
-	check("until its window", frames[1]:IsShown() == true)
-	cooldown:MarkEnded()
-	check("Once it ends, one more pass runs them, then none", Pass() == 1 and Pass() == 0)
+	Keeps("Time passing short of the window", function() world.now = world.now + 28 end)
+	Runs("The window opening", function() world.now = world.now + 1.5 end)
+	check("which shows it", frames[1]:IsShown() == true)
+	Keeps("Time passing inside it", function() world.now = world.now + 0.2 end)
+	Runs("A longer cooldown", function() cooldown:Retime(Info(world.now - 5)) end)
+	check("which hides it again", frames[1]:IsShown() == false)
+	Runs("The cooldown ending", function() cooldown:MarkEnded() end)
+	check("which shows it for good", frames[1]:IsShown() == true)
 	Keeps("That window, with no cooldown running,", function() world.now = world.now + 0.05 end)
-	thresholds.behavior.hideOnCooldown.enabled = false
+	attributes.gcdDuration = 1.5
+	Runs("A window of two GCDs", function()
+		shared.mode, shared.gcdsMax = "gcd", 2
+		cooldown:Start(Info(world.now - 27.5))
+		Edited()
+	end)
+	check("shows the line in the last three seconds", frames[1]:IsShown() == true)
+	Runs("A shorter GCD", function() attributes.gcdDuration = 1 end)
+	check("hides it until the last two", frames[1]:IsShown() == false)
+	Runs("A longer GCD", function() attributes.gcdDuration = 1.5 end)
+	check("shows it again", frames[1]:IsShown() == true)
+	Runs("A window of no length", function()
+		shared.mode, shared.timeMax = "time", 0
+		Edited()
+	end)
+	check("hides the line", frames[1]:IsShown() == false)
+	Keeps("Its time left running out before the cooldown is seen to end", function() world.now = world.now + 10 end)
+	cooldown:MarkEnded()
+	shared.timeMax = 1
+
+	-- The same with secret times, which only a widget can follow.
+	local texture = nil
+	---Starts a cooldown of 30 seconds that has `left` of them left, in times Lua can't read.
+	---@param left number
+	local function StartSecret(left)
+		world.ends[ID] = world.now + left
+		cooldown:Start({ startTime = Secret(world.now + left - 30), duration = Secret(30) })
+	end
+	---Checks that passes follow a secret time left without the line's rules, as a full one would.
+	---@param label string
+	---@param change fun()
+	---@param isRight fun(): boolean
+	local function Follows(label, change, isRight)
+		for _ = 1, 3 do
+			Pass()
+		end
+		change()
+		world.durationReads = 0
+		local first, reads, right = Pass(), world.durationReads, isRight()
+		local before = watch.Copy()
+		Release(node)
+		Pass()
+		Pass()
+		local found = watch.FindChange(before)
+		check(label .. " shows without the line's rules", first == 0 and reads > 0 and right and found == nil,
+			first .. " " .. reads .. " " .. tostring(right) .. " " .. tostring(found))
+	end
+	local function Alpha()
+		return tonumber(watch.state[frames[1]].SetAlpha)
+	end
+	Runs("A cooldown starting with secret times", function() StartSecret(3) end)
+	check("draws the line clear", frames[1]:IsShown() == true and Alpha() == 0, Alpha())
+	Follows("Time passing short of a secret window", function() world.now = world.now + 1 end, function() return Alpha() == 0 end)
+	Follows("A secret window opening", function() world.now = world.now + 1.5 end, function() return Alpha() == 1 end)
+	Follows("A new duration object with no new version", function()
+		world.ends[ID], cooldown.durationObject = world.now + 5, nil
+	end, function() return Alpha() == 0 end)
+	Runs("Its times turning plain", function() cooldown:Retime(Info(world.now - 29.5)) end)
+	check("shows the line in full", Alpha() == 1, Alpha())
+	Runs("A secret window of no length", function()
+		shared.timeMax = 0
+		StartSecret(3)
+		Edited()
+	end)
+	Keeps("It, as time passes,", function() world.now = world.now + 5 end)
+	shared.timeMax, shared.enabled = 1, false
+	cooldown:MarkEnded()
+	Edited()
+
+	-- A color it takes toward the end of its cooldown.
+	local seconds, takesIt = 5, true
+	spell.attributes.cooldownWindowColor = "special"
+	snowflakes = { steadySpells = steady.steadySpells, cooldownColor = {
+		applies = function() return takesIt end,
+		getSeconds = function() return seconds end,
+	} }
+	Runs("An edit, with a cooldown color and no cooldown,", Edited)
+	Runs("A cooldown with one starting", function() cooldown:Start(Info(world.now)) end)
+	check("keeps it Unusable", LineColor() == colors.unusable.color, LineColor())
+	Keeps("Time passing short of the color", function() world.now = world.now + 24 end)
+	Runs("The time left coming down to it", function() world.now = world.now + 2 end)
+	check("which colors it", LineColor() == colors.special.color, LineColor())
+	Keeps("Time passing under it", function() world.now = world.now + 1 end)
+	Runs("Fewer seconds for it", function() seconds = 1 end)
+	check("which colors it Unusable again", LineColor() == colors.unusable.color, LineColor())
+	Runs("More seconds for it", function() seconds = 20 end)
+	check("which colors it again", LineColor() == colors.special.color, LineColor())
+	check("and puts it Under", LineLevel() == constants.frameLevels.thresholdUnder, LineLevel())
+	Runs("The time left running out before the cooldown is seen to end", function() world.now = world.now + 10 end)
+	check("which leaves it Unusable", LineColor() == colors.unusable.color, LineColor())
+	cooldown:Start(Info(world.now - 28))
+	Runs("A line that doesn't take the color", function()
+		takesIt = false
+		Edited()
+	end)
+	check("which stays Unusable", LineColor() == colors.unusable.color, LineColor())
+	check("at the level of one", LineLevel() == constants.frameLevels.thresholdUnusable, LineLevel())
+	takesIt, seconds = true, 5
+	shared.enabled, shared.timeMax = true, 5
+	cooldown:Start(Info(world.now - 24))
+	Edited()
+	Pass()
+	check("A window and a color of the same length start hidden", frames[1]:IsShown() == false)
+	Runs("Both opening at once", function() world.now = world.now + 1.5 end)
+	check("which shows and colors it", frames[1]:IsShown() == true and LineColor() == colors.special.color, LineColor())
+	shared.enabled, shared.timeMax = false, 1
+	cooldown:MarkEnded()
+	Edited()
+	Pass()
+	texture = frames[1].texture
+	local function Painted()
+		return watch.state[texture].SetColorTexture
+	end
+	Runs("A cooldown with one starting in secret times", function() StartSecret(8) end, 2)
+	local unusableColor = Painted()
+	Follows("Time passing short of it in secret", function() world.now = world.now + 1 end, function() return Painted() == unusableColor end)
+	Follows("The secret time left coming down to it", function() world.now = world.now + 3 end, function() return Painted() ~= unusableColor end)
+	Runs("Fewer seconds for it in secret", function() seconds = 1 end)
+	check("which paints it Unusable again", Painted() == unusableColor, Painted())
+	Runs("No seconds for it in secret", function() seconds = 0 end)
+	check("which leaves the color to the line", LineColor() == colors.unusable.color, LineColor())
+	Keeps("Time passing with none", function() world.now = world.now + 0.05 end)
+	Runs("Some again in secret", function() seconds = 1 end, 2)
+	Runs("Another writer's level on it", function() frames[1].trbCurveLevel = nil end)
+	Runs("A level for its icon from the overlap layout", function() TRB.Data.cache.values.threshold[KEY].iconLayoutLevel = 3000 end)
+	Runs("That level taken back", function() TRB.Data.cache.values.threshold[KEY].iconLayoutLevel = nil end)
+	Runs("Going out of range under it", function() TRB.Data.cache.values.range[ID] = false end, 2)
+	Keeps("Time passing out of range", function() world.now = world.now + 0.05 end)
+	Runs("Coming back into range under it", function() TRB.Data.cache.values.range[ID] = true end, 2)
+	thresholds.thresholdDictionary[KEY].colors = { outOfRange = { mode = "override", color = "FF77AA44" } }
+	Edited()
+	Runs("Going out of range with a color of the line's own for it", function() TRB.Data.cache.values.range[ID] = false end, 2)
+	check("which the line keeps", Painted() == ("%.6f,%.6f,%.6f,%.6f"):format(0x77 / 255, 0xAA / 255, 0x44 / 255, 1), Painted())
+	thresholds.thresholdDictionary[KEY].colors = nil
+	TRB.Data.cache.values.range[ID] = true
+	shared.enabled = true
+	StartSecret(4)
+	Edited()
+	Pass()
+	Pass()
+	check("A window and a color together start clear", Alpha() == 0 and Painted() == unusableColor, Alpha())
+	Follows("Both, as their time comes,", function() world.now = world.now + 3.5 end, function() return Alpha() == 1 and Painted() ~= unusableColor end)
+	shared.enabled = false
+	Runs("A Static line", function()
+		thresholds.thresholdDictionary[KEY].colors = { colorMode = "static", staticColor = { color = "FF00AAFF" } }
+		StartSecret(8)
+		Edited()
+	end)
+	Keeps("Time passing on a Static line", function() world.now = world.now + 5 end)
+	thresholds.thresholdDictionary[KEY].colors = nil
+	EveryPass("A cooldown whose duration can't be read", function()
+		StartSecret(8)
+		world.ends[ID], cooldown.durationObject = "none", nil
+		Edited()
+	end)
+	StartSecret(8)
+	Pass()
+	Pass()
+	check("One that can is left alone again", Pass() == 0)
+	EveryPass("A duration that stops answering", function() cooldown.durationObject = { EvaluateRemainingDuration = function() return nil end } end)
+	check("and leaves the color to the line", LineColor() == colors.unusable.color, LineColor())
+	StartSecret(8)
+	Pass()
+	Pass()
+	check("One that answers is left alone again", Pass() == 0)
+	EveryPass("Losing a duration it had", function() world.ends[ID], cooldown.durationObject = "none", nil end)
+	check("and leaves the color to the line too", LineColor() == colors.unusable.color, LineColor())
+	cooldown:MarkEnded()
+	Pass()
+	Pass()
+	-- Nothing but a dropped record tells the cooldown's end from the line's last hold, since no version moved.
+	cooldown.onCooldown = true
+	check("nor does a cooldown with no new version", Pass() == 1 and Pass() == 1)
+	cooldown.onCooldown = false
+	check("whose end runs them once more, then stops", Pass() == 1 and Pass() == 0)
+	check("and colors it Over", LineColor() == colors.over.color, LineColor())
+	world.ends[ID], spell.attributes.cooldownWindowColor, snowflakes = nil, nil, steady
+	attributes.gcdDuration = savedGcd
 	Edited()
 
 	-- What every line on the bar shares.
@@ -430,6 +632,8 @@ function hooks.afterEvents(ctx)
 	Keeps("The pet's resource moving", function() stubs.fireEventWith("UNIT_POWER_FREQUENT", "pet", "ENERGY") end)
 	Runs("Another writer's level", function() frames[1].trbCurveLevel = nil end)
 	Runs("Another writer's icon color", function() frames[1].trbColorIcon = {} end)
+	Runs("A level for the icon under a curve", function() TRB.Data.cache.values.threshold[KEY].iconLayoutLevel = 3000 end)
+	Runs("That one taken back", function() TRB.Data.cache.values.threshold[KEY].iconLayoutLevel = nil end)
 	Runs("Another resource maximum for the curve", function() bar:Set(node, 100, nil, nil, 150) end)
 	Runs("The specialization's maximum again", function() bar:Set(node, 100) end)
 	Runs("Going out of range under a curve", function() TRB.Data.cache.values.range[ID] = false end, 2)
@@ -475,21 +679,6 @@ function hooks.afterEvents(ctx)
 	snowflakes = { steadySpells = steady.steadySpells, finisher = ThresholdLine.UnusableWithoutComboPoints }
 	Runs("An edit, with Core's finisher rule,", Edited)
 	spell.comboPoints = nil
-	spell.attributes.driver = true
-	local followed, follows = 0, true
-	snowflakes = { steadySpells = steady.steadySpells, whileOnCooldown = { driver = function()
-		followed = followed + 1
-		return follows
-	end } }
-	Edited()
-	Pass()
-	check("A rule for a running cooldown waits for one", followed == 0)
-	Runs("An edit, with no cooldown running,", Edited)
-	EveryPass("A rule that goes by the time left", function() cooldown:Start(Info(world.now)) end)
-	follows = false
-	Runs("An edit, with a rule that didn't read the time left,", Edited)
-	cooldown:MarkEnded()
-	spell.attributes.driver = nil
 	local colorByUsable, generic = ThresholdLine.ColorByUsable, 0
 	ThresholdLine.ColorByUsable = function(line)
 		generic = generic + 1
@@ -636,7 +825,7 @@ function hooks.afterEvents(ctx)
 		if dictEntry ~= nil then
 			dictEntry.behavior = {
 				onCooldown = ({ "show", "hide" })[1 + R(3)],
-				onCooldownWindow = { mode = "time", timeMax = R(8), gcdsMax = 1 },
+				onCooldownWindow = { mode = R(2) == 0 and "time" or "gcd", timeMax = R(8), gcdsMax = R(5) },
 				noTarget = ({ "show", "hideCombat", "hideAlways" })[1 + R(4)],
 			}
 			dictEntry.colors = { colorMode = R(5) == 0 and "static" or "dynamic", staticColor = { color = "FF00AAFF" } }
@@ -685,6 +874,7 @@ function hooks.afterEvents(ctx)
 			end
 			if spellCooldown ~= nil and R(3) == 0 then
 				local startTime, duration, kind = world.now - R(9), 10, R(4)
+				world.ends[current.spell.id] = startTime + duration
 				if hasSecrets and R(3) == 0 then
 					startTime, duration = Secret(startTime), Secret(duration)
 				end
@@ -696,6 +886,10 @@ function hooks.afterEvents(ctx)
 					spellCooldown:Start({ startTime = startTime, duration = duration })
 				end
 			end
+		end
+		if R(5) == 0 then
+			world.gcd = 0.8 + R(8) / 10
+			TRB.Data.snapshotData.attributes.gcdDuration = world.gcd
 		end
 		for key, value in pairs(TRB.Data.snapshotData.attributes) do
 			-- With isTracking off, no line is drawn.
@@ -749,6 +943,8 @@ function hooks.afterEvents(ctx)
 	end
 	-- The first one listed its lines before any talent was taken, so it comes last.
 	table.insert(entries, (table.remove(entries, 1)))
+	-- How often a line on cooldown was left alone, by a time left that Lua reads and by one only a widget can.
+	local hasCooldowns, waited, followed = false, 0, 0
 	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 1, "cat" } }
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
@@ -767,7 +963,7 @@ function hooks.afterEvents(ctx)
 			desktop.GetShapeshiftFormID = function() return form[1] end
 			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
 		end
-		for _, field in ipairs({ "usable", "short", "costs", "range", "unknown", "cooldowns", "charges" }) do
+		for _, field in ipairs({ "usable", "short", "costs", "range", "unknown", "cooldowns", "charges", "ends" }) do
 			wipe(world[field])
 		end
 		-- Every line on, on bars a new install hides too.
@@ -801,6 +997,11 @@ function hooks.afterEvents(ctx)
 			local ranFor, heldFor, isAnyShown = {}, {}, false
 			local late = nil
 			for step = 1, 120 do
+				if step == 61 then
+					-- The second half hides every line on cooldown that has no choice of its own.
+					Character:GetActiveSpecCache().settings.thresholds.behavior.hideOnCooldown = { enabled = true, mode = "gcd", gcdsMax = 2, timeMax = 3 }
+					Edited()
+				end
 				Shake(spells)
 				Update()
 				-- Each run sets show again, and nothing reads it on a line left alone.
@@ -809,15 +1010,25 @@ function hooks.afterEvents(ctx)
 						line.show = nil
 					end
 				end
+				-- Some lines stand through nothing but time.
+				world.now = world.now + R(20) / 10
 				passes = 0
 				Update()
 				for target in pairs(passes > 0 and nodes or {}) do
 					for _, line in ipairs(target.spellLines) do
-						local counts = line.show == nil and heldFor or ranFor
+						local isHeld = line.show == nil
+						local counts = isHeld and heldFor or ranFor
 						counts[line.key] = (counts[line.key] or 0) + 1
 						isAnyShown = isAnyShown or line.frame.trbShown
+						hasCooldowns = hasCooldowns or (line.cooldown ~= nil and line.isSteady)
+						if isHeld and line.heldTiming ~= nil then
+							waited = waited + (line.heldSide ~= nil and 1 or 0)
+							followed = followed + (line.heldSide == nil and 1 or 0)
+						end
 					end
 				end
+				-- Time passing can end a buff or a cooldown as a pass reads it, which the next pass draws.
+				Update()
 				local before = watch.Copy()
 				for target in pairs(nodes) do
 					Release(target)
@@ -832,6 +1043,7 @@ function hooks.afterEvents(ctx)
 			end
 			check(label .. ": running every rule again changes nothing", late == nil, late)
 			check(label .. ": lines show during the walk", isAnyShown)
+
 			local everyPass = {}
 			for key in pairs(ranFor) do
 				if heldFor[key] == nil then
@@ -871,10 +1083,28 @@ function hooks.afterEvents(ctx)
 				end
 			end
 		end
+		-- Whether a line takes the cooldown color is asked only as the lines are listed.
+		for key, lineSpell in pairs(byKey) do
+			if lineSpell.attributes ~= nil and lineSpell.attributes.cooldownWindowColor ~= nil then
+				count = count + 1
+				if rules == nil or rules.cooldownColor == nil then
+					caught[#caught + 1] = key .. " names a color nothing gives it"
+				else
+					local ok, err = RunGuarded(rules.cooldownColor.applies, lineSpell, entrySettings, entrySpells, {})
+					if not ok then
+						caught[#caught + 1] = key .. "'s cooldown color reads " .. tostring(err)
+					end
+				end
+			end
+		end
 		if count > 0 then
 			table.sort(caught)
 			check(label .. ": its steady rules read nothing a pass doesn't compare", #caught == 0, table.concat(caught, "; "))
 		end
+	end
+
+	if hasCooldowns then
+		check("Lines are left alone as their cooldowns run", waited > 0 and (followed > 0 or not hasSecrets), waited .. " " .. followed)
 	end
 
 	print(string.format("DRIVER threshold-holds: %d failures", errors))

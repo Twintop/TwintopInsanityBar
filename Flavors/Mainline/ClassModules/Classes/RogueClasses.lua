@@ -717,27 +717,16 @@ TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
 		coupDeGrace = CoupDeGrace,
 	},
 	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
-	whileOnCooldown = {
-		-- A finisher with the current Combo Points would bring this ability off cooldown.
-		restlessBlades = function(line)
+	-- Restless Blades: a finisher with the current Combo Points would bring the ability off cooldown.
+	cooldownColor = {
+		applies = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
-			if not line.show or not line.state.settings.colors.threshold.restlessBlades.enabled
-				or (line.spell.attributes.floatLikeAButterfly and not line.data.talents:IsTalentActive(spells.floatLikeAButterfly)) then
-				return false
-			end
-			local attributes = line.state.snapshotData.attributes
-			local reduction = attributes.resource2 * attributes.restlessBladesSecondsPerComboPoint
-			local endsAt = line.cooldown.endsAt
-			if endsAt ~= nil then
-				-- Read from the tracked end: GetRemainingTime would mark the cooldown off behind the tracker's back.
-				local remaining = endsAt - line.state.currentTime
-				if remaining > 0 and remaining <= reduction then
-					line:SetColor("restlessBlades", TRB.Data.constants.frameLevels.thresholdUnder)
-				end
-			elseif reduction > 0 then
-				line:ColorByRemainingCooldown(reduction, "restlessBlades")
-			end
-			return true
+			return line.state.settings.colors.threshold.restlessBlades.enabled
+				and (not line.spell.attributes.floatLikeAButterfly or line.data.talents:IsTalentActive(spells.floatLikeAButterfly))
+		end,
+		getSeconds = function(state)
+			local attributes = state.snapshotData.attributes
+			return (attributes.resource2 or 0) * attributes.restlessBladesSecondsPerComboPoint
 		end,
 	},
 }

@@ -63,7 +63,7 @@ local barNodeCounter = 0
 ---@field public trbColorNormalized boolean? # Its normalize flag
 ---@field public trbColorIcon boolean? # Whether the icon border was painted with it; nil forces the next write
 ---@field public trbIconLayout table? # Its icon's entry in the parent's overlap layout
----@field public trbGateAlpha boolean? # Whether a cooldown gate wrote its alpha, so the alpha is restored once the gate lifts
+---@field public trbGateCurve LuaColorCurveObject? # The cooldown gate that wrote its alpha, so the alpha is restored once the gate lifts
 ---@field public trbShown boolean? # Its own shown state last written, so repeat writes are skipped; nil forces the next write
 ---@field public trbInactive boolean? # Whether a custom line that no longer applies was put away, until its next draw
 ---@field public trbCurveLevel integer? # Level a color curve last wrote, so repeat writes are skipped; nil forces the next write

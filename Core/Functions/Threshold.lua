@@ -1162,8 +1162,8 @@ end
 ---Restores a line's alpha once no cooldown gate holds it.
 ---@param threshold TRB.Classes.ThresholdFrame
 local function ClearCooldownGateAlpha(threshold)
-	if threshold.trbGateAlpha then
-		threshold.trbGateAlpha = nil
+	if threshold.trbGateCurve ~= nil then
+		threshold.trbGateCurve = nil
 		threshold:SetAlpha(1)
 	end
 end
@@ -3801,6 +3801,7 @@ end
 ---@param durationObject any? # Evaluates the curve over this cooldown's remaining time instead of the resource
 ---@param cache table? # The line's display cache, when the caller already has it
 ---@return boolean # True if curve color was applied, false if caller should use normal color handling
+---@return boolean? # Whether the curve itself was evaluated, rather than an out of range color drawn in its place
 function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thresholdCurve, resourceType, settings, iconCurve, currentFrameLevel, pairOffset, isUsable, durationObject, cache)
 	if not threshold or not thresholdCurve then
 		return false
@@ -3903,7 +3904,7 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 		TRB.Functions.Color:SetThresholdColorFromCurve(threshold, curveColorResult)
 	end
 
-	return true
+	return true, true
 end
 
 ---@param window TRB.Classes.Settings.ThresholdCooldownWindow
@@ -3927,7 +3928,7 @@ local function ApplyCooldownGateAlpha(threshold, durationObject, curve)
 	else
 		threshold:SetAlpha(1)
 	end
-	threshold.trbGateAlpha = true
+	threshold.trbGateCurve = curve
 end
 
 ---Adjusts the display level, color, and cooldown status of a threshold and its icon. Call BeginDisplayPass first, once
@@ -4273,6 +4274,11 @@ end
 ---@field public stance string?
 ---@field public hasFinishers boolean # Whether any line has a finisher rule
 ---@field public hasNoComboPoints boolean?
+---@field public hasCooldownColors boolean # Whether any line takes the spec's cooldown color
+---@field public timedCount integer # How many lines are held while they follow their cooldown's time left
+---@field public timing integer # Moves with either field below, which those lines go by
+---@field public gcdTime number?
+---@field public colorSeconds number? # The seconds left the spec's cooldown color starts at
 ---@field public usableGeneration integer? # The SpellBase usability generation its lines last asked in
 ---@field public usableUntil number # When the first of their usability answers is due to be read again
 
@@ -4311,7 +4317,7 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	local list = node.spellLines
 	if list == nil then
 		---@diagnostic disable-next-line: missing-fields
-		list = { scale = 0, rules = 0 }
+		list = { scale = 0, rules = 0, timing = 0 }
 	end
 	node.spellLines = nil
 	local caches = TRB.Data.cache
@@ -4324,7 +4330,7 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	local handlers, steadyHandlers = rules.spells, rules.steadySpells
 	local nodeFrame, frames = node:GetFrame(), node:GetThresholds()
 	local index, count = 0, 0
-	list.hasFinishers = false
+	list.hasFinishers, list.hasCooldownColors, list.timedCount = false, false, 0
 	for _, spell in ipairs(data.thresholdSpells) do
 		if spell.barTarget == bar.barTarget then
 			index = index + 1
@@ -4370,7 +4376,12 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 				line.handler = steadyHandler or (spell.isSnowflake and handlers ~= nil and handlers[key]) or nil
 				line.before = GetAttributeRule(rules.before, spell)
 				line.finisher = spell--[[@as TRB.Classes.SpellComboPointThreshold]].comboPoints == true and rules.finisher or nil
-				line.whileOnCooldown = line.cooldown ~= nil and GetAttributeRule(rules.whileOnCooldown, spell) or nil
+				local cooldownColor = rules.cooldownColor ~= nil and line.cooldown ~= nil and spell.attributes.cooldownWindowColor or nil
+				if cooldownColor ~= nil and not (line.canDraw and rules.cooldownColor.applies(line)) then
+					cooldownColor = nil
+				end
+				line.cooldownColor = cooldownColor
+				list.hasCooldownColors = list.hasCooldownColors or cooldownColor ~= nil
 				-- Any other rule of the spec's own can read things nothing here compares.
 				line.isSteady = line.before == nil and line.handler == steadyHandler
 					and (line.finisher == nil or line.finisher == TRB.Classes.ThresholdLine.UnusableWithoutComboPoints)
@@ -4380,8 +4391,8 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 				line.costKey = spell:GetCacheKey()
 				line.checksRange = spell.rangeCheck == true
 				line.rangeId = spell.rankIds == nil and spell.id or nil
-				line.hidesOnCooldown = line.cooldown ~= nil and Threshold:GetCooldownHideWindow(behavior, dictEntry) ~= nil
-				line.drawnScale, line.heldRules = nil, nil
+				line.hideWindow = line.cooldown ~= nil and Threshold:GetCooldownHideWindow(behavior, dictEntry) or nil
+				line.drawnScale, line.heldRules, line.heldTiming = nil, nil, nil
 				line.usable, line.known, line.hasCostCurve = nil, nil, nil
 				if line.costCurve ~= nil then
 					line.costCurve.multiplier = nil
@@ -4422,15 +4433,87 @@ local function IsSpellLineGated(line, state, data)
 	return not line.known
 end
 
----A tracked cooldown's state as a line's draw reads it, or nil while the draw follows its timer and must run.
+---A tracked cooldown's state as a line's draw reads it, or nil while the draw also follows its time left.
 ---@param line TRB.Classes.ThresholdLine
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return integer?
 local function GetCooldownDrawKey(line, cooldown)
-	if line.hidesOnCooldown and line:IsCooldownUnusable() then
+	if line.hideWindow ~= nil and line:IsCooldownUnusable() then
 		return nil
 	end
 	return cooldown:GetStateKey()
+end
+
+---Reads what the lines that follow their cooldown's time left go by: the GCD and the spec's own seconds.
+---@param list TRB.Classes.ThresholdLineList
+---@param state TRB.Classes.ThresholdState
+---@return integer # Moves with either
+local function ReadCooldownTiming(list, state)
+	local gcdTime = TRB.Functions.Character:GetCurrentGCDTime()
+	local colorSeconds = list.hasCooldownColors and list.snowflakes.cooldownColor.getSeconds(state) or 0
+	if list.gcdTime ~= gcdTime or list.colorSeconds ~= colorSeconds then
+		list.gcdTime, list.colorSeconds = gcdTime, colorSeconds
+		list.timing = list.timing + 1
+	end
+	return list.timing
+end
+
+---Which side of its cooldown's windows a line is on, from a time left that isn't secret.
+---@param line TRB.Classes.ThresholdLine
+---@param remaining number
+---@return integer
+local function GetCooldownSide(line, remaining)
+	local hideSeconds, colorSeconds = line.hideSeconds, line.colorSeconds
+	return (hideSeconds ~= nil and hideSeconds > 0 and remaining > hideSeconds and 1 or 0)
+		+ (colorSeconds ~= nil and remaining > 0 and remaining <= colorSeconds and 2 or 0)
+end
+
+---Records what a line that follows its cooldown's time left was drawn by.
+---@param line TRB.Classes.ThresholdLine
+---@param list TRB.Classes.ThresholdLineList
+---@param hides boolean # Whether it goes by its hide window
+---@param takesColor boolean # Whether it goes by its cooldown color
+---@param currentTime number
+local function RecordTimeLeft(line, list, hides, takesColor, currentTime)
+	line.hideSeconds = hides and GetCooldownWindowSeconds(line.hideWindow) or nil
+	line.colorSeconds = takesColor and list.colorSeconds or nil
+	line.timeCurveLevel = line.frame.trbCurveLevel
+	local endsAt = line.cooldown.endsAt
+	line.heldSide = endsAt ~= nil and GetCooldownSide(line, endsAt - currentTime) or nil
+end
+
+---Whether a line that follows its cooldown's time left still stands. What a widget resolves from a secret time is
+---written again here, since nothing in Lua sees it change.
+---@param line TRB.Classes.ThresholdLine
+---@param cooldown TRB.Classes.SnapshotCooldown
+---@param currentTime number
+---@return boolean
+local function HoldsTimeLeft(line, cooldown, currentTime)
+	local endsAt = cooldown.endsAt
+	if endsAt ~= nil then
+		return GetCooldownSide(line, endsAt - currentTime) == line.heldSide
+	end
+	if not line.isDrawn then
+		return true
+	end
+	local frame, durationObject = line.frame, cooldown:GetDurationObject()
+	if line.hasTimeCurve then
+		if durationObject == nil or frame.trbCurveLevel ~= line.timeCurveLevel or frame.trbCurveIconLevel ~= line.cache.iconLayoutLevel then
+			return false
+		end
+		if line.timeCurve ~= nil then
+			local result = durationObject:EvaluateRemainingDuration(line.timeCurve)
+			local resultType = type(result)
+			if resultType ~= "table" and resultType ~= "userdata" then
+				return false
+			end
+			TRB.Functions.Color:SetThresholdColorFromCurve(frame, result)
+		end
+	end
+	if frame.trbGateCurve ~= nil then
+		ApplyCooldownGateAlpha(frame, durationObject, frame.trbGateCurve)
+	end
+	return true
 end
 
 ---Whether a spell is still as usable as the line's rule found it, reading it again when that's due.
@@ -4466,12 +4549,13 @@ local function DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
 		-- The draw can write over what a curve painted, so the next pass applies it again.
 		line.costCurve.power = nil
 	end
+	line.isDrawn = isDrawn
 	if cooldownKey == nil or scale == 0 then
 		-- This draw goes unrecorded, so no earlier one describes the line.
 		line.drawnScale = nil
 		return
 	end
-	line.drawnScale, line.isDrawn, line.drawnShown = scale, isDrawn, frame.trbShown
+	line.drawnScale, line.drawnShown = scale, frame.trbShown
 	line.drawnColor, line.drawnLevel, line.drawnAmount = line.color, line.frameLevel, line.resourceAmount
 	line.drawnCooldown, line.drawnRange = cooldownKey, range
 end
@@ -4519,6 +4603,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 			list.rules = list.rules + 1
 		end
 		local rules = list.rules
+		local timing = list.timedCount > 0 and ReadCooldownTiming(list, state) or nil
 		-- Until an event or the floor calls for a new read, every line's last answer stands.
 		local usableGeneration = TRB.Classes.SpellBase.GetUsableGeneration()
 		local usableStands = list.usableGeneration == usableGeneration and state.currentTime < list.usableUntil
@@ -4536,10 +4621,12 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 				or frame.trbShown ~= line.heldShown or (line.heldDrawn and line.cache.frameLevel == nil)
 				or (line.known ~= nil and spell:IsKnown() ~= line.known)
 				or not (usableStands or HoldsUsable(line, spell))
-				or (line.hasCostCurve and not line:HoldsCostCurve()) then
+				or (line.hasCostCurve and not line:HoldsCostCurve())
+				or (line.heldTiming ~= nil and (line.heldTiming ~= timing or not HoldsTimeLeft(line, cooldown, state.currentTime))) then
 				local cost = spell:GetPrimaryResourceCost()
 				line.resourceAmount = cost
 				line.usable, line.cooldownUnusable, line.hasCostCurve = nil, nil, nil
+				line.hasTimeCurve, line.timeCurve = nil, nil
 				line.show = true
 				line.color, line.frameLevel = overColor, overLevel
 
@@ -4563,12 +4650,14 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 					line.show = false
 				end
 
-				local finisher, whileOnCooldown, followsCooldown = line.finisher, line.whileOnCooldown, false
+				local finisher = line.finisher
 				if finisher ~= nil then
 					finisher(line)
 				end
-				if whileOnCooldown ~= nil and cooldown ~= nil and cooldown.onCooldown then
-					followsCooldown = whileOnCooldown(line)
+				local takesColor = line.show and line.cooldownColor ~= nil and cooldown ~= nil and cooldown.onCooldown
+				if takesColor then
+					timing = timing or ReadCooldownTiming(list, state)
+					line:ColorInCooldownWindow(list.colorSeconds)
 				end
 
 				if line.usable == nil and not usableStands then
@@ -4577,10 +4666,10 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 				end
 
 				local cache = line.cache
-				local isShowing, range = line.show and line.canDraw, nil
+				local isShowing, range, isRedrawn = line.show and line.canDraw, nil, false
+				---@type integer|boolean?
+				local cooldownKey = false
 				if isShowing then
-					---@type integer|boolean?
-					local cooldownKey = false
 					if cooldown ~= nil then
 						cooldownKey = GetCooldownDrawKey(line, cooldown)
 					end
@@ -4590,6 +4679,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 						or line.drawnAmount ~= line.resourceAmount or line.drawnCooldown ~= cooldownKey or line.drawnRange ~= range
 						or line.drawnShown ~= frame.trbShown or (line.isDrawn and cache.frameLevel == nil) then
 						DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
+						isRedrawn = cooldownKey ~= nil
 					end
 				else
 					if line.color == nil then
@@ -4602,14 +4692,24 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 					end
 				end
 
-				-- A spell with no known cost is asked again on every pass.
-				if line.isSteady and cost ~= nil and scale ~= 0 and not followsCooldown and line.hasCostCurve ~= false
-					and (not isShowing or line.drawnScale == scale) then
+				-- A spell with no known cost is asked again on every pass, and a draw can write over a curve.
+				local heldTiming = nil
+				if line.isSteady and cost ~= nil and scale ~= 0 and line.hasCostCurve ~= false and line.hasTimeCurve ~= false
+					and not (line.hasTimeCurve and (isRedrawn or frame.trbCurveLevel == nil)) then
 					line.heldRules, line.heldCost, line.heldRange = rules, cost, range
 					line.heldCooldown = cooldown ~= nil and cooldown:GetStateKey() or nil
 					line.heldShown, line.heldDrawn = frame.trbShown, isShowing and line.isDrawn
+					if isShowing and (takesColor or cooldownKey == nil) then
+						timing = timing or ReadCooldownTiming(list, state)
+						heldTiming = timing
+						RecordTimeLeft(line, list, cooldownKey == nil, takesColor, state.currentTime)
+					end
 				else
 					line.heldRules = nil
+				end
+				if heldTiming ~= line.heldTiming then
+					list.timedCount = list.timedCount + (heldTiming ~= nil and 1 or 0) - (line.heldTiming ~= nil and 1 or 0)
+					line.heldTiming = heldTiming
 				end
 			end
 
