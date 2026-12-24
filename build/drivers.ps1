@@ -95,13 +95,15 @@
 	visibility-holds checks which visibility passes keep what the bars came to when only a bar that renders itself, such as the
 	cast bar, showed or hid, that anything else a pass reads, or a class does to its own bars, gets a full one, and that a
 	kept pass leaves the screen as a full one would; it runs once per class.
+	buff-rest checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone
+	never differs from resetting it on every read; it runs once per flavor.
 	See build\harness\README.md.
 
 .PARAMETER Lua
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds, buff-rest). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -172,7 +174,8 @@ $drivers = @(
 	[pscustomobject]@{ Name = "bar-holds"; EveryClass = $true },
 	[pscustomobject]@{ Name = "castbar-frames"; EveryClass = $true },
 	[pscustomobject]@{ Name = "update-tick"; EveryClass = $false },
-	[pscustomobject]@{ Name = "visibility-holds"; EveryClass = $true }
+	[pscustomobject]@{ Name = "visibility-holds"; EveryClass = $true },
+	[pscustomobject]@{ Name = "buff-rest"; EveryClass = $false }
 )
 $known = $drivers | ForEach-Object { $_.Name }
 if ($Driver -ne "" -and $known -notcontains $Driver) {
