@@ -95,7 +95,7 @@ function hooks.afterEvents(ctx)
 	settings.colors.comboPoints.compressedView = false
 	settings.maxResource = nil
 	settings.bars = settings.bars or {}
-	for _, key in ipairs({ "lineStacks", "lineSecret", "linePercent", "lineActive", "linePower", "lineLive" }) do
+	for _, key in ipairs({ "lineStacks", "lineSecret", "linePercent", "lineActive", "linePower", "lineLive", "lineRecharge", "lineKinds", "lineMana", "lineCast" }) do
 		settings.bars[key] = { border = 1, fillDirection = "leftRight" }
 	end
 
@@ -107,7 +107,7 @@ function hooks.afterEvents(ctx)
 	-- The player's resource and health, which only the client's own curve functions read, how often they are asked, how
 	-- often a pass reads a node's value, and which bars' definitions it looks up.
 	local rage, points = desktop.Enum.PowerType.Rage, desktop.Enum.PowerType.ComboPoints
-	local world = { power = 0.2, health = 0.9, asked = "", reads = 0, resolved = "", powerMax = 5, liveMax = 5 }
+	local world = { power = 0.2, health = 0.9, asked = "", reads = 0, resolved = "", powerMax = 5, liveMax = 5, firstNodes = 1, castMax = 20 }
 	desktop.UnitPowerPercent = function(_, powerType, _, curve)
 		if world.colorless and curve ~= nil and rawget(curve, "__isColor") then
 			return nil
@@ -135,11 +135,20 @@ function hooks.afterEvents(ctx)
 		lineTimer = { minMaxMode = "custom", thresholdActiveAttribute = "lineSkipActive" },
 		lineRecharge = {
 			isAmalgamation = true,
-			nodeColors = { { key = "word", thresholdMax = 60, thresholdRechargeFunc = function() return world.recharging, world.elapsed, 30 end } },
+			nodeColors = { { key = "word", thresholdMax = 60, thresholdRechargeFunc = function() return world.recharging, world.elapsed, world.duration or 30 end } },
 			getNodeCountForKey = function() return 2 end,
 			GetColors = function() return {} end,
 			GetOrderedNodeKeys = function() return { "word" } end,
 		},
+		lineKinds = {
+			isAmalgamation = true,
+			nodeColors = { { key = "first" }, { key = "second" } },
+			getNodeCountForKey = function(key) return key == "first" and world.firstNodes or 2 end,
+			GetColors = function() return {} end,
+			GetOrderedNodeKeys = function() return { "first", "second" } end,
+		},
+		lineMana = { minMaxMode = "mana" },
+		lineCast = { minMaxMode = "custom", usesSecretValue = true, thresholdMax = 20, thresholdRuntimeMaxFunc = function() return world.castMax end },
 	}
 	local innerGet = registry.Get
 	registry.Get = function(self, key)
@@ -169,7 +178,7 @@ function hooks.afterEvents(ctx)
 	---@return table
 	local function NewGroup(count)
 		local container = CreateFrame("Frame")
-		local group = { nodes = {}, nodeCount = count, maxNodes = count, growthDirection = "leftRight" }
+		local group = { nodes = {}, nodeCount = count, maxNodes = count, growthDirection = "leftRight", hold = {} }
 		for i = 1, count do
 			group.nodes[i] = NewNode()
 		end
@@ -189,8 +198,31 @@ function hooks.afterEvents(ctx)
 		lineLive = NewGroup(5),
 		lineTimer = NewGroup(1),
 		lineRecharge = NewGroup(2),
+		lineKinds = NewGroup(4),
+		lineMana = NewGroup(1),
+		lineCast = NewGroup(1),
 		lineAlternate = NewGroup(1),
 	}
+	local epoch = 0
+	---Records a write to a bar's node, as every one of a real node's own setters does.
+	---@param group table
+	---@param node table
+	local function Stamp(group, node)
+		epoch = epoch + 1
+		node.valueEpoch, group.hold.valueEpoch = epoch, epoch
+		node.told = { node.value, node.min, node.max }
+	end
+	---Records what the test wrote since the last pass. A bound timer and a smoothed fill move on their own.
+	local function StampWrites()
+		for _, group in pairs(groups) do
+			for _, node in ipairs(group.nodes) do
+				local told = node.told
+				if told == nil or ((told[1] ~= node.value or told[2] ~= node.min or told[3] ~= node.max) and not node.movesAlone) then
+					Stamp(group, node)
+				end
+			end
+		end
+	end
 	---Fills the first count nodes of a bar and empties the rest.
 	---@param key string
 	---@param count integer
@@ -267,6 +299,7 @@ function hooks.afterEvents(ctx)
 		for _, line in pairs(lines) do
 			line.wanted = line.value
 		end
+		StampWrites()
 		CurveMemo:SetActive(true)
 		watch.on = true
 		local ok, err = pcall(Threshold.UpdateCustomThresholdLines, Threshold, settings, groups)
@@ -330,7 +363,15 @@ function hooks.afterEvents(ctx)
 
 	check("The first pass draws every line", Pass() == ALL, table.concat(drawn, " "))
 	check("A pass with nothing changed draws none, and asks for no color", Pass() == "" and world.asked == "", table.concat(drawn, " ") .. world.asked)
-	check("and looks at no bar but the one with nothing to follow", world.resolved == "linePercent ", world.resolved)
+	check("and looks at no bar", world.resolved == "", world.resolved)
+	---Checks that passes stop looking up the lines' bars and reading their nodes.
+	---@param label string
+	local function Rests(label)
+		Pass()
+		local draws = Pass()
+		check(label .. " leaves the bars alone", draws == "" and world.resolved == "" and world.reads == 0, draws .. " " .. world.resolved .. " " .. world.reads)
+	end
+	Rests("Nothing changing")
 	Settled("The first pass")
 	for name in pairs(lines) do
 		check("The " .. name .. " line is shown", FrameOf(name):IsShown() == true)
@@ -368,11 +409,47 @@ function hooks.afterEvents(ctx)
 	check("and puts it in the Over color", ColorOf("stacks") == OVER, ColorOf("stacks"))
 	Redraws("A count past the line", "", function() Fill("lineStacks", 5) end)
 	Redraws("A count falling under the line", "stacks", function() Fill("lineStacks", 1) end)
+	Rests("A count that stopped moving")
+	Stamp(groups.lineStacks, groups.lineStacks.nodes[2])
+	check("A node written again is read once, with its bar's others", Pass() == "" and world.reads == 5 and Pass() == "" and world.reads == 0, world.reads)
+	-- A timer or a smoothed fill moves a node without another write.
+	local moving = groups.lineStacks.nodes[3]
+	Fill("lineStacks", 2)
+	moving.hasTimerDuration, moving.movesAlone = true, true
+	Stamp(groups.lineStacks, moving)
+	Pass()
+	Pass()
+	moving.value = 1
+	check("A node a timer fills is followed on every pass", Pass() == "stacks" and Pass() == "" and world.reads > 0, table.concat(drawn, " ") .. world.reads)
+	moving.value = 0.5
+	check("and back under the line", Pass() == "stacks" and ColorOf("stacks") == UNDER, ColorOf("stacks"))
+	moving.hasTimerDuration = false
+	Stamp(groups.lineStacks, moving)
+	Rests("A timer that ended")
+	-- The first read after a smoothed write can still find the old fill.
+	moving.easedValue = 1
+	Stamp(groups.lineStacks, moving)
+	Pass()
+	for i, step in ipairs({ 0.6, 0.8, 0.95, 1 }) do
+		moving.value = step
+		check("A smoothed node is followed until it arrives, step " .. i, Pass() == (step == 1 and "stacks" or ""), table.concat(drawn, " "))
+	end
+	Rests("A smoothed node that arrived")
+	-- Each node of some bars is sent to the whole count, and the client stops it at its own end.
+	moving.easedValue, moving.value = 4, 0.4
+	Stamp(groups.lineStacks, moving)
+	check("One sent past its end starts under the line", Pass() == "stacks" and Pass() == "" and world.reads > 0, table.concat(drawn, " ") .. world.reads)
+	moving.value = 1
+	check("and is followed to that end", Pass() == "stacks", table.concat(drawn, " "))
+	Rests("One that got there")
+	moving.easedValue, moving.movesAlone = nil, nil
+	Redraws("The count falling again", "stacks", function() Fill("lineStacks", 1) end)
 
 	-- A node counts for the part of its own range it fills. One the client keeps secret counts for nothing.
 	local stackNodes = groups.lineStacks.nodes
 	local innerSecret, SECRET = desktop.issecretvalue, {}
-	desktop.issecretvalue = function(value) return value == SECRET or innerSecret(value) end
+	local function IsStubSecret(value) return value == SECRET or innerSecret(value) end
+	desktop.issecretvalue = IsStubSecret
 	---@param count number
 	local function FillAll(count)
 		for i, node in ipairs(stackNodes) do
@@ -398,21 +475,87 @@ function hooks.afterEvents(ctx)
 	end)
 	check("which puts the line in the Under color", ColorOf("stacks") == UNDER, ColorOf("stacks"))
 	Redraws("Every node read again", "stacks", function() Fill("lineStacks", 4) end)
+	stackNodes[4].easedValue = SECRET
+	Stamp(groups.lineStacks, stackNodes[4])
+	check("A node sent to a secret value is read on every pass", Pass() == "" and Pass() == "" and world.reads > 0, world.reads)
+	stackNodes[4].easedValue = nil
+	Stamp(groups.lineStacks, stackNodes[4])
 	desktop.issecretvalue = innerSecret
 	Redraws("The nodes emptying", "stacks", function() Fill("lineStacks", 1) end)
 
 	Redraws("A percentage reaching its line", "percent", function() groups.linePercent.nodes[1].value = 40 end)
 	Redraws("A percentage past its line", "", function() groups.linePercent.nodes[1].value = 90 end)
+	Rests("A percentage that stopped moving")
 	Redraws("A percentage falling under its line", "percent", function() groups.linePercent.nodes[1].value = 10 end)
-	Redraws("A percentage no longer read", "percent", function() groups.linePercent.nodes[1].value = nil end)
-	Redraws("A percentage read again", "percent", function() groups.linePercent.nodes[1].value = 10 end)
-	definitions.linePercent.thresholdMax = 100
+	local percentNode = groups.linePercent.nodes[1]
+	check("A percentage moving short of its line is read without a look at its bar", (function() percentNode.value = 20 return Pass() end)() == "" and world.resolved == "", world.resolved)
+	percentNode.hasTimerDuration, percentNode.movesAlone = true, true
+	Stamp(groups.linePercent, percentNode)
 	Pass()
-	Redraws("Another lower end on a bar's scale", "percent", function() definitions.linePercent.thresholdMin = 5 end)
-	definitions.linePercent.thresholdMin, definitions.linePercent.thresholdMax = nil, nil
+	percentNode.value = 60
+	check("A bar a timer fills is followed on every pass", Pass() == "percent" and Pass() == "" and world.reads > 0, table.concat(drawn, " ") .. world.reads)
+	percentNode.hasTimerDuration = false
+	Stamp(groups.linePercent, percentNode)
+	percentNode.easedValue = 30
+	Stamp(groups.linePercent, percentNode)
 	Pass()
+	for i, step in ipairs({ 50, 45, 41, 30 }) do
+		percentNode.value = step
+		check("A smoothed bar is followed until it arrives, step " .. i, Pass() == (step == 30 and "percent" or ""), table.concat(drawn, " "))
+	end
+	Rests("A smoothed bar that arrived")
+	percentNode.easedValue, percentNode.movesAlone = nil, nil
+	Redraws("A percentage with another maximum of its bar's own", "percent", function() percentNode.max = 60 end)
+	percentNode.value, percentNode.max = 10, 100
+	Pass()
+	Pass()
+	Redraws("A percentage no longer read", "percent", function() percentNode.value, percentNode.easedValue = nil, 30 end)
+	Rests("One that can't be read, wherever a smoothed value sent it")
+	Redraws("A percentage read again", "percent", function() percentNode.value, percentNode.easedValue = 10, nil end)
 	check("A bar whose count is secret keeps its line in the Over color", ColorOf("secret") == OVER, ColorOf("secret"))
 	Redraws("A count crossing a line that can't follow it", "", function() Fill("lineSecret", 4) end)
+	Rests("A secret count")
+	Fill("lineSecret", 1)
+	check("which is never counted", Pass() == "" and world.reads == 0, world.reads)
+
+	-- One bar whose lines keep one color, and one whose power colors them.
+	AddLine("cast", "lineCast", 8)
+	AddLine("mana", "lineMana", 60)
+	Redraws("Lines on a bar whose value is secret and on a mana bar", "active cast health mana percent power secret stacks", Edit)
+	Rests("Both at rest")
+	groups.lineCast.nodes[1].value, groups.lineMana.nodes[1].value = 9, 900
+	check("New values on them are never read", Pass() == "" and world.reads == 0 and world.resolved == "", world.reads .. " " .. world.resolved)
+	Redraws("Another live maximum for the first", "cast", function() world.castMax = 25 end)
+	Redraws("No live maximum for it", "cast", function() world.castMax = nil end)
+	definitions.lineCast.thresholdMax = nil
+	Edit()
+	Pass()
+	Redraws("The bar's own maximum, while it has no other", "cast", function() groups.lineCast.nodes[1].max = 40 end)
+	Redraws("The bar built again", "cast", function() groups.lineCast = NewGroup(1) end)
+	RemoveLine("cast")
+	RemoveLine("mana")
+	Pass()
+
+	-- One bar with nodes of two kinds, whose talents decide how many each has.
+	AddLine("kind", "lineKinds:second", 2)
+	Redraws("A line on one kind of a bar's nodes", ALL:gsub("health", "health kind"), Edit)
+	check("which sits on that kind's", FrameOf("kind"):GetParent() == groups.lineKinds.nodes[3].frame)
+	Rests("That kind at rest")
+	Redraws("The other kind filling", "", function() groups.lineKinds.nodes[1].value = 1 end)
+	Redraws("That kind reaching the line", "kind", function() groups.lineKinds.nodes[2].value, groups.lineKinds.nodes[3].value = 1, 1 end)
+	check("which puts it in the Over color", ColorOf("kind") == OVER, ColorOf("kind"))
+	Redraws("The other kind gaining a node with new talents", "kind", function()
+		world.firstNodes = 2
+		TRB.Data.cache.thresholdLearnedVersion = (TRB.Data.cache.thresholdLearnedVersion or 0) + 1
+	end)
+	check("which moves the line on", FrameOf("kind"):GetParent() == groups.lineKinds.nodes[4].frame)
+	Redraws("A new last node", "kind", function() groups.lineKinds.nodes[4] = NewNode() end)
+	Redraws("The other kind losing it again", "kind", function()
+		world.firstNodes = 1
+		TRB.Data.cache.thresholdLearnedVersion = TRB.Data.cache.thresholdLearnedVersion + 1
+	end)
+	RemoveLine("kind")
+	Pass()
 
 	-- What a line's place reads.
 	Redraws("A new resource maximum", "power", function() character.maxResourceUnmodified = 120 end)
@@ -426,7 +569,10 @@ function hooks.afterEvents(ctx)
 	Redraws("Another bar's border and fill direction", "percent", function()
 		settings.bars.linePercent.border, settings.bars.linePercent.fillDirection = 2, "topBottom"
 	end)
-	Redraws("Another bar's scale", "percent", function() settings.bars.linePercent.maxScale = 2 end)
+	Redraws("Another bar's scale", ALL, function()
+		settings.bars.linePercent.maxScale = 2
+		Edit()
+	end)
 	Redraws("Another resource on the primary bar", "power", function() TRB.Data.resource = desktop.Enum.PowerType.Energy end)
 	Redraws("A primary bar with no power of its own", "power", function() TRB.Data.resource = "CUSTOM" end)
 	Redraws("Such a bar reaching the line", "power", function() groups.primary.nodes[1].value = 1 end)
@@ -455,6 +601,11 @@ function hooks.afterEvents(ctx)
 	check("and hides it", FrameOf("stacks"):IsShown() == false)
 	Redraws("Enough nodes again", "stacks", function() groups.lineStacks.nodeCount = 5 end)
 	check("and shows it", FrameOf("stacks"):IsShown() == true)
+	groups.lineStacks.nodeCount = 0
+	Pass()
+	Redraws("Fewer nodes on a bar showing none", "stacks", function() groups.lineStacks.maxNodes = 4 end)
+	groups.lineStacks.nodeCount, groups.lineStacks.maxNodes = 5, 5
+	Pass()
 	Redraws("Nodes that span uneven ranges", "stacks", function() groups.lineStacks.nodeBounds = { 0, 1, 2, 6, 8, 10 } end)
 	Redraws("Nodes that span other ranges", "stacks", function() groups.lineStacks.nodeBounds = { 0, 2, 5, 6, 8, 10 } end)
 	Redraws("Even nodes again", "stacks", function() groups.lineStacks.nodeBounds = nil end)
@@ -487,9 +638,9 @@ function hooks.afterEvents(ctx)
 	Redraws("A line on a bar of points", ALL:gsub("percent", "percent points"), Edit)
 	groups.lineStacks.nodes[1].value, groups.lineStacks.nodes[2].value = 1, 1
 	Pass()
-	local reads = world.reads
+	Rests("Points at rest")
 	Fire("UNIT_POWER_FREQUENT", "COMBO_POINTS")
-	check("A point gained asks for its color without a draw or a count", Pass() == "" and world.asked:find("points points ", 1, true) ~= nil and world.reads == reads,
+	check("A point gained asks for its color without a draw or a count", Pass() == "" and world.asked:find("points points ", 1, true) ~= nil and world.reads == 0,
 		world.asked .. world.reads)
 	Settled("A point gained")
 	Redraws("A wider point", "points", function() groups.secondary.nodes[3].frame:SetWidth(44) end)
@@ -499,6 +650,11 @@ function hooks.afterEvents(ctx)
 	Redraws("The points built again", "points", function() groups.secondary = NewGroup(5) end)
 	Redraws("One point left", "points", function() groups.secondary.nodeCount = 1 end)
 	Redraws("Every point back", "points", function() groups.secondary.nodeCount = 5 end)
+	groups.secondary.nodeCount = 0
+	Pass()
+	Redraws("Fewer points on a bar showing none", "points", function() groups.secondary.maxNodes = 4 end)
+	groups.secondary.nodeCount, groups.secondary.maxNodes = 5, 5
+	Pass()
 	Redraws("Points with no power of their own", "points", function() TRB.Data.resource2 = "CUSTOM" end)
 	Redraws("Such points reaching the line", "points", function() Fill("secondary", 3) end)
 	check("which puts it in the Over color", ColorOf("points") == OVER, ColorOf("points"))
@@ -543,7 +699,25 @@ function hooks.afterEvents(ctx)
 	Redraws("The second bar's other resource", "stars", function() attributes.lineSkipStars = true end)
 	Redraws("It reaching the line", "stars", function() attributes.resource2 = 25 end)
 	check("which puts that line in the Over color", ColorOf("stars") == OVER, ColorOf("stars"))
+	Redraws("It moving past the line", "", function() attributes.resource2 = 30 end)
+	Rests("It at rest")
+	desktop.issecretvalue = IsStubSecret
+	groups.secondary.nodes[1].value = SECRET
+	Redraws("It turning secret", "stars", function() attributes.resource2 = SECRET end)
+	check("which puts the line in the Under color", ColorOf("stars") == UNDER, ColorOf("stars"))
+	Rests("A secret one at rest")
+	Redraws("It read again past the line", "stars", function() attributes.resource2 = 35 end)
+	check("which puts the line in the Over color again", ColorOf("stars") == OVER, ColorOf("stars"))
+	attributes.resource2 = SECRET
+	Pass()
+	Pass()
+	Redraws("Its bar's value read again", "stars", function() groups.secondary.nodes[1].value = 1 end)
+	Redraws("It read again", "stars", function() attributes.resource2 = 5 end)
+	check("short of the line", ColorOf("stars") == UNDER, ColorOf("stars"))
+	desktop.issecretvalue = innerSecret
 	Redraws("Another maximum for it", "stars", function() attributes.maxResource2 = 50 end)
+	Redraws("A kind of resource a curve colors", "stars", function() TRB.Data.resource2 = points end)
+	Redraws("The kind it was", "stars", function() TRB.Data.resource2 = "CUSTOM" end)
 	Redraws("The second bar's own resource again", "", function() attributes.lineSkipStars = false end)
 	check("which hides that line", FrameOf("stars"):IsShown() == false)
 	RemoveLine("form")
@@ -557,9 +731,15 @@ function hooks.afterEvents(ctx)
 	AddLine("recharge", "lineRecharge:word", 12)
 	Redraws("A line on a recharge", ALL:gsub("secret", "recharge secret"), Edit)
 	Redraws("The recharge going on", "", function() world.elapsed = 9 end)
+	Rests("The recharge")
 	Redraws("The recharge reaching the line", "recharge", function() world.elapsed = 14 end)
+	check("which puts it in the Over color", ColorOf("recharge") == OVER, ColorOf("recharge"))
 	Redraws("The next node recharging", "recharge", function() world.recharging = 2 end)
 	check("which moves the line to it", FrameOf("recharge"):GetParent() == groups.lineRecharge.nodes[2].frame)
+	Redraws("A shorter recharge", "recharge", function() world.duration = 20 end)
+	Redraws("The recharging node built again", "recharge", function() groups.lineRecharge.nodes[2] = NewNode() end)
+	Redraws("Every charge back", "", function() world.recharging, world.elapsed = nil, world.duration end)
+	Redraws("The first node recharging", "recharge", function() world.recharging, world.elapsed = 1, 0 end)
 	RemoveLine("recharge")
 	Pass()
 
@@ -569,8 +749,14 @@ function hooks.afterEvents(ctx)
 	AddLine("measured", "linePower", 3)
 	AddLine("live", "lineLive", 3)
 	Redraws("Lines on two such bars", "active health live measured percent power secret stacks", Edit)
+	Rests("Both bars")
 	Redraws("Another maximum for the power one shows", "measured", function() world.powerMax = 10 end)
 	Redraws("Another live maximum", "live", function() world.liveMax = 10 end)
+	Redraws("The first filling", "", function() Fill("linePower", 4) end)
+	Redraws("The second filling", "live", function() Fill("lineLive", 4) end)
+	Redraws("The second down to one node", "live", function() groups.lineLive.nodeCount = 1 end)
+	Rests("One node")
+	Redraws("The second with every node", "live", function() groups.lineLive.nodeCount = 5 end)
 	Character.GetAdditionalPowerValues = innerPower
 	RemoveLine("measured")
 	RemoveLine("live")
@@ -582,6 +768,11 @@ function hooks.afterEvents(ctx)
 	Redraws("A line on a running timer", ALL .. " timer", Edit)
 	Redraws("The timer reaching the line", "timer", function() groups.lineTimer.nodes[1].value = 15 end)
 	Redraws("The timer's own maximum", "timer", function() groups.lineTimer.nodes[1].max = 30 end)
+	Rests("A timer that stopped")
+	Redraws("Another timer bar in its place", "timer", function()
+		groups.lineTimer = NewGroup(1)
+		groups.lineTimer.nodes[1].max = 40
+	end)
 	RemoveLine("timer")
 	Pass()
 

@@ -174,6 +174,29 @@ function hooks.afterEvents(ctx)
 		node2.frame:SetValue(0.25)
 		node2:MarkFrameWritten()
 	end)
+	for _, write in ipairs({
+		{ "A value", node2, function() node2:SetValue(0.3) end },
+		{ "A range", node3, function() node3:SetMinMax(0, 3) end },
+		{ "A timer", node1, function() node1:SetTimerDuration({}) end },
+		{ "A timer taken off", node1, function() node1:ClearTimerDuration() end },
+		{ "A frame's own write", node2, function() node2:MarkFrameWritten() end },
+	}) do
+		local node = write[2]
+		local before = group.hold.valueEpoch
+		write[3]()
+		check(write[1] .. " on one node tells what reads the whole bar", group.hold.valueEpoch ~= before and group.hold.valueEpoch == node.valueEpoch,
+			tostring(before) .. " " .. tostring(group.hold.valueEpoch) .. " " .. tostring(node.valueEpoch))
+	end
+	node3:SetMinMax(0, 1)
+	-- What reads a fill follows it until it is where a smoothed value sent it.
+	node2:SetValue(0.6, true)
+	local eased = node2.easedValue
+	node2:SetValue(0.4, false)
+	check("Only a smoothed value is on its way", eased == 0.6 and node2.easedValue == nil, tostring(eased) .. " " .. tostring(node2.easedValue))
+	node1:SetValue(0.6, true)
+	node1:SetTimerDuration({})
+	node1:ClearTimerDuration()
+	check("and none is once a timer is taken off", node1.easedValue == nil, node1.easedValue)
 
 	-- Colors, sizes, and textures written by something else.
 	Redraws("Another fill", function() node1:SetColor(OTHER) end)

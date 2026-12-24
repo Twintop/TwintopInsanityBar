@@ -104,6 +104,7 @@ local barNodeCounter = 0
 
 ---What a multi-node bar was last drawn from as a whole, shared by the group and its nodes. Only Bar:HoldGroup sets the flags.
 ---@class TRB.Classes.BarGroup.Hold
+---@field public valueEpoch integer # The newest valueEpoch among its nodes
 ---@field public painted boolean # Whether every node still wears the colors it was drawn in
 ---@field public valued boolean # Whether every node still has the value it was drawn at
 ---@field public pass integer? # resolvedIndicators.passVersion it was drawn under
@@ -167,6 +168,7 @@ local barNodeCounter = 0
 ---@field public appliedValueEpoch integer? # valueEpoch right after that draw
 ---@field public appliedFillWrites integer? # fillWrites right after that draw
 ---@field public valueEpoch integer # A fresh number on every write to the frame's value, range, timer, or texture
+---@field public easedValue number? # Where a smoothed SetValue sent the fill, which may still be on its way; nil after any other
 ---@field public rangeMax number? # The frame's max as last set when plain; nil when secret or unknown
 ---@field public painted TRB.Classes.BarNode.Painted # What Bar:PaintNode last drew; any other write to a color, size, texture, End Cap, or icon drops it
 ---@field public hold TRB.Classes.BarGroup.Hold # Its group's
@@ -181,7 +183,8 @@ local valueEpochCounter = 0
 local function StampValue(node)
 	valueEpochCounter = valueEpochCounter + 1
 	node.valueEpoch = valueEpochCounter
-	node.hold.valued = false
+	local hold = node.hold
+	hold.valued, hold.valueEpoch = false, valueEpochCounter
 end
 
 ---Drops the record of a node's look, and with it its group's, before something else changes that look.
@@ -279,8 +282,10 @@ function TRB.Classes.BarNode:SetValue(value, smooth)
 
 	if smooth then
 		self.frame:SetValue(value, Enum.StatusBarInterpolation.ExponentialEaseOut)
+		self.easedValue = value
 	else
 		self.frame:SetValue(value, Enum.StatusBarInterpolation.Immediate)
+		self.easedValue = nil
 	end
 	StampValue(self)
 end
@@ -324,6 +329,7 @@ function TRB.Classes.BarNode:ClearTimerDuration()
 			self.frame:Show()
 		end
 		self.hasTimerDuration = false
+		self.easedValue = nil
 		StampValue(self)
 		self.rangeMax = 1
 	end

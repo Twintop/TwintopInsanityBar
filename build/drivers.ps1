@@ -76,8 +76,8 @@
 	other, that a rule a specialization calls steady reads nothing else, and that on every specialization's real update
 	running every rule again changes nothing on screen; it runs once per class.
 	custom-line-skip checks that a custom threshold line draws on the pass anything its draw reads changes, that a resource
-	or health event alone only asks for its color again, and that a line left alone had nothing left to write; it runs
-	once per flavor.
+	or health event alone only asks for its color again, that a pass reads its bar again only once something it follows
+	changed, and that a line left alone had nothing left to write; it runs once per flavor.
 	indicator-pass-skip checks that a Color Indicator pass resolves again whenever what it resolves from changed, and
 	that a pass where nothing did still hands the caller its bar colors; it runs once per flavor.
 	node-paint checks that a bar node is painted on the pass after anything its paint reads, or anything else that writes to
