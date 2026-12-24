@@ -29,6 +29,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1098](#1098) Improve threshold line update performance, primarily with Hide while on cooldown enabled.
 - [#1099](#1099) Improve Color Indicator update performance, primarily for specializations with several bars.
 - [#1100](#1100) Improve threshold line update performance, primarily for custom threshold lines on bars of charges, stacks, and timers.
+- [#1101](#1101) Improve bar visibility update performance, primarily when a cast starts or ends.
 
 ## Edit Mode
 

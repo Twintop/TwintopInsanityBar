@@ -440,6 +440,7 @@ function Totems:LayoutGroup(group, groupSettings, colors)
 	group.containerFrame:SetSize(containerWidth, containerHeight)
 	group.layoutWidth = containerWidth
 	group.layoutHeight = containerHeight
+	group.layoutVersion = group.layoutVersion + 1
 
 	local reversed = growth == "rightLeft" or growth == "bottomTop"
 	for i = 1, group.maxNodes do

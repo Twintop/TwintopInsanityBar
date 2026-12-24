@@ -4832,11 +4832,10 @@ function TRB.Functions.BarText:Show(settings)
 				end
 			end
 
-			if anchorShown and textFrames[i] ~= nil then
-				if isTransition then
-					textFrames[i]:Hide()
-					textFrames[i].font:Hide()
-				else
+			-- The frame and its font always show and hide together, so a frame already as it should be has nothing to do.
+			local textFrame = textFrames[i]
+			if textFrame ~= nil then
+				if anchorShown and not isTransition then
 					-- Detect bar text frame transitioning from hidden to shown.
 					-- This catches cases where the bar was already "tracking"
 					-- (isTracking=true) but individual nodes were not yet visible
@@ -4844,19 +4843,19 @@ function TRB.Functions.BarText:Show(settings)
 					-- When such a frame becomes visible for the first time, its
 					-- text content is empty because UpdateResourceBarText skipped
 					-- it while isVisible was false.
-					if not textFrames[i]:IsShown() then
+					if not textFrame:IsShown() then
 						anyBecameVisible = true
+						textFrame:Show()
+						textFrame.font:Show()
 					end
-					textFrames[i]:Show()
-					textFrames[i].font:Show()
 					-- Screen-bound text is independent of the bar; always fully opaque
 					if key == "UIParent" then
-						textFrames[i]:SetAlpha(1.0)
+						textFrame:SetAlpha(1.0)
 					end
+				elseif textFrame:IsShown() then
+					textFrame:Hide()
+					textFrame.font:Hide()
 				end
-			elseif textFrames[i] ~= nil then
-				textFrames[i]:Hide()
-				textFrames[i].font:Hide()
 			end
 		end
 

@@ -429,7 +429,7 @@ local function ShowAt(group, node, alpha)
 	group.currentAlpha = alpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	if node ~= nil then
 		node:Show()
@@ -663,7 +663,7 @@ local function BeginRender(entry)
 	if not IsEnabled(visibility) then
 		forceHidden[entry.key] = nil
 		ApplyInactiveState(entry.key)
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		SyncUpdater()
 		return
 	end
@@ -674,7 +674,7 @@ local function BeginRender(entry)
 		forceHidden[entry.key] = nil
 		ApplyVisibleState(entry)
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 end
 
@@ -691,7 +691,7 @@ local function BeginFadeOut(barKey)
 	else
 		fadeStart[barKey] = GetTime()
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 end
 
@@ -1240,7 +1240,7 @@ local function StartFiveSecondRule()
 		fadeStart[entry.key] = nil
 		forceHidden[entry.key] = nil
 		ApplyInactiveState(entry.key)
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	SyncUpdater()
 end

@@ -1319,7 +1319,7 @@ function CastbarRenderer:ApplyVisibleState(group, node, colors, model, barSettin
 		if not group.isVisible then
 			group:Show()
 			-- Hidden to visible: the next ProcessBars runs BarText:Show for this bar's anchored text.
-			TRB.Functions.BarVisibility:MarkDirty()
+			TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		end
 		node:Show()
 		group.containerFrame:SetAlpha(activeAlpha)
@@ -1349,7 +1349,7 @@ function CastbarRenderer:ReassertVisibility(group, node, visibility)
 	group.currentAlpha = activeAlpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	node:Show()
 	group.containerFrame:SetAlpha(activeAlpha)
@@ -1414,7 +1414,7 @@ function CastbarRenderer:ApplyIdleState(group, node, idleAlpha, colors, barSetti
 	group.currentAlpha = idleAlpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	node:Show()
 	group.containerFrame:SetAlpha(idleAlpha)
@@ -1467,7 +1467,7 @@ function CastbarRenderer:BeginRender()
 	-- keeps isTracking true — that's what makes the shared, class-driven UpdateResourceBarText keep
 	-- rendering this castbar's anchored bar text for the duration of the cast. Bar text is NOT rendered
 	-- from the per-frame updater; it flows through that single existing path (no double updates).
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 
 	self.isRunning = true
 	self.frame:Show()
@@ -1478,7 +1478,8 @@ end
 
 ---Ends the castbar render, hiding instantly and clearing overlays. Used for disable (Never Show) and
 ---other immediate teardowns; natural cast ends go through BeginFadeOut instead.
-function CastbarRenderer:EndRender()
+---@param castEnded boolean? # Whether a cast ended, rather than the bar's settings turning it off
+function CastbarRenderer:EndRender(castEnded)
 	local group = self:GetGroup()
 	local node = self:GetNode()
 	self._renderedFrame = nil
@@ -1497,7 +1498,11 @@ function CastbarRenderer:EndRender()
 	end
 	-- Re-evaluate visibility now the cast is over: isTracking / bar text can revert to whatever the
 	-- standard bars dictate (e.g. hide out of combat), and the castbar-anchored text stops updating.
-	TRB.Functions.BarVisibility:MarkDirty()
+	if castEnded then
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
+	else
+		TRB.Functions.BarVisibility:MarkDirty()
+	end
 	self.isRunning = false
 	self.frame:Hide()
 end
@@ -1568,7 +1573,7 @@ function CastbarRenderer:BeginFadeOut()
 	local duration = (visibility and visibility.fadeDuration) or 0
 	if group == nil or not self:IsEnabled(visibility) or self:IsForceHidden(visibility)
 		or (delay <= 0 and duration <= 0 and self:GetIdleAlpha(visibility) <= 0) then
-		self:EndRender()
+		self:EndRender(true)
 		return
 	end
 	-- The per-frame updater's idle branch drives the hold, fade, and final resting state.
@@ -1578,7 +1583,7 @@ function CastbarRenderer:BeginFadeOut()
 	self.isRunning = true
 	self.frame:Show()
 	-- The cast is over: re-evaluate isTracking (and with it bar text) against the post-cast state.
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 end
 
 ---Ensures the idle Always Show / inactive-alpha display is running when no cast is active. Cheap and
@@ -1780,7 +1785,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 					group.currentAlpha = fadeAlpha
 					if not group.isVisible then
 						group:Show()
-						TRB.Functions.BarVisibility:MarkDirty()
+						TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 					end
 					node:Show()
 					group.containerFrame:SetAlpha(fadeAlpha)
@@ -1805,7 +1810,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 					group.currentAlpha = idleAlpha
 					if not group.isVisible then
 						group:Show()
-						TRB.Functions.BarVisibility:MarkDirty()
+						TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 					end
 					node:Show()
 					group.containerFrame:SetAlpha(idleAlpha)
@@ -1825,7 +1830,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 			self.isRunning = false
 			self.frame:Hide()
 			-- Off screen for good: isTracking must stop counting this bar so its anchored text hides too.
-			TRB.Functions.BarVisibility:MarkDirty()
+			TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		end
 	end
 end
