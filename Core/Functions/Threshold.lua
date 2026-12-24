@@ -3690,15 +3690,20 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 
 	-- Check if we're out of range
 	if TRB.Data.character.inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) then
-		if settings.colors.threshold.outOfRange.show then
-			if outOfRange and settings.colors.threshold.outOfRange.enabled then
-				thresholdColor = settings.colors.threshold.outOfRange.color
+		local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
+		local colors = dictEntry ~= nil and dictEntry.colors or nil
+		-- The line's own colors go first, as in AdjustThresholdDisplay, which doesn't draw on every pass.
+		if outOfRange and (colors == nil or colors.colorMode ~= "static") then
+			local shared = settings.colors.threshold.outOfRange
+			if colors ~= nil and GetOorMode(colors.outOfRange) == "override" then
+				thresholdColor = colors.outOfRange.color or shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
-			end
-		else
-			if outOfRange and threshold then
+			elseif not shared.show then
 				TRB.Functions.Threshold:Hide(spell.settingKey, threshold)
 				return false
+			elseif shared.enabled then
+				thresholdColor = shared.color
+				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
 			end
 		end
 	else
