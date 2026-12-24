@@ -8,8 +8,8 @@ local SPELL = 589
 
 local hooks = {}
 -- What the client answers.
-local world = { now = 1000, power = 0.8, target = false, friend = false, flying = false, warMode = false, pvp = false, dead = false, group = 0,
-	totem = nil, cast = nil, alphas = {} }
+local world = { now = 1000, power = 0.8, target = false, friend = false, flying = false, gliding = false, warMode = false, pvp = false, dead = false,
+	group = 0, totem = nil, cast = nil, alphas = {} }
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
@@ -22,6 +22,7 @@ function hooks.afterInstall(ctx)
 	G.UnitIsFriend = function() return world.friend end
 	G.UnitCanAttack = function() return not world.friend end
 	G.IsFlying = function() return world.flying end
+	G.C_PlayerInfo.GetGlidingInfo = function() return false, world.gliding, 0 end
 	G.C_PvP.IsWarModeDesired = function() return world.warMode end
 	G.UnitIsPVP = function() return world.pvp end
 	G.UnitIsDeadOrGhost = function() return world.dead end
@@ -106,7 +107,8 @@ function hooks.afterEvents(ctx)
 	settings.displayBar.castbar.conditions.casting = true
 	castbar:SyncEnabledState(settings)
 	-- An entry of text on every anchor. A Druid's text is its own specialization's in every form.
-	local barText = TRB.Data.specCache[character.compositeKey].settings.displayText.barText
+	local textSettings = TRB.Data.specCache[character.compositeKey].settings
+	local barText = textSettings.displayText.barText
 	local textOf = {}
 	for i, anchor in ipairs(BarText:GetAnchorCatalog(character.classId, character.specId).entries) do
 		barText[#barText + 1] = functions.Settings:LoadDefaultOtherBarTextSettings(anchor.frame, "driver" .. i, "text" .. i, "CENTER", 12, true)
@@ -138,6 +140,19 @@ function hooks.afterEvents(ctx)
 		out[#out + 1] = "tracking " .. tostring(attributes.isTracking)
 		return table.concat(out, "\n")
 	end
+	---The first text whose frame isn't as its entry and its anchor's bar have it, with some bar showing.
+	---@return string?
+	local function MisplacedText()
+		for i, entry in ipairs(barText) do
+			local _, isEnabled, isVisible = BarText:GetAnchorFrame(entry.position.relativeToFrame)
+			local isShown = attributes.isTracking and entry.enabled and isEnabled and isVisible and true or false
+			local frame = TRB.Frames.textFrames[i]
+			if entry.position.relativeToFrame ~= "UIParent" and (frame:IsShown() ~= isShown or frame.font:IsShown() ~= isShown) then
+				return entry.position.relativeToFrame .. " " .. tostring(frame:IsShown())
+			end
+		end
+		return nil
+	end
 	---The first line two screens differ in.
 	---@param before string
 	---@param after string
@@ -165,12 +180,12 @@ function hooks.afterEvents(ctx)
 	local function Watch(fn)
 		local passes, looks, asked = 0, 0, false
 		local processBars, shouldShowBar = BarVisibility.ProcessBars, BarVisibility.ShouldShowBar
-		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings, textSettings)
+		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings, barTextSettings)
 			passes, asked = passes + 1, asked or self.selfDrivenDirty
 			if alter ~= nil then
 				specSettings = alter(entries, specSettings) or specSettings
 			end
-			return processBars(self, context, entries, snapshotData, specSettings, textSettings)
+			return processBars(self, context, entries, snapshotData, specSettings, barTextSettings)
 		end
 		BarVisibility.ShouldShowBar = function(...)
 			looks = looks + 1
@@ -199,11 +214,11 @@ function hooks.afterEvents(ctx)
 	---@return boolean
 	---@return string? difference
 	local function FullPassAgrees()
-		local before = Screen()
+		local before, misplaced = Screen(), MisplacedText()
 		BarVisibility:MarkDirty()
 		local kind = Pass()
 		local after = Screen()
-		return kind == "full" and after == before, kind .. " " .. tostring(Difference(before, after))
+		return kind == "full" and after == before and misplaced == nil, kind .. " " .. tostring(misplaced or Difference(before, after))
 	end
 	---Checks a pass a bar that renders itself asked for: whether it kept the others, and that the screen is as a full one leaves it.
 	---@param label string
@@ -298,6 +313,191 @@ function hooks.afterEvents(ctx)
 	for name, module in pairs(modules) do
 		module.EnsureIdleState = own[name]
 	end
+	StopCast()
+
+	-- Which of the bars that render themselves a pass wakes, against every condition asked about every bar.
+	local restSeed = 5
+	local function Roll(n)
+		restSeed = (restSeed * 16807) % 2147483647
+		return restSeed % n + 1
+	end
+	local surroundings = setmetatable({}, TRB.Classes.BarVisibilityContext)
+	local conditionKeys = { "whenActive", "heldByMovement" }
+	for key in pairs(TRB.Classes.BarVisibilityContext:FillFromGameState(surroundings, false)) do
+		if key ~= "force" and key ~= "specSupported" then
+			conditionKeys[#conditionKeys + 1] = key
+		end
+	end
+	table.sort(conditionKeys)
+	local composed = settings.displayBar
+	---Whether the shared checks have a bar on screen in the current surroundings.
+	---@param barVisibility table
+	---@param heedsHiding boolean # Whether its hide conditions count
+	---@return boolean
+	local function IsShownNow(barVisibility, heedsHiding)
+		if heedsHiding and BarVisibility:ShouldForceHideBar(surroundings, { visibilitySettings = barVisibility }) then
+			return false
+		end
+		if barVisibility.alwaysShow or BarVisibility:MatchesShowConditions(surroundings, barVisibility.conditions) then
+			return barVisibility.activeAlpha > 0
+		end
+		return barVisibility.inactiveAlpha > 0
+	end
+	-- keys are the bars that can rest on screen, and unarmed the ones that can't, for want of a weapon in their slot.
+	local restingModules = { { name = "timer", module = functions.OtherBars, updater = parity.ScriptsOf("OtherBars.lua", "OnUpdate")[1].frame, keys = {}, unarmed = {} } }
+	for _, bar in ipairs(functions.OtherBars:GetBars()) do
+		local isArmed = functions.OtherBars:IsEnabledForLayout(bar.key, { alwaysShow = true })
+		table.insert(isArmed and restingModules[1].keys or restingModules[1].unarmed, bar.key)
+	end
+	if TRB.Flavor.skyriding ~= nil then
+		restingModules[2] = { name = "Skyriding", module = functions.Skyriding, updater = parity.ScriptsOf("Skyriding.lua", "OnUpdate")[1].frame,
+			keys = TRB.Classes.BarTypeRegistry.skyridingBarKeys, unarmed = {}, heedsHiding = true }
+	end
+	---Visibility settings for a bar that always shows, or for one that never does by its own conditions.
+	---@param alwaysShow boolean
+	---@return table
+	local function RestingVisibility(alwaysShow)
+		return { neverShow = false, alwaysShow = alwaysShow, conditions = { whenActive = true }, hideConditions = {}, activeAlpha = 100, inactiveAlpha = 0,
+			fadeDuration = 0.5, fadeDelay = 0 }
+	end
+	---Whether a pass starts a module's own script, which was stopped.
+	---@param resting table
+	---@return boolean
+	local function IsWoken(resting)
+		resting.updater:Hide()
+		BarVisibility:MarkSelfDrivenDirty()
+		Pass()
+		return resting.updater:IsShown()
+	end
+	local fillContext = TRB.Classes.BarVisibilityContext.FillFromGameState
+	---@param target TRB.Classes.BarVisibilityContext
+	---@param _force boolean
+	local function FillFromSurroundings(_, target, _force)
+		for key, value in pairs(surroundings) do
+			target[key] = value
+		end
+		return target
+	end
+	for _, resting in ipairs(restingModules) do
+		local woken, parked, wrongly = 0, 0, nil
+		TRB.Classes.BarVisibilityContext.FillFromGameState = FillFromSurroundings
+		for step = 1, 1200 do
+			local isEdit = Roll(8) == 1
+			if step == 1 or isEdit or Roll(3) == 1 then
+				-- Composed again, or edited in place with the options open.
+				if not isEdit then
+					settings.displayBar = setmetatable({}, { __index = composed })
+				end
+				desktop.ColorPickerFrame:SetShown(isEdit)
+				for _, key in ipairs(resting.keys) do
+					local conditions, hideConditions = {}, {}
+					for _ = 1, Roll(3) - 1 do
+						conditions[conditionKeys[Roll(#conditionKeys)]] = Roll(5) > 1
+					end
+					if Roll(2) == 1 then
+						conditions[Roll(2) == 1 and "isSkyriding" or "isSkyridingFlying"] = true
+					end
+					if Roll(3) == 1 then
+						hideConditions[conditionKeys[Roll(#conditionKeys)]] = true
+					end
+					settings.displayBar[key] = { neverShow = Roll(3) > 1, alwaysShow = Roll(12) == 1, conditions = conditions, hideConditions = hideConditions,
+						activeAlpha = Roll(10) == 1 and 0 or 100, inactiveAlpha = Roll(12) == 1 and 20 or 0, fadeDuration = 0, fadeDelay = 0 }
+				end
+				for _, key in ipairs(resting.unarmed) do
+					settings.displayBar[key] = RestingVisibility(Roll(2) == 1)
+				end
+			end
+			world.now = world.now + TICK
+			for _ = 1, 3 do
+				local key = conditionKeys[Roll(#conditionKeys)]
+				surroundings[key] = not surroundings[key]
+			end
+			world.gliding, world.flying = Roll(2) == 1, Roll(2) == 1
+			surroundings.isSkyriding, surroundings.isSkyridingFlying = world.gliding, world.gliding and world.flying
+			surroundings.isNotSkyriding = not world.gliding
+			local expected = false
+			for _, key in ipairs(resting.keys) do
+				local barVisibility = settings.displayBar[key]
+				if resting.module:IsEnabled(barVisibility) and IsShownNow(barVisibility, resting.heedsHiding == true) then
+					expected = true
+				end
+			end
+			local isWoken = IsWoken(resting)
+			woken, parked = woken + (isWoken and 1 or 0), parked + (isWoken and 0 or 1)
+			if isWoken ~= expected and wrongly == nil then
+				wrongly = "step " .. step .. ", " .. tostring(isWoken)
+			end
+		end
+		TRB.Classes.BarVisibilityContext.FillFromGameState = fillContext
+		desktop.ColorPickerFrame:Hide()
+		check("A pass wakes the " .. resting.name .. " bars exactly when one of them rests on screen", wrongly == nil, wrongly)
+		check("Which it did both ways", woken > 100 and parked > 100, woken .. " " .. parked)
+		settings.displayBar = setmetatable({ [resting.keys[1]] = RestingVisibility(true) }, { __index = composed })
+		local isAwake, starts, show = IsWoken(resting), 0, resting.updater.Show
+		rawset(resting.updater, "Show", function(...)
+			starts = starts + 1
+			return show(...)
+		end)
+		BarVisibility:MarkSelfDrivenDirty()
+		Pass()
+		rawset(resting.updater, "Show", nil)
+		check("And leaves them alone while they are awake", isAwake and starts == 0, tostring(isAwake) .. " " .. starts)
+		settings.displayBar = composed
+		resting.updater:Hide()
+	end
+	world.gliding, world.flying = false, false
+	-- A bar that isn't resting still needs its script while a timer runs, or something is left on screen to fade out.
+	local timers = restingModules[1]
+	---@param event string
+	local function FireTimer(event, ...)
+		for _, handler in ipairs(parity.ScriptsOf("OtherBars.lua", "OnEvent")) do
+			handler.script(handler.frame, event, ...)
+		end
+	end
+	settings.displayBar = setmetatable({ breath = RestingVisibility(false) }, { __index = composed })
+	local before = IsWoken(timers)
+	FireTimer("MIRROR_TIMER_START", "BREATH", 60000, 60000, -1, 0, "Breath")
+	local whileRunning = IsWoken(timers)
+	FireTimer("MIRROR_TIMER_STOP", "BREATH")
+	local isFading, whileFading = functions.OtherBars:IsFadingOut("breath"), IsWoken(timers)
+	world.now = world.now + 60
+	-- The frame a fade ends on, and the one after, which has nothing left to do.
+	for _ = 1, 2 do
+		parity.ScriptsOf("OtherBars.lua", "OnUpdate")[1].script(timers.updater, 60)
+	end
+	check("A pass wakes the timer bars while one runs or fades out, and not after", not before and whileRunning and isFading and whileFading
+		and not timers.updater:IsShown() and not IsWoken(timers), table.concat({ tostring(before), tostring(whileRunning), tostring(isFading), tostring(whileFading) }, " "))
+	local skyriding = restingModules[2]
+	if skyriding ~= nil then
+		local key = skyriding.keys[1]
+		local group = barGroups[key]
+		local runFrame = parity.ScriptsOf("Skyriding.lua", "OnUpdate")[1].script
+		local shown, off = setmetatable({ [key] = RestingVisibility(true) }, { __index = composed }), setmetatable({}, { __index = composed })
+		off[key] = RestingVisibility(false)
+		off[key].conditions = {}
+		settings.displayBar = shown
+		barGroups[key] = nil
+		local whileMissing = IsWoken(skyriding)
+		barGroups[key] = group
+		local whileShown = IsWoken(skyriding)
+		runFrame(skyriding.updater, 60)
+		local isShown = group.isVisible
+		settings.displayBar = off
+		local whileOnScreen = IsWoken(skyriding)
+		runFrame(skyriding.updater, 60)
+		group:Hide()
+		local whileHiddenInFade = IsWoken(skyriding)
+		world.now = world.now + 60
+		runFrame(skyriding.updater, 60)
+		check("A pass wakes the Skyriding bars while one is on screen or fades out, and not after", not whileMissing and whileShown and isShown
+			and whileOnScreen and whileHiddenInFade and not skyriding.updater:IsShown() and not IsWoken(skyriding), table.concat({ tostring(whileMissing),
+			tostring(whileShown), tostring(isShown), tostring(whileOnScreen), tostring(whileHiddenInFade), tostring(skyriding.updater:IsShown()) }, " "))
+		skyriding.updater:Hide()
+	end
+	timers.updater:Hide()
+	settings.displayBar = composed
+	StartCast()
+	Rest()
 
 	-- Text already as it should be isn't touched.
 	local writes = 0
@@ -328,22 +528,131 @@ function hooks.afterEvents(ctx)
 	check("Text on a bar that shows is drawn again", invalidated > 0 and TRB.Data.barTextVisibilityRefreshNeeded == true, invalidated)
 	invalidated = 0
 	TRB.Data.barTextVisibilityRefreshNeeded = false
-	local textFrame = TRB.Frames.textFrames[textOf.Resource]
-	textFrame:Hide()
-	textFrame.font:Hide()
+	BarText:Hide(textSettings)
 	BarVisibility:MarkSelfDrivenDirty()
 	kept = Pass()
 	check("So is text a kept pass finds hidden", kept == "kept" and IsTextShown("Resource") and invalidated == 1
 		and TRB.Data.barTextVisibilityRefreshNeeded == true, kept .. " " .. invalidated)
-	for _, frame in ipairs(TRB.Frames.textFrames) do
-		frame:Hide()
-		frame.font:Hide()
+	barText[textOf.Resource].enabled = false
+	desktop.ColorPickerFrame:Show()
+	BarVisibility:MarkSelfDrivenDirty()
+	Pass()
+	local offWhileOpen = not IsTextShown("Resource")
+	barText[textOf.Resource].enabled = true
+	BarVisibility:MarkSelfDrivenDirty()
+	Pass()
+	check("Text switched off and on with the options open follows at once", offWhileOpen and IsTextShown("Resource"))
+	desktop.ColorPickerFrame:Hide()
+	Rest()
+	-- A draw takes such an edit up before the next pass does, with or without a new list.
+	local edited, other, wrongEdit = barText[textOf.Resource], barText[textOf.CastBarIcon], nil
+	for name, edit in pairs({
+		off = function(isUndone) edited.enabled = isUndone end,
+		swapped = function(isUndone) edited.enabled, other.enabled = isUndone, not isUndone end,
+		moved = function(isUndone) edited.position.relativeToFrame = isUndone and "Resource" or "HealthBar" end,
+	}) do
+		for step = 1, 4 do
+			desktop.ColorPickerFrame:Show()
+			edit(step % 2 == 0)
+			if step == 3 then
+				TRB.Data.activeVariables = nil
+			end
+			BarText:RenderNow()
+			desktop.ColorPickerFrame:Hide()
+			BarText:RenderNow()
+			for _, inCombat in ipairs({ true, false, true }) do
+				character.inCombat = inCombat
+				BarVisibility:MarkDirty()
+				Pass()
+				wrongEdit = wrongEdit or MisplacedText() and name .. " " .. step .. " " .. tostring(inCombat) .. " " .. MisplacedText()
+			end
+		end
 	end
+	check("So does text switched off, on, or to another bar before a draw", wrongEdit == nil and IsTextShown("Resource"), wrongEdit)
+	other.enabled = true
+	TRB.Data.activeVariables = nil
+	Rest()
+
+	-- What a kept pass still has to ask about, and what has it go through every entry of the text again. Drawn first, as
+	-- the tick after an edit does, since a pass knows only drawn text by its anchors.
+	BarText:RenderNow()
+	local castNode = castbar:GetNode() --[[@as TRB.Classes.BarNode]]
+	local icon, wrongIcon = castNode:EnsureIcon(), nil
+	for step = 1, 4 do
+		castNode:SetIconVisible(step % 2 == 1)
+		BarVisibility:MarkSelfDrivenDirty()
+		kept = Pass()
+		if kept ~= "kept" or IsTextShown("CastBarIcon") ~= icon:IsShown() then
+			wrongIcon = step .. " " .. kept .. " " .. tostring(IsTextShown("CastBarIcon"))
+		end
+	end
+	check("Text on the cast bar's icon follows the icon", wrongIcon == nil and castGroup.isVisible, wrongIcon)
+	castNode:SetIconVisible(true)
+	Rest()
+	local BarGroup = TRB.Classes.BarGroup
+	local getNode, asks = BarGroup.GetNode, 0
+	BarGroup.GetNode = function(...)
+		asks = asks + 1
+		return getNode(...)
+	end
+	BarGroup.visibilityVersion = BarGroup.visibilityVersion + 1
+	BarText:Show(textSettings)
+	local asksOnce = asks
+	asks = 0
+	BarText:Show(textSettings)
+	BarGroup.GetNode = getNode
+	check("Text asks its bars again only once one has shown or hidden", asks < asksOnce, asks .. " " .. asksOnce)
+	---Runs the text's own part of a pass.
+	---@param shownSettings table
+	---@return string? # The anchor of the first text on a bar that shows after it
+	local function ShowWith(shownSettings)
+		BarText:Show(shownSettings)
+		local still = nil
+		for i, entry in ipairs(barText) do
+			if still == nil and entry.position.relativeToFrame ~= "UIParent" and TRB.Frames.textFrames[i]:IsShown() then
+				still = entry.position.relativeToFrame
+			end
+		end
+		return still
+	end
+	local isInTransition = Bar.IsRenderTransitionActive
+	Bar.IsRenderTransitionActive = function() return true end
+	local still = ShowWith(textSettings)
+	Bar.IsRenderTransitionActive = isInTransition
+	BarText:Show(textSettings)
+	check("No text shows in a render transition, and all of it does after", still == nil and MisplacedText() == nil,
+		tostring(still) .. " " .. tostring(MisplacedText()))
+	local otherText = {}
+	for i, entry in ipairs(barText) do
+		otherText[i] = setmetatable({ enabled = false }, { __index = entry })
+	end
+	still = ShowWith({ displayText = { barText = otherText } })
+	BarText:Show(textSettings)
+	check("Another specialization's text is told apart from this one's", still == nil and MisplacedText() == nil,
+		tostring(still) .. " " .. tostring(MisplacedText()))
+	local hiddenPrimary = setmetatable({ isVisible = false }, { __index = primary })
+	TRB.Frames.barGroups = setmetatable({ primary = hiddenPrimary }, { __index = barGroups })
+	BarText:Show(textSettings)
+	local onReplaced = IsTextShown("Resource")
+	TRB.Frames.barGroups = barGroups
+	BarText:Show(textSettings)
+	check("Text looks at the bars there are now", not onReplaced and MisplacedText() == nil, tostring(onReplaced) .. " " .. tostring(MisplacedText()))
+	local added = #barText + 1
+	local addedFrame = desktop.CreateFrame("Frame")
+	addedFrame.font = desktop.CreateFrame("Frame")
+	addedFrame:Hide()
+	addedFrame.font:Hide()
+	barText[added], TRB.Frames.textFrames[added] = barText[textOf.Resource], addedFrame
+	BarText:Show(textSettings)
+	check("Text added to the list shows before it is next drawn", addedFrame:IsShown() and addedFrame.font:IsShown())
+	barText[added], TRB.Frames.textFrames[added] = nil, nil
+	Rest()
+	BarText:Hide(textSettings)
 	attributes.isTracking = false
 	invalidated = 0
 	TRB.Data.barTextVisibilityRefreshNeeded = false
 	local showText = BarText.Show
-	BarText.Show = function() end
+	BarText.Show = function(_, _settings) end
 	BarVisibility:MarkSelfDrivenDirty()
 	kept = Pass()
 	BarText.Show = showText

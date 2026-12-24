@@ -31,6 +31,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1100](#1100) Improve threshold line update performance, primarily for custom threshold lines on bars of charges, stacks, and timers.
 - [#1101](#1101) Improve bar visibility update performance, primarily when a cast starts or ends.
 - [#1102](#1102) Improve buff tracking update performance, primarily for buffs that aren't active.
+- [#1103](#1103) Improve bar visibility update performance, primarily while bars fade out.
 
 ## Edit Mode
 

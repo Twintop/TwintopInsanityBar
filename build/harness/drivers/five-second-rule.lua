@@ -223,6 +223,7 @@ function hooks.afterEvents(ctx)
 	check("Never Show again drops the events", not Registered("UNIT_SPELLCAST_SUCCEEDED"))
 	compareTimers()
 	check("whether any timer runs or fades matches the bars at every step", timersSeen.agrees)
+	check("and the bars' own script runs for as long as one does", timersSeen.awake)
 	check("through running, fading, and idle", timersSeen.active and timersSeen.fading and timersSeen.idle)
 
 	return errors

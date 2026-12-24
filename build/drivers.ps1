@@ -93,8 +93,9 @@
 	windows a tick, and that the visibility pass, audio counters, Buff Alerts, and tracked buffs it leaves alone had nothing
 	to do; it runs once per flavor.
 	visibility-holds checks which visibility passes keep what the bars came to when only a bar that renders itself, such as the
-	cast bar, showed or hid, that anything else a pass reads, or a class does to its own bars, gets a full one, and that a
-	kept pass leaves the screen as a full one would; it runs once per class.
+	cast bar, showed or hid, that anything else a pass reads, or a class does to its own bars, gets a full one, that a kept
+	pass leaves the screen as a full one would, and that a pass looks at bar text again and starts the scripts of the timer
+	and Skyriding bars exactly when it has to; it runs once per class.
 	buff-rest checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone
 	never differs from resetting it on every read; it runs once per flavor.
 	See build\harness\README.md.

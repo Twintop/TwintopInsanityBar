@@ -402,6 +402,7 @@ function hooks.afterEvents(ctx)
 	try("Enable", function() OtherBars:Enable() end)
 	compareTimers()
 	check("whether any timer runs or fades matches the bars at every step", timersSeen.agrees)
+	check("and the bars' own script runs for as long as one does", timersSeen.awake)
 	check("through running, fading, and idle", timersSeen.active and timersSeen.fading and timersSeen.idle)
 
 	-- Every options tab, to count the Hide Blizzard swing timers boxes.
