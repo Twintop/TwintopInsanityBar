@@ -1641,46 +1641,47 @@ local function UpdateResourceBar()
 			conditionMap.clearcasting3 = clearcastingStacks >= 3
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local arcaneChargesBarColors = scratch.arcaneChargesBarColors1
-			wipe(arcaneChargesBarColors)
-			arcaneChargesBarColors.bar = specSettings.colors.comboPoints.base
-			arcaneChargesBarColors.border = specSettings.colors.comboPoints.border.color
-			arcaneChargesBarColors.background = specSettings.colors.comboPoints.background.color
-			local arcaneSalvoColors = specSettings.colors.bars and specSettings.colors.bars.arcaneSalvo
 			local arcaneSalvoBarColors = scratch.arcaneSalvoBarColors1
-			wipe(arcaneSalvoBarColors)
-			if arcaneSalvoColors ~= nil then
-				arcaneSalvoBarColors.bar = arcaneSalvoColors.bar
-				arcaneSalvoBarColors.border = arcaneSalvoColors.border.color
-				arcaneSalvoBarColors.background = arcaneSalvoColors.background.color
-			end
-
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local arcaneChargesBarTargets = scratch.arcaneChargesBarTargets1
-			wipe(arcaneChargesBarTargets)
 			local arcaneSalvoBarTargets = scratch.arcaneSalvoBarTargets1
-			wipe(arcaneSalvoBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.arcaneChargesBar = arcaneChargesBarTargets
-			indicatorTargets.arcaneSalvo = arcaneSalvoBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.arcaneChargesBar = arcaneChargesBarColors
-			barColorMap.arcaneSalvo = arcaneSalvoBarColors
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(arcaneChargesBarColors)
+				arcaneChargesBarColors.bar = specSettings.colors.comboPoints.base
+				arcaneChargesBarColors.border = specSettings.colors.comboPoints.border.color
+				arcaneChargesBarColors.background = specSettings.colors.comboPoints.background.color
+				local arcaneSalvoColors = specSettings.colors.bars and specSettings.colors.bars.arcaneSalvo
+				wipe(arcaneSalvoBarColors)
+				if arcaneSalvoColors ~= nil then
+					arcaneSalvoBarColors.bar = arcaneSalvoColors.bar
+					arcaneSalvoBarColors.border = arcaneSalvoColors.border.color
+					arcaneSalvoBarColors.background = arcaneSalvoColors.background.color
+				end
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
+				-- reader tests truthiness.
+				wipe(manaBarTargets)
+				wipe(arcaneChargesBarTargets)
+				wipe(arcaneSalvoBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.arcaneChargesBar = arcaneChargesBarTargets
+				indicatorTargets.arcaneSalvo = arcaneSalvoBarTargets
+
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.arcaneChargesBar = arcaneChargesBarColors
+				barColorMap.arcaneSalvo = arcaneSalvoBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1788,37 +1789,38 @@ local function UpdateResourceBar()
 			conditionMap.frostfireEmpowerment = snapshots[spells.frostfireEmpowerment.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
-			-- The fill stays unseeded: each charge has its own color unless an indicator claims it.
-			local fireBlastColors = specCacheSettings.colors.bars and specCacheSettings.colors.bars.fireBlastCharges
 			local fireBlastBarColors = scratch.fireBlastBarColors1
-			wipe(fireBlastBarColors)
-			if fireBlastColors ~= nil then
-				fireBlastBarColors.border = fireBlastColors.border.color
-				fireBlastBarColors.background = fireBlastColors.background.color
-			end
-
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local fireBlastBarTargets = scratch.fireBlastBarTargets1
-			wipe(fireBlastBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.fireBlastChargesBar = fireBlastBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.fireBlastChargesBar = fireBlastBarColors
+			local fireBlastColors = specCacheSettings.colors.bars and specCacheSettings.colors.bars.fireBlastCharges
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				-- The fill stays unseeded: each charge has its own color unless an indicator claims it.
+				wipe(fireBlastBarColors)
+				if fireBlastColors ~= nil then
+					fireBlastBarColors.border = fireBlastColors.border.color
+					fireBlastBarColors.background = fireBlastColors.background.color
+				end
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
+				-- reader tests truthiness.
+				wipe(manaBarTargets)
+				wipe(fireBlastBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.fireBlastChargesBar = fireBlastBarTargets
+
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.fireBlastChargesBar = fireBlastBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1917,46 +1919,46 @@ local function UpdateResourceBar()
 			conditionMap.frostfireEmpowerment = snapshots[spells.frostfireEmpowerment.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local iciclesBarColors = scratch.iciclesBarColors1
-			wipe(iciclesBarColors)
-			iciclesBarColors.bar = specSettings.colors.comboPoints.base
-			iciclesBarColors.border = specSettings.colors.comboPoints.border.color
-			iciclesBarColors.background = specSettings.colors.comboPoints.background.color
-			local shatterColors = specSettings.colors.bars and specSettings.colors.bars.shatter
-			local shatterBarColors = nil
-			if shatterColors then
-				shatterBarColors = scratch.shatterBarColors1
-				wipe(shatterBarColors)
-				shatterBarColors.bar = shatterColors.bar
-				shatterBarColors.border = shatterColors.border.color
-				shatterBarColors.background = shatterColors.background.color
-			end
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local iciclesBarTargets = scratch.iciclesBarTargets1
-			wipe(iciclesBarTargets)
 			local shatterBarTargets = scratch.shatterBarTargets1
-			wipe(shatterBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.iciclesBar = iciclesBarTargets
-			indicatorTargets.shatterBar = shatterBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.iciclesBar = iciclesBarColors
-			barColorMap.shatterBar = shatterBarColors
+			local shatterColors = specSettings.colors.bars and specSettings.colors.bars.shatter
+			local shatterBarColors = shatterColors and scratch.shatterBarColors1 or nil
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(iciclesBarColors)
+				iciclesBarColors.bar = specSettings.colors.comboPoints.base
+				iciclesBarColors.border = specSettings.colors.comboPoints.border.color
+				iciclesBarColors.background = specSettings.colors.comboPoints.background.color
+				if shatterBarColors then
+					wipe(shatterBarColors)
+					shatterBarColors.bar = shatterColors.bar
+					shatterBarColors.border = shatterColors.border.color
+					shatterBarColors.background = shatterColors.background.color
+				end
+				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
+				-- reader tests truthiness.
+				wipe(manaBarTargets)
+				wipe(iciclesBarTargets)
+				wipe(shatterBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.iciclesBar = iciclesBarTargets
+				indicatorTargets.shatterBar = shatterBarTargets
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.iciclesBar = iciclesBarColors
+				barColorMap.shatterBar = shatterBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

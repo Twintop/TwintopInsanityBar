@@ -324,32 +324,33 @@ local function UpdateResourceBar()
 				and IsFormBarOvercapped(formBar, specSettings)
 		end
 		local barColors = scratch.barColors
-		wipe(barColors)
-		barColors.bar = specSettings.colors.bar.base
-		barColors.border = specSettings.colors.bar.border.color
-		barColors.background = specSettings.colors.bar.background.color
 		local barColorMap = scratch.barColorMap
-		wipe(barColorMap)
-		barColorMap.resourceBar = barColors
-		for _, formBar in ipairs(formBars) do
-			local colors = scratch.formBarColors[formBar.key]
-			wipe(colors)
-			local formColors = specSettings.colors.bars[formBar.key]
-			colors.bar = formColors.bar
-			colors.border = formColors.border.color
-			colors.background = formColors.background.color
-			barColorMap[formBar.indicator] = colors
-		end
 		local comboPointColors = scratch.comboPointColors
-		wipe(comboPointColors)
-		comboPointColors.bar = specSettings.colors.comboPoints.base
-		comboPointColors.border = specSettings.colors.comboPoints.border.color
-		comboPointColors.background = specSettings.colors.comboPoints.background.color
-		barColorMap.comboPointsBar = comboPointColors
 		local claimed = scratch.claimed
-		wipe(claimed.comboPointsBar)
-
-		Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed)
+		if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed) then
+			wipe(barColors)
+			barColors.bar = specSettings.colors.bar.base
+			barColors.border = specSettings.colors.bar.border.color
+			barColors.background = specSettings.colors.bar.background.color
+			wipe(barColorMap)
+			barColorMap.resourceBar = barColors
+			for _, formBar in ipairs(formBars) do
+				local colors = scratch.formBarColors[formBar.key]
+				wipe(colors)
+				local formColors = specSettings.colors.bars[formBar.key]
+				colors.bar = formColors.bar
+				colors.border = formColors.border.color
+				colors.background = formColors.background.color
+				barColorMap[formBar.indicator] = colors
+			end
+			wipe(comboPointColors)
+			comboPointColors.bar = specSettings.colors.comboPoints.base
+			comboPointColors.border = specSettings.colors.comboPoints.border.color
+			comboPointColors.background = specSettings.colors.comboPoints.background.color
+			barColorMap.comboPointsBar = comboPointColors
+			wipe(claimed.comboPointsBar)
+			Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+		end
 
 		if not specSettings.displayBar.primary.neverShow then
 			refreshText = true

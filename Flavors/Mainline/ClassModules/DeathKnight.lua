@@ -929,7 +929,7 @@ local function GetDeathKnightIndicatorState(specSettings)
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
 	local vampiricStrikeTalented = spells ~= nil and spells.vampiricStrike ~= nil
 		and talents ~= nil and talents:IsTalentActive(spells.vampiricStrike)
-	-- Wiped per call, matching a fresh table: ApplyIndicatorColors writes custom indicator conditions into it.
+	-- Wiped per call, matching a fresh table: the indicator pass writes custom indicator conditions into it.
 	local conditionMap = scratch.conditionMap1
 	wipe(conditionMap)
 	-- Overcap's combat gate is its Only In Combat modifier.
@@ -945,14 +945,17 @@ local function GetDeathKnightIndicatorState(specSettings)
 	return conditionMap, sharedColors, unavailable
 end
 
----Resolves the Color Indicators for every Death Knight bar in one pass. Each bar's scratch color table starts
----with its unindicated colors, and the render helpers read what the indicators left in it.
+---Resolves the Color Indicators for every Death Knight bar in one pass. Each bar's scratch color table starts with its
+---unindicated colors, and the render helpers read what the indicators left in it, which holds until a row turns on or off.
 ---@param specSettings table
 ---@param bloodBars boolean # Also resolve Bone Shield and Coagulating Blood
 local function ResolveIndicatorColors(specSettings, bloodBars)
 	local conditionMap, sharedColors, unavailable = GetDeathKnightIndicatorState(specSettings)
-	local colors = specSettings.colors
 	local barColorMap = scratch.barColorMap1
+	if Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+		return
+	end
+	local colors = specSettings.colors
 	wipe(barColorMap)
 
 	local runicPowerBarColors = scratch.runicPowerBarColors1
@@ -994,7 +997,7 @@ local function ResolveIndicatorColors(specSettings, bloodBars)
 		end
 	end
 
-	Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+	Color:ResolveIndicatorPass(sharedColors, barColorMap)
 end
 
 ---Updates the rune display

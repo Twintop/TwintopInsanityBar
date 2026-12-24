@@ -1133,15 +1133,11 @@ local function UpdateResourceBar()
 
 		if snapshotData.attributes.isTracking then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.DevastationSpells]]
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 
 			local dragonrageBarColors = specSettings.colors.bars and specSettings.colors.bars.dragonrage
 
 			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute dragonrage end timing threshold
 			local dragonrageBuff = snapshots[spells.dragonrage.id].buff
@@ -1169,25 +1165,25 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local essenceColors = scratch.essenceColors1
-			wipe(essenceColors)
 			local dragonrageColors = scratch.dragonrageColors1
-			wipe(dragonrageColors)
-			dragonrageColors.bar = dragonrageBarColors and dragonrageBarColors.bar
-			dragonrageColors.border = dragonrageBarColors and dragonrageBarColors.border.color
-			dragonrageColors.background = dragonrageBarColors and dragonrageBarColors.background.color
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.essences = essenceColors
-			barColorMap.dragonrageBar = dragonrageColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(essenceColors)
+				wipe(dragonrageColors)
+				dragonrageColors.bar = dragonrageBarColors and dragonrageBarColors.bar
+				dragonrageColors.border = dragonrageBarColors and dragonrageBarColors.border.color
+				dragonrageColors.background = dragonrageBarColors and dragonrageBarColors.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.essences = essenceColors
+				barColorMap.dragonrageBar = dragonrageColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
@@ -1242,13 +1238,9 @@ local function UpdateResourceBar()
 
 		if snapshotData.attributes.isTracking then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.PreservationSpells]]
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 
 			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local conditionMap = scratch.conditionMap2
 			wipe(conditionMap)
@@ -1258,19 +1250,19 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local essenceColors = scratch.essenceColors2
-			wipe(essenceColors)
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.essences = essenceColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(essenceColors)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.essences = essenceColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
@@ -1301,16 +1293,8 @@ local function UpdateResourceBar()
 
 		if snapshotData.attributes.isTracking then
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.AugmentationSpells]]
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 
 			local ebonMightBarColors = specSettings.colors.bars and specSettings.colors.bars.ebonMight
-			-- The whole entry, not just its string: ApplyFillColor only reaches its gradient branch for a
-			-- table, the same way the primary bar's base color is passed.
-			local ebonMightBarColor = ebonMightBarColors and ebonMightBarColors.bar
-			local ebonMightBorderColor = ebonMightBarColors and ebonMightBarColors.border.color
-			local ebonMightBackgroundColor = ebonMightBarColors and ebonMightBarColors.background.color
 
 			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
@@ -1329,25 +1313,27 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local essenceColors = scratch.essenceColors3
-			wipe(essenceColors)
 			local ebonMightColors = scratch.ebonMightColors1
-			wipe(ebonMightColors)
-			ebonMightColors.bar = ebonMightBarColor
-			ebonMightColors.border = ebonMightBorderColor
-			ebonMightColors.background = ebonMightBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.essences = essenceColors
-			barColorMap.ebonMight = ebonMightColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(essenceColors)
+				wipe(ebonMightColors)
+				-- The whole entry, not just its string: ApplyFillColor only reaches its gradient branch for a
+				-- table, the same way the primary bar's base color is passed.
+				ebonMightColors.bar = ebonMightBarColors and ebonMightBarColors.bar
+				ebonMightColors.border = ebonMightBarColors and ebonMightBarColors.border.color
+				ebonMightColors.background = ebonMightBarColors and ebonMightBarColors.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.essences = essenceColors
+				barColorMap.ebonMight = ebonMightColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true

@@ -2256,7 +2256,7 @@ function TRB.Functions.Bar:PaintSharedNode(node, barKey, source, fill, border, b
 end
 
 ---Renders the health bar for this frame: value, fill curve, border/background, and the overlays. The
----border and background honor any indicator targeting them (resolved by Color:ApplyIndicatorColors earlier
+---border and background honor any indicator targeting them (resolved by Color:ResolveIndicatorPass earlier
 ---in the same spec update): a flat indicator settles the color, and a gradient indicator can then turn it
 ---into a resource-threshold curve. The fill is already a health-threshold curve, so it isn't a target.
 ---Called by every spec's update in place of the health block each one used to carry.
@@ -2383,7 +2383,7 @@ function TRB.Functions.Bar:UpdateTotemBars(barGroups, snapshotData, settings)
 end
 
 ---Applies the per-node Color Indicator effects: Border Glow, and the end cap color (flat or gradient),
----which outranks the cap's useBorderColor follow. Call once per node each frame, after ApplyIndicatorColors.
+---which outranks the cap's useBorderColor follow. Call once per node each frame, after the indicator pass.
 ---@param node TRB.Classes.BarNode?
 ---@param barKey string? # The indicator target key for this bar (e.g. "insanityBar", "runesBar")
 ---@param endCapElement string? # A bar with an End Cap per segment: this node's End Cap target element
@@ -2516,6 +2516,7 @@ function TRB.Functions.Bar:PaintCurvedNode(node, barKey, fill, border, backgroun
 	end
 	painted.curved, painted.power, painted.powerType = true, powerVersion, powerType
 	painted.fillCurve, painted.borderCurve, painted.backgroundCurve = fillCurve, borderCurve, backgroundCurve
+	painted.rowsPass = nil
 end
 
 ---Whether a multi-node bar still wears the colors HoldGroup recorded, from the same inputs and indicator colors. A no drops

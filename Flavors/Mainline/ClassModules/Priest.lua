@@ -2855,7 +2855,6 @@ local function UpdateResourceBar()
 		if snapshotData.attributes.isTracking then
 			-- Build indicator condition map (shared across primary and secondary bar blocks)
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local surgeOfLightStacks = GetSurgeOfLightStacks(snapshotData, spells)
 			local conditionMap = scratch.conditionMap1
@@ -2867,22 +2866,22 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local powerWordsBarColors = scratch.powerWordsBarColors1
-			wipe(powerWordsBarColors)
-			powerWordsBarColors.bar = specSettings.colors.comboPoints.powerWordRadiance
-			powerWordsBarColors.border = specSettings.colors.comboPoints.border.color
-			powerWordsBarColors.background = specSettings.colors.comboPoints.background.color
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.powerWordsBar = powerWordsBarColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(powerWordsBarColors)
+				powerWordsBarColors.bar = specSettings.colors.comboPoints.powerWordRadiance
+				powerWordsBarColors.border = specSettings.colors.comboPoints.border.color
+				powerWordsBarColors.background = specSettings.colors.comboPoints.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.powerWordsBar = powerWordsBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -2993,8 +2992,6 @@ local function UpdateResourceBar()
 
 			-- Build indicator condition map (hoisted above primary/HW/LW blocks so all share these)
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
-			local nodeOrder = sharedColors and sharedColors.nodeOrder
 
 			-- Precompute apotheosis end timing threshold
 			local apotheosisActive = snapshots[spells.apotheosis.id].buff.isActive
@@ -3028,53 +3025,52 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local holyWordsBarColors = scratch.holyWordsBarColors1
-			wipe(holyWordsBarColors)
 			local lightweaverBarColors = scratch.lightweaverBarColors1
-			wipe(lightweaverBarColors)
-			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.holyWordsBar = holyWordsBarColors
-			barColorMap.lightweaverBar = lightweaverBarColors
-
-			-- Holy's own bars are resolved by the node-aware walk below, not the shared resolver: several of
-			-- its indicators apply to one node of a bar rather than the whole bar. The shared health/cast bar
-			-- have no such nuance, so they still resolve the standard way.
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, nil, nil, unavailable)
-
-			-- Apply flat indicator colors (priority order, last writer wins)
 			local holyWordNodeColors = scratch.holyWordNodeColors1
-			for _, nodeColors in pairs(holyWordNodeColors) do
-				wipe(nodeColors)
-			end
-			local benedictionLightweaverBackground = nil
-			if nodeOrder and indicatorColors then
-				for i = #nodeOrder, 1, -1 do
-					local key = nodeOrder[i]
-					local indicator = indicatorColors[key]
-					if indicator and indicator.enabled and Color:IsIndicatorMet(conditionMap, key, indicator, unavailable) then
-						if indicator.targets then
-							local indicatorKey = indicator.copyOf or key
-							local holyWordColors = holyWordNodeColors[indicatorKey]
-							for barKey, elements in pairs(indicator.targets) do
-								local targetColors = barColorMap[barKey]
-								if targetColors and elements then
-									for elemKey, isTargeted in pairs(elements) do
-										-- Benediction on lightweaverBar.background is node-specific (next empty node only)
-										-- Per-HW indicators' fill, border, and background on holyWordsBar are node-specific (recharging node only)
-										if isTargeted then
-											local color = (elemKey == "bar") and indicator or indicator.color
-											if indicatorKey == "benediction" and barKey == "lightweaverBar" and elemKey == "background" then
-												benedictionLightweaverBackground = color
-											elseif holyWordColors ~= nil and barKey == "holyWordsBar" and not isHolyWordEndCapElement[elemKey] then
-												holyWordColors[elemKey] = color
-											else
-												targetColors[elemKey] = color
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, nil, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(holyWordsBarColors)
+				wipe(lightweaverBarColors)
+				local barColorMap = scratch.barColorMap2
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.holyWordsBar = holyWordsBarColors
+				barColorMap.lightweaverBar = lightweaverBarColors
+				for _, nodeColors in pairs(holyWordNodeColors) do
+					wipe(nodeColors)
+				end
+
+				-- Holy's own bars are resolved by this node-aware walk, not the shared resolver: several of its
+				-- indicators apply to one node of a bar rather than the whole bar. Priority order, last writer wins.
+				local indicatorColors = sharedColors and sharedColors.indicatorColors
+				local nodeOrder = sharedColors and sharedColors.nodeOrder
+				if nodeOrder and indicatorColors then
+					for i = #nodeOrder, 1, -1 do
+						local key = nodeOrder[i]
+						local indicator = indicatorColors[key]
+						if indicator and indicator.enabled and Color:IsIndicatorMet(conditionMap, key, indicator, unavailable) then
+							if indicator.targets then
+								local indicatorKey = indicator.copyOf or key
+								local holyWordColors = holyWordNodeColors[indicatorKey]
+								for barKey, elements in pairs(indicator.targets) do
+									local targetColors = barColorMap[barKey]
+									if targetColors and elements then
+										for elemKey, isTargeted in pairs(elements) do
+											-- Benediction on lightweaverBar.background is node-specific (next empty node only)
+											-- Per-HW indicators' fill, border, and background on holyWordsBar are node-specific (recharging node only)
+											if isTargeted then
+												local color = (elemKey == "bar") and indicator or indicator.color
+												if indicatorKey == "benediction" and barKey == "lightweaverBar" and elemKey == "background" then
+													lightweaverBarColors.nextNodeBackground = color
+												elseif holyWordColors ~= nil and barKey == "holyWordsBar" and not isHolyWordEndCapElement[elemKey] then
+													holyWordColors[elemKey] = color
+												else
+													targetColors[elemKey] = color
+												end
 											end
 										end
 									end
@@ -3083,9 +3079,11 @@ local function UpdateResourceBar()
 						end
 					end
 				end
+				Color:SetResolvedEndCap("manaBar", manaBarColors.endCap)
+				Color:SetResolvedEndCap("lightweaverBar", lightweaverBarColors.endCap)
+				-- The shared bars have no such nuance, so they resolve the standard way.
+				Color:ResolveIndicatorPass(sharedColors, nil)
 			end
-			Color:SetResolvedEndCap("manaBar", manaBarColors.endCap)
-			Color:SetResolvedEndCap("lightweaverBar", lightweaverBarColors.endCap)
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -3143,8 +3141,8 @@ local function UpdateResourceBar()
 								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, chargeIndex <= lwStacks and 1 or 0, 1)
 								local lwBgColor = lightweaverBarColors.background or lightweaverColors.background.color
 								-- Benediction on lightweaver background is node-specific: only the next empty node
-								if benedictionLightweaverBackground ~= nil and chargeIndex == lwStacks + 1 then
-									lwBgColor = benedictionLightweaverBackground
+								if lightweaverBarColors.nextNodeBackground ~= nil and chargeIndex == lwStacks + 1 then
+									lwBgColor = lightweaverBarColors.nextNodeBackground
 								end
 								Bar:PaintNode(lwNode, "lightweaverBar", lightweaverBarColors.bar or nodeColor, lightweaverBarColors.border or lightweaverColors.border.color, lwBgColor)
 							end
@@ -3211,13 +3209,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
-			-- Build indicator condition map
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute voidformEnd timing threshold
 			local voidformActive = snapshots[spells.voidform.id].buff.isActive
@@ -3253,22 +3245,22 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local insanityBarColors = scratch.insanityBarColors1
-			wipe(insanityBarColors)
-			insanityBarColors.bar = barColor
-			insanityBarColors.border = barBorderColor
-			insanityBarColors.background = barBackgroundColor
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = manaBarColor
-			manaBarColors.border = manaBorderColor
-			manaBarColors.background = manaBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.insanityBar = insanityBarColors
-			barColorMap.manaBar = manaBarColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(insanityBarColors)
+				insanityBarColors.bar = specSettings.colors.bar.base
+				insanityBarColors.border = specSettings.colors.bar.border.color
+				insanityBarColors.background = specSettings.colors.bar.background.color
+				wipe(manaBarColors)
+				manaBarColors.bar = manaBarColor
+				manaBarColors.border = manaBorderColor
+				manaBarColors.background = manaBackgroundColor
+				wipe(barColorMap)
+				barColorMap.insanityBar = insanityBarColors
+				barColorMap.manaBar = manaBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

@@ -339,8 +339,8 @@ function hooks.afterEvents(ctx)
 	end
 
 	local force, met = nil, {}
-	local applyIndicatorColors = Color.ApplyIndicatorColors
-	Color.ApplyIndicatorColors = function(self, sharedColors, map, ...)
+	local isIndicatorPassCurrent = Color.IsIndicatorPassCurrent
+	Color.IsIndicatorPassCurrent = function(self, sharedColors, map, ...)
 		if force ~= nil then
 			for key, row in pairs(sharedColors ~= nil and sharedColors.indicatorColors or {}) do
 				if not row.isGradient then
@@ -348,7 +348,7 @@ function hooks.afterEvents(ctx)
 				end
 			end
 		end
-		return applyIndicatorColors(self, sharedColors, map, ...)
+		return isIndicatorPassCurrent(self, sharedColors, map, ...)
 	end
 	-- Which bars were asked about, how often each was left alone and drawn, and which bar names paint a node.
 	local asked, barKeys = {}, {}

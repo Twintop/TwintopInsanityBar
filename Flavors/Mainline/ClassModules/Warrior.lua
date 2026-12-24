@@ -1282,24 +1282,22 @@ local function UpdateResourceBar()
 		if snapshotData.attributes.isTracking then
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local conditionMap = scratch.conditionMap1
 			wipe(conditionMap)
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local rageColors = scratch.rageColors1
-			wipe(rageColors)
-			rageColors.bar = barColor
-			rageColors.border = barBorderColor
-			rageColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.rageBar = rageColors
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap) then
+				wipe(rageColors)
+				rageColors.bar = specSettings.colors.bar.base
+				rageColors.border = specSettings.colors.bar.border.color
+				rageColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.rageBar = rageColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1345,11 +1343,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local zeroStackActive = false
 			do
 				local wwBuff = snapshots[spells.improvedWhirlwind.id] and snapshots[spells.improvedWhirlwind.id].buff
@@ -1370,33 +1364,35 @@ local function UpdateResourceBar()
 			conditionMap.enrage = enrageActive
 
 			local enrageBarColors = specSettings.colors.bars and specSettings.colors.bars.enrage
-			-- The whole entry, not just its string: ApplyFillColor only reaches its gradient branch
-			-- for a table, the same way the primary bar's base color is passed.
 			local enrageColors = scratch.enrageColors1
-			wipe(enrageColors)
-			enrageColors.bar = enrageBarColors and enrageBarColors.bar
-			enrageColors.border = enrageBarColors and enrageBarColors.border.color
-			enrageColors.background = enrageBarColors and enrageBarColors.background.color
 			local rageColors = scratch.rageColors2
-			wipe(rageColors)
-			rageColors.bar = barColor
-			rageColors.border = barBorderColor
-			rageColors.background = barBackgroundColor
-			-- No fill seed: each Whirlwind node takes its own charge color unless an indicator claims the fill.
-			local whirlwindBarColors = specSettings.colors.bars.whirlwind
 			local whirlwindColors = scratch.whirlwindColors2
-			wipe(whirlwindColors)
-			whirlwindColors.border = whirlwindBarColors.border.color
-			whirlwindColors.background = whirlwindBarColors.background.color
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.enrageBar = enrageColors
-			barColorMap.rageBar = rageColors
-			barColorMap.whirlwindBar = whirlwindColors
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.fury, spells, talents)
 			-- Enrage is read from the Cooldown Manager, so it is unavailable while it isn't tracked there.
 			Color:MarkIndicatorUnavailable(scratch.gateState1, "enrage", snapshotData.attributes.enrageTracked ~= true)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(enrageColors)
+				-- The whole entry, not just its string: ApplyFillColor only reaches its gradient branch
+				-- for a table, the same way the primary bar's base color is passed.
+				enrageColors.bar = enrageBarColors and enrageBarColors.bar
+				enrageColors.border = enrageBarColors and enrageBarColors.border.color
+				enrageColors.background = enrageBarColors and enrageBarColors.background.color
+				wipe(rageColors)
+				rageColors.bar = specSettings.colors.bar.base
+				rageColors.border = specSettings.colors.bar.border.color
+				rageColors.background = specSettings.colors.bar.background.color
+				-- No fill seed: each Whirlwind node takes its own charge color unless an indicator claims the fill.
+				local whirlwindBarColors = specSettings.colors.bars.whirlwind
+				wipe(whirlwindColors)
+				whirlwindColors.border = whirlwindBarColors.border.color
+				whirlwindColors.background = whirlwindBarColors.background.color
+				wipe(barColorMap)
+				barColorMap.enrageBar = enrageColors
+				barColorMap.rageBar = rageColors
+				barColorMap.whirlwindBar = whirlwindColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1469,38 +1465,36 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local conditionMap = scratch.conditionMap3
 			wipe(conditionMap)
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			conditionMap.violentOutburst = snapshotData.snapshots[spells.violentOutburst.id] ~= nil and snapshotData.snapshots[spells.violentOutburst.id].buff.isActive
 			local rageColors = scratch.rageColors3
-			wipe(rageColors)
-			rageColors.bar = barColor
-			rageColors.border = barBorderColor
-			rageColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.rageBar = rageColors
-			-- Handle both raw string and { color = "..." } object formats
-			local defensivesColors = specSettings.colors.bars.defensives
-			local defensivesBorder = type(defensivesColors.border) == "table" and defensivesColors.border.color or defensivesColors.border
-			local defensivesBackground = type(defensivesColors.background) == "table" and defensivesColors.background.color or defensivesColors.background
-			for colorKey, targetKey in pairs(defensiveBarTargetKeys) do
-				local nodeColors = scratch.defensiveColors3[targetKey]
-				wipe(nodeColors)
-				nodeColors.bar = defensivesColors.nodeColors[colorKey]
-				nodeColors.border = defensivesBorder
-				nodeColors.background = defensivesBackground
-				barColorMap[targetKey] = nodeColors
-			end
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.protection, spells, talents)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(rageColors)
+				rageColors.bar = specSettings.colors.bar.base
+				rageColors.border = specSettings.colors.bar.border.color
+				rageColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.rageBar = rageColors
+				-- Handle both raw string and { color = "..." } object formats
+				local defensivesColors = specSettings.colors.bars.defensives
+				local defensivesBorder = type(defensivesColors.border) == "table" and defensivesColors.border.color or defensivesColors.border
+				local defensivesBackground = type(defensivesColors.background) == "table" and defensivesColors.background.color or defensivesColors.background
+				for colorKey, targetKey in pairs(defensiveBarTargetKeys) do
+					local nodeColors = scratch.defensiveColors3[targetKey]
+					wipe(nodeColors)
+					nodeColors.bar = defensivesColors.nodeColors[colorKey]
+					nodeColors.border = defensivesBorder
+					nodeColors.background = defensivesBackground
+					barColorMap[targetKey] = nodeColors
+				end
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

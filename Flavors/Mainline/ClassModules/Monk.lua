@@ -1413,9 +1413,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
 			local invokeNiuzaoActive = snapshots[spells.invokeNiuzao.id].buff.isActive
 			local invokeNiuzaoEndMet = false
@@ -1440,28 +1437,29 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local energyBarColors = scratch.energyBarColors1
-			wipe(energyBarColors)
-			energyBarColors.bar = barColor
-			energyBarColors.border = barBorderColor
-			energyBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.energyBar = energyBarColors
-			-- Seeded empty, so a Stagger element holds a color only when an indicator claimed it.
 			local staggerIndicated = scratch.staggerIndicated1
-			wipe(staggerIndicated)
-			barColorMap.staggerBar = staggerIndicated
-			local brewBarColors = specSettings.colors.bars.brews
-			for key, brew in pairs(brewNodes) do
-				local nodeColors = scratch.brewColors1[key]
-				wipe(nodeColors)
-				nodeColors.bar = brewBarColors.nodeColors[key]
-				nodeColors.border = brewBarColors.border.color
-				nodeColors.background = brewBarColors.background.color
-				barColorMap[brew.targetKey] = nodeColors
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(energyBarColors)
+				energyBarColors.bar = specSettings.colors.bar.base
+				energyBarColors.border = specSettings.colors.bar.border.color
+				energyBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.energyBar = energyBarColors
+				-- Seeded empty, so a Stagger element holds a color only when an indicator claimed it.
+				wipe(staggerIndicated)
+				barColorMap.staggerBar = staggerIndicated
+				local brewBarColors = specSettings.colors.bars.brews
+				for key, brew in pairs(brewNodes) do
+					local nodeColors = scratch.brewColors1[key]
+					wipe(nodeColors)
+					nodeColors.bar = brewBarColors.nodeColors[key]
+					nodeColors.border = brewBarColors.border.color
+					nodeColors.background = brewBarColors.background.color
+					barColorMap[brew.targetKey] = nodeColors
+				end
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
 			end
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1593,11 +1591,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local conditionMap = scratch.conditionMap2
 			wipe(conditionMap)
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.mistweaver, spells, talents)
@@ -1605,15 +1599,16 @@ local function UpdateResourceBar()
 			conditionMap.heartOfTheJadeSerpent = false
 			conditionMap.heartOfTheJadeSerpentReady = false
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1658,27 +1653,29 @@ local function UpdateResourceBar()
 		-- Overcap's combat gate is its Only In Combat modifier.
 		conditionMap.borderOvercap = true
 		local energyBarColors = scratch.energyBarColors2
-		wipe(energyBarColors)
-		energyBarColors.bar = specSettings.colors.bar.base
-		energyBarColors.border = specSettings.colors.bar.border.color
-		energyBarColors.background = specSettings.colors.bar.background.color
 		local chiBarColors = scratch.chiBarColors1
-		wipe(chiBarColors)
-		chiBarColors.bar = specSettings.colors.comboPoints.base
-		chiBarColors.border = specSettings.colors.comboPoints.border.color
-		chiBarColors.background = specSettings.colors.comboPoints.background.color
-		-- Wiped, not reset to false: ApplyIndicatorColors only writes true and readers test truthiness.
 		local chiBarOverrides = scratch.chiBarOverrides1
-		wipe(chiBarOverrides)
 		local barColorMap = scratch.barColorMap3
-		wipe(barColorMap)
-		barColorMap.energyBar = energyBarColors
-		barColorMap.chiBar = chiBarColors
-
 		local indicatorTargets = scratch.indicatorTargets1
-		wipe(indicatorTargets)
-		indicatorTargets.chiBar = chiBarOverrides
-		TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable)
+		if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+			wipe(energyBarColors)
+			energyBarColors.bar = specSettings.colors.bar.base
+			energyBarColors.border = specSettings.colors.bar.border.color
+			energyBarColors.background = specSettings.colors.bar.background.color
+			wipe(chiBarColors)
+			chiBarColors.bar = specSettings.colors.comboPoints.base
+			chiBarColors.border = specSettings.colors.comboPoints.border.color
+			chiBarColors.background = specSettings.colors.comboPoints.background.color
+			-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+			wipe(chiBarOverrides)
+			wipe(barColorMap)
+			barColorMap.energyBar = energyBarColors
+			barColorMap.chiBar = chiBarColors
+
+			wipe(indicatorTargets)
+			indicatorTargets.chiBar = chiBarOverrides
+			Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+		end
 
 		if snapshotData.attributes.isTracking then
 			if not specSettings.displayBar.primary.neverShow then

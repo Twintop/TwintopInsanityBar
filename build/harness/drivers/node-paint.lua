@@ -25,17 +25,75 @@ local function CountWrite(name)
 	end
 end
 
+-- What each widget setter was last given, and, while watched, what it had been given before.
+local given = { values = setmetatable({}, { __mode = "k" }), before = nil }
+
+---Notes one setter call.
+---@param widget table
+---@param name string
+local function NoteGiven(widget, name, ...)
+	local values = given.values[widget]
+	if values == nil then
+		values = {}
+		given.values[widget] = values
+	end
+	local before = given.before
+	if before ~= nil then
+		before[widget] = before[widget] or {}
+		if before[widget][name] == nil then
+			before[widget][name] = values[name] or "nothing"
+		end
+	end
+	local parts = {}
+	for i = 1, select("#", ...) do
+		parts[i] = tostring((select(i, ...)))
+	end
+	values[name] = table.concat(parts, ",")
+end
+
+---Runs a function and finds a widget setter it left with another value.
+---@param fn fun()
+---@return string? change
+local function FindChange(fn)
+	local before = {}
+	given.before = before
+	fn()
+	given.before = nil
+	for widget, names in pairs(before) do
+		for name, value in pairs(names) do
+			if given.values[widget][name] ~= value then
+				return name .. ": " .. value .. " to " .. given.values[widget][name]
+			end
+		end
+	end
+	return nil
+end
+
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
 	desktop.UnitStagger = function() return 0 end
 	desktop.UnitPartialPower = function() return 0 end
 	local meta = getmetatable(desktop.CreateFrame("Frame"))
 	local index = meta.__index
+	local noted = {}
 	meta.__index = function(self, key)
-		if watch.on and type(key) == "string" and key:find("^Set") ~= nil then
-			CountWrite(key)
+		local value = index(self, key)
+		if type(key) ~= "string" or key:find("^Set") == nil or value == nil then
+			return value
 		end
-		return index(self, key)
+		CountWrite(key)
+		-- A method the stubs don't define is a callable table.
+		local byMethod = noted[key] or setmetatable({}, { __mode = "k" })
+		noted[key] = byMethod
+		if byMethod[value] == nil then
+			byMethod[value] = function(widget, ...)
+				if type(widget) == "table" then
+					NoteGiven(widget, key, ...)
+				end
+				return value(widget, ...)
+			end
+		end
+		return byMethod[value]
 	end
 end
 
@@ -215,10 +273,12 @@ function hooks.afterEvents(ctx)
 	end
 	---@type { fill: any, border: any, background: any, power: integer }
 	local curves = { fill = nil, border = StepCurve(CLAIMED), background = nil, power = 0 }
+	local function DrawFromCurves()
+		Bar:PaintCurvedNode(node, want.key, want.fill, want.border, want.background, curves.fill, curves.border, curves.background, curves.power)
+	end
+	local drawCurved = DrawFromCurves
 	local function PaintCurved()
-		return CountWrites(function()
-			Bar:PaintCurvedNode(node, want.key, want.fill, want.border, want.background, curves.fill, curves.border, curves.background, curves.power)
-		end)
+		return CountWrites(drawCurved)
 	end
 	---Checks that a change has the next pass draw the node, and the one after leave it alone.
 	---@param label string
@@ -290,6 +350,70 @@ function hooks.afterEvents(ctx)
 	DrawsCurves("Its border's own color back", function() curves.border = nil end)
 	check("and the border wears it", BorderSource() == BORDER and IsWorn())
 	check("A node with no curves left is painted as any other", not Paint())
+
+	-- The same again from gradient rows, whose curves are kept until something they are made from changes.
+	local rows, rowColors = { border = { color = CLAIMED } }, { bar = FILL, border = BORDER, background = BACKGROUND }
+	---@type { max: number?, overcap: table?, power: integer }
+	local rowOf = { max = 100, overcap = { mode = "fixed", fixed = 80 }, power = 0 }
+	local buildCurve, built = Color.BuildResourceThresholdCurve, 0
+	Color.BuildResourceThresholdCurve = function(...)
+		built = built + 1
+		return buildCurve(...)
+	end
+	drawCurved = function()
+		Color:ApplyNodeGradientColors(node, KEY, rowColors, rows, rowOf.power, rowOf.overcap, rowOf.max)
+	end
+	want.key = KEY
+	check("A row takes over an element from its own color", PaintCurved() > 0 and BorderSource() == nil and Source("bar", node.resourceKey) == FILL)
+	PaintCurved()
+	built = 0
+	check("A pass with nothing changed leaves it alone and makes no curve", PaintCurved() == 0 and built == 0, built)
+	stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", "MANA")
+	check("The player's resource moving draws the curves it has", PaintCurved() > 0 and built == 0 and PaintCurved() == 0, built)
+	KeepsCurves("The same row in another table", function() rows = { border = rows.border } end)
+	DrawsCurves("Another row", function() rows.border = { color = OTHER } end)
+	DrawsCurves("A row edited in place, by code that says so", function()
+		rows.border.color = CLAIMED
+		Color:MarkPaintStale()
+	end)
+	DrawsCurves("Another color under a row", function() rowColors.border = CAP end)
+	DrawsCurves("Another fill beside a row", function() rowColors.bar = OTHER end)
+	DrawsCurves("Another background beside a row", function() rowColors.background = OTHER end)
+	DrawsCurves("Another maximum", function() rowOf.max = 160 end)
+	DrawsCurves("Another resource under a row", function() rowOf.power = 3 end)
+	DrawsCurves("A row on its fill too", function() rows.bar = { color = CLAIMED } end)
+	DrawsCurves("A row on its background too", function() rows.background = { color = CAP } end)
+	DrawsCurves("Another row on its fill", function() rows.bar = { color = CAP } end)
+	DrawsCurves("Another row on its background", function() rows.background = { color = CLAIMED } end)
+	DrawsCurves("Another fill under a row", function() rowColors.bar = FILL end)
+	DrawsCurves("Another background under a row", function() rowColors.background = BACKGROUND end)
+	DrawsCurves("Another fill written over a row's curve", function() node:SetColor(OTHER) end)
+	DrawsCurves("Another border written over a row's curve", function() node:SetBorderColor(OTHER) end)
+	DrawsCurves("Another background written over a row's curve", function() node:SetBackgroundColorFromString(OTHER) end)
+	DrawsCurves("Another curve written over a row's fill", function() node:SetColorCurve(red) end)
+	DrawsCurves("Another curve written over a row's border", function() node:SetBorderColorCurve(red) end)
+	DrawsCurves("Another curve written over a row's background", function() node:SetBackgroundColorCurve(red) end)
+	DrawsCurves("Flat colors painted by something else", function() Bar:PaintNode(node, KEY, FILL, BORDER, BACKGROUND) end)
+	DrawsCurves("Other curves painted by something else", function()
+		Bar:PaintCurvedNode(node, KEY, FILL, BORDER, BACKGROUND, StepCurve(OTHER), StepCurve(OTHER), StepCurve(OTHER), rowOf.power)
+	end)
+	DrawsCurves("The color caches cleared under a row", function() Character:ResetColorCaches() end)
+	DrawsCurves("A row's fill back to its own color", function() rows.bar = nil end)
+	check("and the fill wears it", Source("bar", node.resourceKey) == FILL)
+	DrawsCurves("A row's background back to its own color", function() rows.background = nil end)
+	check("and the background wears it too", Source("backdrop", node.backgroundKey) == BACKGROUND)
+	local ownMax = TRB.Data.character.maxResourceUnmodified
+	TRB.Data.character.maxResourceUnmodified = 100
+	DrawsCurves("The player's own maximum", function() rowOf.max = nil end)
+	DrawsCurves("Another maximum of the player's", function() TRB.Data.character.maxResourceUnmodified = 120 end)
+	TRB.Data.character.maxResourceUnmodified = ownMax
+	rowColors.border = BORDER
+	DrawsCurves("A maximum no curve can be made for", function() rowOf.max = 0 end)
+	check("and the border wears its own color", BorderSource() == BORDER)
+	DrawsCurves("One it can", function() rowOf.max = 100 end)
+	DrawsCurves("No rows", function() rows = nil end)
+	check("and the node wears its own colors", BorderSource() == BORDER and not Paint() and IsWorn())
+	Color.BuildResourceThresholdCurve = buildCurve
 
 	-- A Color Indicator pass over rows of the driver's own.
 	local GLOW = "nodePaintGlow"
@@ -575,8 +699,50 @@ function hooks.afterEvents(ctx)
 		end
 	end
 	local force = nil
-	local applyIndicatorColors = Color.ApplyIndicatorColors
-	Color.ApplyIndicatorColors = function(self, sharedColors, map, ...)
+	-- A pass that stands, asked to be seeded and resolved again: the class's own tables, and copies of what they held.
+	local reseed = { on = false, asked = 0, map = nil, flags = nil, caps = nil, keptMap = nil, keptFlags = nil, keptCaps = nil }
+	---@param byBar table<string, table>?
+	---@return table<string, table>?
+	local function CopyByBar(byBar)
+		if byBar == nil then
+			return nil
+		end
+		local copy = {}
+		for barKey, elements in pairs(byBar) do
+			local kept = {}
+			for key, value in pairs(elements) do
+				kept[key] = value
+			end
+			copy[barKey] = kept
+		end
+		return copy
+	end
+	---@param a table?
+	---@param b table?
+	---@return string? difference
+	local function FindDifference(a, b)
+		for key, value in pairs(a or {}) do
+			local other = b ~= nil and b[key] or nil
+			if type(value) == "table" and type(other) == "table" and value ~= other then
+				local inner = FindDifference(value, other) or FindDifference(other, value)
+				if inner ~= nil then
+					return key .. "." .. inner
+				end
+			elseif value ~= other then
+				return tostring(key)
+			end
+		end
+		return nil
+	end
+	-- A spec that changes its map after the pass seeds it on every tick, so there is nothing kept to compare.
+	local applyIndicatorColors, isWholePass = Color.ApplyIndicatorColors, false
+	Color.ApplyIndicatorColors = function(...)
+		isWholePass = true
+		applyIndicatorColors(...)
+		isWholePass = false
+	end
+	local isIndicatorPassCurrent = Color.IsIndicatorPassCurrent
+	Color.IsIndicatorPassCurrent = function(self, sharedColors, map, barColorMap, overrides, ...)
 		audit.passes = audit.passes + 1
 		if force ~= nil then
 			for key, row in pairs(sharedColors ~= nil and sharedColors.indicatorColors or {}) do
@@ -586,7 +752,14 @@ function hooks.afterEvents(ctx)
 				end
 			end
 		end
-		return applyIndicatorColors(self, sharedColors, map, ...)
+		local isCurrent = isIndicatorPassCurrent(self, sharedColors, map, barColorMap, overrides, ...)
+		if isCurrent and reseed.on and not isWholePass then
+			reseed.asked = reseed.asked + 1
+			reseed.map, reseed.flags, reseed.caps = barColorMap, overrides, resolved.barEndCaps
+			reseed.keptMap, reseed.keptFlags, reseed.keptCaps = CopyByBar(barColorMap), CopyByBar(overrides), CopyByBar({ caps = resolved.barEndCaps })
+			return false
+		end
+		return isCurrent
 	end
 	-- The harness has no talents or spellbook; a forced condition stands for a learned spell.
 	local getUnavailable, noneUnavailable = Color.GetUnavailableIndicators, {}
@@ -656,6 +829,27 @@ function hooks.afterEvents(ctx)
 			end
 		end
 	end
+	-- A node whose rows, colors, and resource all stand never reaches the two above, so they are asked here instead.
+	local applyNodeGradientColors = Color.ApplyNodeGradientColors
+	Color.ApplyNodeGradientColors = function(self, target, barKey, colors, gradients, powerType, overcap, maxResource)
+		local held, painted, curved = audit.held, audit.painted, audit.curved
+		applyNodeGradientColors(self, target, barKey, colors, gradients, powerType, overcap, maxResource)
+		local fillCurve, borderCurve, backgroundCurve = self:GetGradientCurves(gradients, colors, overcap, maxResource)
+		if fillCurve == nil and borderCurve == nil and backgroundCurve == nil then
+			return
+		end
+		local record = target.painted
+		if record.fillCurve ~= fillCurve or record.borderCurve ~= borderCurve or record.backgroundCurve ~= backgroundCurve then
+			audit.late = audit.late or (target.name .. " kept a curve its rows no longer make")
+		end
+		if audit.held == held and audit.painted == painted and audit.curved == curved then
+			local wrote = audit.curves
+			Bar:PaintCurvedNode(target, barKey, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, powerType)
+			if audit.painted ~= painted or audit.curves ~= wrote then
+				audit.late = audit.late or (target.name .. " was left alone with something to paint")
+			end
+		end
+	end
 	-- A shared bar's hold is asked for by node, so its colors are looked up here.
 	local isSharedPaintHeld = Bar.IsSharedPaintHeld
 	Bar.IsSharedPaintHeld = function(self, target, source)
@@ -691,6 +885,24 @@ function hooks.afterEvents(ctx)
 		try("power", function() Character:UpdateResourceValues() end)
 		try("the update", function() TRB.Functions.Class:TriggerResourceBarUpdates() end)
 	end
+	---Has a class seed and resolve a pass that stands, and notes anything that leaves another color behind.
+	local function Reseed()
+		-- A pulsing bar follows the clock.
+		local getTime, now = desktop.GetTime, desktop.GetTime()
+		desktop.GetTime = function() return now end
+		Update()
+		reseed.on, reseed.map, reseed.flags, reseed.caps = true, nil, nil, nil
+		local asked = reseed.asked
+		local change = FindChange(Update)
+		reseed.on = false
+		desktop.GetTime = getTime
+		if reseed.asked == asked then
+			return
+		end
+		audit.reseeded = audit.reseeded or FindDifference(reseed.keptMap, reseed.map) or FindDifference(reseed.map, reseed.keptMap)
+			or FindDifference(reseed.keptFlags, reseed.flags) or FindDifference(reseed.flags, reseed.keptFlags)
+			or FindDifference(reseed.keptCaps, { caps = reseed.caps }) or FindDifference({ caps = reseed.caps }, reseed.keptCaps) or change
+	end
 
 	local entries = {}
 	for _, entry in ipairs(Character:GetSpecRegistryEntriesOrdered()) do
@@ -723,6 +935,7 @@ function hooks.afterEvents(ctx)
 		end
 		table.sort(keys)
 		audit.unpassed, audit.held, audit.painted, audit.curved, audit.curvesHeld, audit.late = 0, 0, 0, 0, 0, nil
+		reseed.asked, audit.reseeded = 0, nil
 		optionsFrame:Show()
 		Update()
 		optionsFrame:Hide()
@@ -732,6 +945,7 @@ function hooks.afterEvents(ctx)
 			TRB.Data.character.inCombat = i % 2 == 0
 			Update()
 			Update()
+			Reseed()
 			power = 20 + (power + 35) % 80
 			CurveMemo:Clear()
 			Update()
@@ -740,6 +954,8 @@ function hooks.afterEvents(ctx)
 		check(label .. ": nodes are left alone", audit.held > 0 and audit.painted > 0, audit.held .. " of " .. (audit.held + audit.painted))
 		check(label .. ": curves are left alone too", audit.curved == 0 or audit.curvesHeld > 0, audit.curvesHeld .. " of " .. audit.curved)
 		check(label .. ": with nothing left to paint", audit.late == nil, audit.late)
+		check(label .. ": a pass left standing holds what seeding and resolving it again gives", audit.reseeded == nil, audit.reseeded)
+		check(label .. ": and passes stand", (reseed.asked > 0) == (form == nil), reseed.asked)
 	end
 
 	print(string.format("DRIVER node-paint: %d failures", errors))

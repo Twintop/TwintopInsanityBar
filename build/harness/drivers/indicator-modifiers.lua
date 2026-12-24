@@ -86,12 +86,12 @@ function hooks.afterLoad(ctx)
 		if aboveColor ~= nil then drv.curves[aboveColor] = true end
 		return stepCurve(self, cacheKey, belowColor, aboveColor, ...)
 	end
-	local applyIndicators = Color.ApplyIndicatorColors
-	Color.ApplyIndicatorColors = function(self, sharedColors, conditionMap, ...)
+	local isIndicatorPassCurrent = Color.IsIndicatorPassCurrent
+	Color.IsIndicatorPassCurrent = function(self, sharedColors, conditionMap, ...)
 		if drv.force ~= nil and conditionMap ~= nil then
 			for k, v in pairs(drv.force) do conditionMap[k] = v end
 		end
-		return applyIndicators(self, sharedColors, conditionMap, ...)
+		return isIndicatorPassCurrent(self, sharedColors, conditionMap, ...)
 	end
 	-- The harness has no talents or spellbook; a forced condition stands for a learned spell.
 	local getUnavailable = Color.GetUnavailableIndicators
