@@ -585,7 +585,10 @@ function hooks.afterEvents(ctx)
 		painted = string.format("%02X%02X%02X%02X", a * 255 + 0.5, r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
 		return innerCurve(self, threshold, result, ...)
 	end
+	-- The level the line has before its curve, once a check sets one.
+	local curveLevel = nil
 	snowflakes.before.driver = function(line)
+		line.frameLevel = curveLevel or line.frameLevel
 		line:ApplyCostCurve(2, 30)
 		return true
 	end
@@ -624,6 +627,43 @@ function hooks.afterEvents(ctx)
 			check("Out of range where the shared setting " .. shared .. " lines, a curve line " .. case.label
 				.. (isShown and " keeps its color" or " stays hidden") .. " on every pass", #results == 0, table.concat(results, "; "))
 		end
+	end
+	-- Where the shared setting hides lines, only a line's own color shows it, and its own Hide and icon choices still apply.
+	curveLevel = levels.thresholdUnder
+	---Draws the curve line in range, then on three passes out of it.
+	---@param entry table # The line's own settings
+	---@return table frame
+	local function OutOfRangeWith(entry)
+		Edited(function()
+			thresholds.thresholdDictionary[KEY] = entry
+			colors.outOfRange = { show = false, enabled = true, color = "FF440000" }
+			thresholds.icons.desaturated = true
+		end)()
+		SetRange(true)
+		Pass()
+		SetRange(false)
+		for _ = 1, 3 do
+			Pass()
+		end
+		return node:GetThresholds()[1]
+	end
+	local hidden = { mode = "hidden" }
+	check("There, a curve line with its own out of range color stays hidden at the Under level its own setting hides",
+		OutOfRangeWith({ enabled = true, colors = { colorMode = "dynamic", under = hidden, outOfRange = ownOutOfRange } }):IsShown() == false)
+	check("and shows at an Under level nothing hides",
+		OutOfRangeWith({ enabled = true, colors = { colorMode = "dynamic", over = hidden, outOfRange = ownOutOfRange } }):IsShown() == true)
+	curveLevel = levels.thresholdOver
+	check("It stays hidden at the Over level its own setting hides, too",
+		OutOfRangeWith({ enabled = true, colors = { colorMode = "dynamic", over = hidden, outOfRange = ownOutOfRange } }):IsShown() == false)
+	for _, case in ipairs({
+		{ "Static", { colorMode = "static", staticColor = { color = "FF00AAFF" } } },
+		{ "own out of range", { colorMode = "dynamic", outOfRange = ownOutOfRange } },
+	}) do
+		local colored = OutOfRangeWith({ enabled = true, colors = case[2], icon = { enabled = true, desaturated = false } })
+		check("The icon of a line with its " .. case[1] .. " color keeps its color there when the line's own icon setting says so",
+			colored:IsShown() == true and colored.icon.texture.trbDesaturated ~= true)
+		colored = OutOfRangeWith({ enabled = true, colors = case[2] })
+		check("and turns gray there without one", colored:IsShown() == true and colored.icon.texture.trbDesaturated == true)
 	end
 	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
 

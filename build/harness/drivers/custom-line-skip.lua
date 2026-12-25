@@ -904,6 +904,55 @@ function hooks.afterEvents(ctx)
 		entries.power.enabled = true
 		Edit()
 	end)
+	-- The spell lines' pass gives their node's layout its settings, though it has no line of its own to draw here.
+	local spellBar, spellState = TRB.Classes.ThresholdBar:New(), TRB.Classes.ThresholdState:New()
+	local spellData = { thresholdSpells = {}, spells = {}, talents = TRB.Data.talents, requireKnown = false }
+	---@param from table # The settings the spell lines are drawn with
+	local function SpellPass(from)
+		spellBar:Set(groups.primary.nodes[1], 100)
+		spellState:Refresh(from)
+		Threshold:UpdateSpellThresholds(spellBar, spellState, spellData, nil)
+	end
+	---How many of the two icons show, and whether one of them moved over.
+	---@return string
+	local function Overlap()
+		local shown = (FrameOf("power").icon:IsShown() and 1 or 0) + (FrameOf("nearby").icon:IsShown() and 1 or 0)
+		return shown .. " " .. tostring(IsShifted("power") ~= IsShifted("nearby"))
+	end
+	---@param mode string
+	---@return table
+	local function IconsWith(mode)
+		local other = {}
+		for key, value in pairs(icons) do
+			other[key] = value
+		end
+		other.overlapMode = mode
+		return other
+	end
+	SpellPass(settings)
+	Pass()
+	check("Two icons in the same place stagger", Overlap() == "2 true", Overlap())
+	---Swaps the icon settings as Use Global does: a redraw, whose custom lines come before the spell lines' pass.
+	---@param swapped table
+	local function SwapIcons(swapped)
+		thresholds.icons = swapped
+		TRB.Data.cache.values.threshold = {}
+		Edit()
+		Pass()
+		SpellPass(settings)
+	end
+	SwapIcons(IconsWith(overlapModes.TOP_ONLY))
+	check("Other icon settings lay them out again", Overlap() == "1 false", Overlap())
+	SwapIcons(icons)
+	check("and so do the first ones", Overlap() == "2 true", Overlap())
+	-- A form draws the spell lines with another specialization's settings, on a bar whose lines never drew yet.
+	groups.primary = NewGroup(1)
+	SpellPass({ thresholds = setmetatable({ icons = IconsWith(overlapModes.TOP_ONLY) }, { __index = thresholds }), colors = settings.colors, bar = settings.bar })
+	Pass()
+	check("Custom lines on a new bar follow a form's settings from their first draw", Overlap() == "1 false", Overlap())
+	SpellPass(settings)
+	check("and the specialization's own once the form is gone", Overlap() == "2 true", Overlap())
+	Pass()
 	icons.overlapMode = overlapModes.OFF
 	Edit()
 	check("Turning the overlap layout off draws every line, then once more for the levels", Pass() == WITH_NEARBY and Pass() == WITH_NEARBY and Pass() == "")
@@ -944,6 +993,15 @@ function hooks.afterEvents(ctx)
 	world.colorless = false
 	CurveMemo:Clear()
 	check("and both stop a pass after it gives one", Pass() == "points power" and Pass() == "", table.concat(drawn, " "))
+	-- Nothing counts the points while a curve colors their line.
+	Fill("secondary", 1)
+	Pass()
+	world.colorless = true
+	CurveMemo:Clear()
+	check("A line on points that loses its color goes by the points there are now", Pass() == "points power" and ColorOf("points") == UNDER, ColorOf("points"))
+	world.colorless = false
+	CurveMemo:Clear()
+	Pass()
 
 	TRB.Data.cache.values.threshold = {}
 	thresholds.customThresholds = {}

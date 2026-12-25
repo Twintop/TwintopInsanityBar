@@ -260,23 +260,23 @@ function hooks.afterEvents(ctx)
 	thresholds.icons.desaturated = true
 	SharedEdited()
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("The shared icon desaturation shows on the pass after its edit", cache.desaturated == true, cache.desaturated)
+	check("The shared icon desaturation shows on the pass after its edit", frame.icon.texture.trbDesaturated == true, frame.icon.texture.trbDesaturated)
 	thresholds.icons.desaturated = false
 	SharedEdited()
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("and so does turning it off", cache.desaturated == false, cache.desaturated)
+	check("and so does turning it off", frame.icon.texture.trbDesaturated == false, frame.icon.texture.trbDesaturated)
 	entry.icon = { enabled = true, desaturated = true }
 	LineEdited()
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("A line's own icon desaturation replaces the shared one", cache.desaturated == true, cache.desaturated)
+	check("A line's own icon desaturation replaces the shared one", frame.icon.texture.trbDesaturated == true, frame.icon.texture.trbDesaturated)
 	entry.icon.desaturated = false
 	thresholds.icons.desaturated = true
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("With the window closed and no redraw, a line keeps its own icon desaturation", cache.desaturated == true, cache.desaturated)
+	check("With the window closed and no redraw, a line keeps its own icon desaturation", frame.icon.texture.trbDesaturated == true, frame.icon.texture.trbDesaturated)
 	frame = CreateFrame("Frame", nil, UIParent)
 	Threshold:ResetThresholdLine(frame, settings, true)
 	drawn, cache = Draw(levels.thresholdUnder)
-	check("A line rebuilt on another frame picks up the edit", cache.desaturated == false, cache.desaturated)
+	check("A line rebuilt on another frame picks up the edit", frame.icon.texture.trbDesaturated == false, frame.icon.texture.trbDesaturated)
 
 	return errors
 end

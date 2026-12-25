@@ -470,6 +470,14 @@ local function MarkIconLayoutDirty(layout)
 	end
 end
 
+---@param parentFrame Frame
+---@return table
+local function NewIconLayout(parentFrame)
+	local layout = { entries = {}, dirty = false }
+	iconLayouts[parentFrame] = layout
+	return layout
+end
+
 ---Records whether a line's icon takes part in its parent's overlap layout, dirtying the layout on any change it reads.
 ---@param threshold TRB.Classes.ThresholdFrame
 ---@param parentFrame Frame # The frame the line is parented to
@@ -482,11 +490,7 @@ local function TrackIconLayout(threshold, parentFrame, key, drawn, iconSettings,
 		return
 	end
 
-	local layout = iconLayouts[parentFrame]
-	if layout == nil then
-		layout = { entries = {}, dirty = false }
-		iconLayouts[parentFrame] = layout
-	end
+	local layout = iconLayouts[parentFrame] or NewIconLayout(parentFrame)
 
 	local entry = threshold.trbIconLayout
 	if entry == nil then
@@ -3603,6 +3607,10 @@ local function DrawCustomLine(record, pass, customThreshold, customThresholdKey,
 			-- The count is secret in combat but plain out of it, so these lines always draw as over, or the icon would flip on login.
 			thresholdColor = settings.colors.threshold.over.color
 		elseif targetInfo.supportsValueComparison then
+			if targetInfo.holdsLive == HoldsNodeCount and not targetInfo.countsNodes and targetInfo.countAttribute == nil then
+				-- No pass keeps this count up while a curve colors the bar's lines.
+				targetInfo.currentValue = SumNodeValues(targetInfo.group, targetInfo.nodeStartIndex, targetInfo.nodeCount)
+			end
 			isOver = targetInfo.currentValue >= thresholdValue
 			frameLevel = isOver and TRB.Data.constants.frameLevels.thresholdOver
 				or TRB.Data.constants.frameLevels.thresholdUnder
@@ -3918,8 +3926,7 @@ function TRB.Functions.Threshold:ResolveThresholdCurveColors(spell, settings)
 end
 
 ---Applies a ColorCurve-based color to a threshold (e.g., 2x/3x multicast or split-cost min/max).
----This method checks for valid target and range before applying the curve color.
----If no valid target or out of range, it returns false so the caller can fall back to normal color handling.
+---Out of range, the line's own or the shared out of range color replaces the curve's, and a Static line keeps its own.
 ---@param spell TRB.Classes.SpellThreshold # The spell threshold being processed
 ---@param threshold TRB.Classes.ThresholdFrame # The threshold frame
 ---@param thresholdCurve table # The ColorCurve created by BuildThresholdCurve
@@ -3931,7 +3938,7 @@ end
 ---@param isUsable boolean # Whether the base (1x) threshold is usable (has enough resources)
 ---@param durationObject any? # Evaluates the curve over this cooldown's remaining time instead of the resource
 ---@param cache table? # The line's display cache, when the caller already has it
----@return boolean # True if curve color was applied, false if caller should use normal color handling
+---@return boolean # False when the caller should use normal color handling, as while out of range lines are hidden
 ---@return boolean? # Whether the curve itself was evaluated, rather than an out of range color drawn in its place
 function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thresholdCurve, resourceType, settings, iconCurve, currentFrameLevel, pairOffset, isUsable, durationObject, cache)
 	if not threshold or not thresholdCurve then
@@ -3944,17 +3951,22 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 
 	-- Check if we're out of range
 	if TRB.Data.character.inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) then
+		local shared = settings.colors.threshold.outOfRange
+		if outOfRange and not shared.show then
+			-- The plain draw hides the line, or shows it in its own color with its own Hide and icon choices.
+			if threshold.icon and threshold.hasIcon then
+				threshold.icon:SetAlpha(1)
+				SetIconVertexWhite(threshold.icon.texture)
+			end
+			return false
+		end
 		local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
 		local colors = dictEntry ~= nil and dictEntry.colors or nil
 		-- The line's own colors go first, as in AdjustThresholdDisplay, which doesn't draw on every pass.
 		if outOfRange and (colors == nil or colors.colorMode ~= "static") then
-			local shared = settings.colors.threshold.outOfRange
 			if colors ~= nil and GetOorMode(colors.outOfRange) == "override" then
 				thresholdColor = colors.outOfRange.color or shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
-			elseif not shared.show then
-				TRB.Functions.Threshold:Hide(spell.settingKey, threshold)
-				return false
 			elseif shared.enabled then
 				thresholdColor = shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
@@ -4019,7 +4031,7 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 		return true
 	end
 
-	-- Valid target and in range - apply the curve color
+	-- No out of range color replaces it, so apply the curve color
 	local curveColorResult
 	if durationObject ~= nil then
 		curveColorResult = durationObject:EvaluateRemainingDuration(thresholdCurve)
@@ -4295,19 +4307,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 					effectiveDesaturated = plan.desaturated
 				end
 
-				if effectiveDesaturated == true then
-					if cache.desaturated ~= (not thresholdUsable or outOfRange) then
-						threshold.icon.texture:SetDesaturated(not thresholdUsable or outOfRange)
-						cache.desaturated = not thresholdUsable or outOfRange
-						threshold.icon.texture.trbDesaturated = cache.desaturated
-					end
-				else
-					if cache.desaturated ~= false then
-						threshold.icon.texture:SetDesaturated(false)
-						cache.desaturated = false
-						threshold.icon.texture.trbDesaturated = false
-					end
-				end
+				SetIconDesaturated(threshold.icon.texture, effectiveDesaturated == true and (not thresholdUsable or outOfRange))
 			end
 			
 			-- Redrawn only when the tracked cooldown changes; secret times draw from the duration object.
@@ -4853,10 +4853,12 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 		end
 	end
 
-	-- The node's spell lines set the layout's settings; custom lines on it follow them.
-	local layout = iconLayouts[nodeFrame]
-	if layout ~= nil then
-		layout.iconSettings = layoutActive and settings.thresholds.icons or nil
+	-- The node's spell lines set the layout's settings; custom lines on it follow them, even with no spell line drawn.
+	local iconSettings = layoutActive and settings.thresholds.icons or nil
+	local layout = iconLayouts[nodeFrame] or (layoutActive and NewIconLayout(nodeFrame)) or nil
+	if layout ~= nil and layout.iconSettings ~= iconSettings then
+		layout.iconSettings = iconSettings
+		MarkIconLayoutDirty(layout)
 	end
 	if layoutActive then
 		FlushIconLayouts(settings)

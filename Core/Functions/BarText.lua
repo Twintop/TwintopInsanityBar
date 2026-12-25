@@ -3804,7 +3804,6 @@ end
 
 ---The entries on one anchor that are limited to a share of the width of the frame they are bound to.
 ---@class TRB.Classes.BarTextWidthLimit
----@field public anchor TRB.Classes.BarTextDisplayAnchor
 ---@field public parent Frame
 ---@field public records TRB.Classes.BarTextDisplayRecord[]
 ---@field public width number? # The parent's width the limits were last worked out from
@@ -3868,7 +3867,7 @@ local function BuildDisplayList(barTextList, frameCaches)
 			if parent ~= nil and parent ~= UIParent then
 				local widthLimit = widthLimitOf[name]
 				if widthLimit == nil or widthLimit.parent ~= parent then
-					widthLimit = { anchor = anchor, parent = parent, records = {} }
+					widthLimit = { parent = parent, records = {} }
 					widthLimitOf[name] = widthLimit
 					widthLimits[#widthLimits + 1] = widthLimit
 				end
@@ -4004,23 +4003,22 @@ local function UpdateAnchorStates(list, strataLevel)
 	list.visibilityVersion, list.barGroups, list.strata = visibilityVersion, barGroups, strataLevel
 end
 
----Works out the width limits again on every bound frame that changed width. A hidden bar's wait until it shows.
+---Works out the width limits again on every bound frame that changed width.
 ---@param widthLimits TRB.Classes.BarTextWidthLimit[]
 local function ApplyWidthLimits(widthLimits)
 	for w = 1, #widthLimits do
 		local widthLimit = widthLimits[w]
-		if widthLimit.anchor.state ~= ANCHOR_STATE_HIDDEN then
-			local parent = widthLimit.parent
-			local width = parent:GetWidth()
-			if widthLimit.width ~= width then
-				widthLimit.width = width
-				local records = widthLimit.records
-				for r = 1, #records do
-					local record = records[r]
-					local font = record.textFrame.font
-					if font ~= nil then
-						ApplyBarTextWidthConstraint(font, record.entry, parent)
-					end
+		local parent = widthLimit.parent
+		local width = parent:GetWidth()
+		-- A collapsed bar can show between ticks, so its text keeps the width it had.
+		if widthLimit.width ~= width and width >= 1 then
+			widthLimit.width = width
+			local records = widthLimit.records
+			for r = 1, #records do
+				local record = records[r]
+				local font = record.textFrame.font
+				if font ~= nil then
+					ApplyBarTextWidthConstraint(font, record.entry, parent)
 				end
 			end
 		end
