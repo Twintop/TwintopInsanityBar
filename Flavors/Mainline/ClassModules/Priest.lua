@@ -223,6 +223,23 @@ end
 ---@type TRB.Classes.Talents
 local talents
 
+---Schedules the pulses Power Surge adds to a Halo. One pending across a death or a specialization change must not re-arm the tracked buffs.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells
+---@param pulse fun(delay: number) # delay is its seconds after the cast
+local function SchedulePowerSurge(spells, pulse)
+	local deathCount, specId = Character:GetDeathCount(), TRB.Data.character.specId
+	C_Timer.After(0, function()
+		for i = 1, talents:IsTalentActive(spells.energyConservation) and 3 or 2 do
+			local delay = spells.powerSurge.tickRate * i
+			C_Timer.After(delay, function()
+				if TRB.Data.character.specId == specId and Character:GetDeathCount() == deathCount then
+					pulse(delay)
+				end
+			end)
+		end
+	end)
+end
+
 local thresholdBar = TRB.Classes.ThresholdBar:New()
 local thresholdState = TRB.Classes.ThresholdState:New()
 local thresholdData = TRB.Classes.ThresholdData:New()
@@ -1788,31 +1805,7 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 						end
 
 						SustainedPotencyStack()
-
-						-- Death wipes the tracked buffs; pending pulses must not re-arm them.
-						local deathCountAtCast = Character:GetDeathCount()
-						C_Timer.After(0, function()
-							C_Timer.After(spells.powerSurge.tickRate, function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								SustainedPotencyStack()
-							end)
-							C_Timer.After((spells.powerSurge.tickRate * 2), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								SustainedPotencyStack()
-							end)
-							if talents:IsTalentActive(spells.energyConservation) then
-								C_Timer.After((spells.powerSurge.tickRate * 3), function()
-									if Character:GetDeathCount() ~= deathCountAtCast then
-										return
-									end
-									SustainedPotencyStack()
-								end)
-							end
-						end)
+						SchedulePowerSurge(spells, SustainedPotencyStack)
 					end
 				end
 			elseif spellId == spells.apotheosis.id then
@@ -2052,38 +2045,11 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 
 					--TODO: Clean this up into something more automated
 					if talents:IsTalentActive(spells.powerSurge) then
-						-- Death wipes the tracked buffs; pending pulses must not re-arm them.
-						local deathCountAtCast = Character:GetDeathCount()
-						C_Timer.After(0, function()
-							C_Timer.After(spells.powerSurge.tickRate, function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + spells.powerSurge.tickRate, true)
-								end
-								HaloTick()
-							end)
-							C_Timer.After((spells.powerSurge.tickRate * 2), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + (spells.powerSurge.tickRate * 2), true)
-								end
-								HaloTick()
-							end)
-							if talents:IsTalentActive(spells.energyConservation) then
-								C_Timer.After((spells.powerSurge.tickRate * 3), function()
-								if Character:GetDeathCount() ~= deathCountAtCast then
-									return
-								end
-								if talents:IsTalentActive(spells.manifestedPower) then
-									snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + (spells.powerSurge.tickRate * 3), true)
-								end
-								HaloTick()
-								end)
+						SchedulePowerSurge(spells, function(delay)
+							if talents:IsTalentActive(spells.manifestedPower) then
+								snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + delay, true)
 							end
+							HaloTick()
 						end)
 					end
 				end
