@@ -135,12 +135,61 @@ function hooks.afterEvents(ctx)
 	-- The classes that follow the form. Only the Skyriding bars listen for it themselves.
 	local followers = {
 		mainline = {},
-		forever = { [5] = true },
-		classic = { [5] = true },
-		tbc = { [5] = true },
+		forever = { [5] = true, [11] = true },
+		classic = { [5] = true, [11] = true },
+		tbc = { [5] = true, [11] = true },
 	}
 	local follows = followers[TRB.Flavor.id][ctx.classId] == true
 	check("The addon's watcher listens only for a class that follows the form", ownFrames == (follows and 1 or 0), ownFrames)
+
+	-- What a new form does to a Druid's bars, in order.
+	local druidForms = {
+		forever = { [1] = "cat", [2] = "humanoid", [3] = "travel", [4] = "aquatic", [5] = "bear", [8] = "bear", [27] = "humanoid",
+			[29] = "humanoid", [30] = "humanoid", [31] = "moonkin", [35] = "moonkin", [36] = "humanoid" },
+		tbc = { [1] = "cat", [2] = "humanoid", [3] = "travel", [4] = "aquatic", [5] = "bear", [8] = "bear", [27] = "swiftFlight",
+			[29] = "flight", [30] = "humanoid", [31] = "moonkin", [35] = "moonkin", [36] = "humanoid" },
+	}
+	druidForms.classic = druidForms.forever
+	local expected = ctx.classId == 11 and druidForms[TRB.Flavor.id] or nil
+	if expected ~= nil then
+		local steps = {}
+		---Records a call to a method, which still runs.
+		local function Watch(owner, method, label)
+			local inner = owner[method]
+			owner[method] = function(...)
+				steps[#steps + 1] = label
+				return inner(...)
+			end
+		end
+		Watch(TRB.Functions.BarVisibility, "MarkDirty", "dirty")
+		Watch(TRB.Functions.Castbar, "SyncEnabledState", "castbar")
+		TRB.Functions.Class.TriggerResourceBarUpdates = function() steps[#steps + 1] = "redraw" end
+		local function Shift(formId)
+			world.formId = formId
+			wipe(steps)
+			local _, handled = stubs.fireEventWith(EVENT)
+			return table.concat(steps, " "), handled
+		end
+		local character = TRB.Data.character
+		check("With no form it starts as humanoid", character.currentShapeshiftFormId == nil and character.currentShapeshiftForm == "humanoid")
+		for formId, name in pairs(expected) do
+			Shift(formId)
+			check("Form " .. formId .. " is " .. name, character.currentShapeshiftFormId == formId and character.currentShapeshiftForm == name, character.currentShapeshiftForm)
+			Shift(nil)
+		end
+		text = Shift(1)
+		check("A new form marks visibility dirty, redraws, and syncs the cast bar, once each", text == "dirty redraw castbar", text)
+		text = Shift(1)
+		check("The same form again does none of them", text == "", text)
+		local constructedFor = TRB.Data.barConstructedForSpec
+		TRB.Data.barConstructedForSpec = nil
+		text = Shift(5)
+		check("Before the bars exist a new form only marks visibility dirty", text == "dirty" and character.currentShapeshiftForm == "bear", text)
+		TRB.Data.barConstructedForSpec = constructedFor
+		world.formId = 3
+		stubs.fireEvents("PLAYER_ENTERING_WORLD", ctx.addonName)
+		check("A loading screen reads the form again", character.currentShapeshiftFormId == 3 and character.currentShapeshiftForm == "travel", character.currentShapeshiftForm)
+	end
 
 	return errors
 end
