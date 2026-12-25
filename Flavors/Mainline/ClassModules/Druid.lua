@@ -2776,6 +2776,7 @@ local function SwitchSpec()
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#wrath"] = spells.wrath.icon
+		lookup["#starfire"] = spells.starfire.icon
 		lookup["#starsurge"] = spells.starsurge.icon
 		lookup["#starfall"] = spells.starfall.icon
 		lookup["#celestialAlignment"] = spells.celestialAlignment.icon
@@ -2866,6 +2867,7 @@ local function SwitchSpec()
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#berserk"] = spells.berserk.icon
+		lookup["#ironfur"] = spells.ironfur.icon
 		TRB.Data.lookup = lookup
 		TRB.Data.lookupLogic = {}
 

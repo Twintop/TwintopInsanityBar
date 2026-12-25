@@ -1186,6 +1186,7 @@ local function SwitchSpec()
 		local lookup = TRB.Data.lookup or {}
 		lookup["#aimedShot"] = spells.aimedShot.icon
 		lookup["#arcaneShot"] = spells.arcaneShot.icon
+		lookup["#doubleTap"] = spells.doubleTap.icon
 		lookup["#explosiveShot"] = spells.explosiveShot.icon
 		lookup["#killShot"] = spells.killShot.icon
 		lookup["#multiShot"] = spells.multiShot.icon

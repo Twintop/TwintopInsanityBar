@@ -1128,6 +1128,8 @@ local function SwitchSpec()
 		Bar:UpdateSanityCheckValues(specCache.paladin_holy.settings)
 
 		local lookup = TRB.Data.lookup or {}
+		lookup["#flashOfLight"] = spells.flashOfLight.icon
+		lookup["#holyLight"] = spells.holyLight.icon
 		TRB.Data.lookup = lookup
 		TRB.Data.lookupLogic = {}
 

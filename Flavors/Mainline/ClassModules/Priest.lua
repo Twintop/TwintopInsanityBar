@@ -3330,6 +3330,7 @@ local function SwitchSpec()
 		lookup["#angelicFeather"] = spells.angelicFeather.icon
 		lookup["#voidShield"] = spells.masterTheDarkness.icon
 		lookup["#masterTheDarkness"] = spells.masterTheDarkness.icon
+		lookup["#harshDiscipline"] = spells.harshDiscipline.icon
 		lookup["#surgeOfLight"] = spells.surgeOfLight.icon
 		--[[lookup["#atonement"] = spells.atonement.icon
 		lookup["#sc"] = spells.shadowCovenant.icon
@@ -3512,6 +3513,8 @@ local function SwitchSpec()
 		lookup["#angelicFeather"] = spells.angelicFeather.icon
 		lookup["#si"] = spells.shadowyInsight.icon
 		lookup["#shadowyInsight"] = spells.shadowyInsight.icon
+		lookup["#vt"] = spells.vampiricTouch.icon
+		lookup["#vampiricTouch"] = spells.vampiricTouch.icon
 		--[[
 		lookup["#mm"] = spells.shatteredPsyche.icon
 		lookup["#mindMelt"] = spells.shatteredPsyche.icon
