@@ -74,11 +74,13 @@ local L = TRB.Localization
 ---@class TRB.Templates.ArchetypeSecondary
 ---@field public resourceType string
 ---@field public name string # localized bar name
----@field public colorLabels TRB.Templates.SecondaryColorLabels
----@field public nodeLabels string[] # localized bar text anchor label per node
+---@field public colorLabels TRB.Templates.SecondaryColorLabels? # nil when the flavor draws its color section itself
+---@field public nodeLabels string[]? # localized bar text anchor label per node
+---@field public nodeFrame string? # what those anchors' frame keys start with; nil is "ComboPoint", for ComboPoint_1 and so on
 ---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its bar text anchors, when they aren't one per node
 ---@field public maxNodes integer
 ---@field public frameName string? # its frame's name; nil is the usual combo point frame
+---@field public endCapMode string? # which of its nodes show an End Cap: "all" for nodes that fill on their own
 ---@field public powerType integer? # the power filling the nodes; nil when a buff's stacks do
 ---@field public variable string? # bar text variable stem for a power, e.g. "comboPoints"; a buff's come from its class module
 ---@field public aliases string[]? # more stems for the same variables, kept out of the options list
@@ -96,11 +98,12 @@ local L = TRB.Localization
 ---@field public key string # bar type key
 ---@field public frameName string
 ---@field public maxNodes integer
----@field public resourceType string
----@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[] # its bar text anchors
+---@field public resourceType string? # nil leaves it out of the spec's bar configuration, so no threshold or other bar can use it
+---@field public nodeLabels string[]? # localized bar text anchor label per node
+---@field public nodeFrame string? # what those anchors' frame keys start with
+---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its bar text anchors, when they aren't one per node
 ---@field public talent string? # spell field name of the talent the bar needs
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
----@field public unlisted boolean? # left out of the spec's bar configuration, so no threshold or other bar can use it
 
 ---An #icon bar text variable with more than one name or a description of its own.
 ---@class TRB.Templates.SpecIcon
@@ -366,6 +369,7 @@ local function DefineBarGroupsFactory(classModule, classDef)
 		barGroups.primary = TRB.Classes.BarGroup:New(UIParent, "TwintopResourceBarFrame", 1, true)
 		if spec.secondary ~= nil then
 			barGroups.secondary = TRB.Classes.BarGroup:New(UIParent, spec.secondary.frameName or "TwintopResourceBarFrame_ComboPoint", spec.secondary.maxNodes, false)
+			barGroups.secondary.endCapMode = spec.secondary.endCapMode
 		end
 		for _, bar in ipairs(spec.bars) do
 			barGroups[bar.key] = TRB.Classes.BarGroup:New(UIParent, bar.frameName, bar.maxNodes, false)
@@ -393,7 +397,7 @@ local function DefineBarGroupsFactory(classModule, classDef)
 			end
 		end
 		for _, bar in ipairs(spec.bars) do
-			if not bar.unlisted then
+			if bar.resourceType ~= nil then
 				config[bar.key] = { maxNodes = bar.maxNodes, isPrimary = false, resourceType = bar.resourceType, allowContainerAnchor = bar.allowContainerAnchor }
 			end
 		end
@@ -433,6 +437,20 @@ local function RegisterAudioCues(spec, audioCues)
 	TRB.Functions.AudioCues:Register(spec.entry.compositeKey, { builtIns = audioCues ~= nil and audioCues.builtIns or nil, counters = counters })
 end
 
+---A bar's bar text anchors: the ones it lists, or one per node label.
+---@param bar TRB.Templates.ArchetypeSecondary|TRB.Templates.SpecBar
+---@return TRB.Classes.SpecDescriptor.AnchorFrame[]
+local function BarAnchors(bar)
+	if bar.anchors ~= nil then
+		return bar.anchors
+	end
+	local anchors = {}
+	for i, label in ipairs(bar.nodeLabels or {}) do
+		anchors[i] = { label = label, frame = (bar.nodeFrame or "ComboPoint") .. "_" .. i }
+	end
+	return anchors
+end
+
 ---Builds a spec's descriptor: its archetype's fields, what its bars give, then the fields it declares itself.
 ---@param spec TRB.Templates.SpecDefinition
 ---@param declared TRB.Classes.SpecDescriptor?
@@ -452,18 +470,11 @@ local function BuildDescriptor(spec, declared)
 		end
 		-- The bar type whose colors it draws with is exported along with it.
 		customBars[1] = descriptor.secondary.colorsBarKey
-		local anchors = secondary.anchors
-		if anchors == nil then
-			anchors = {}
-			for i, label in ipairs(secondary.nodeLabels) do
-				anchors[i] = { label = label, frame = "ComboPoint_" .. i }
-			end
-		end
-		anchorFrames.secondary = anchors
+		anchorFrames.secondary = BarAnchors(secondary)
 		talentGates.secondary = secondary.buff
 	end
 	for _, bar in ipairs(spec.bars) do
-		anchorFrames[bar.key] = bar.anchors
+		anchorFrames[bar.key] = BarAnchors(bar)
 		talentGates[bar.key] = bar.talent
 		customBars[#customBars + 1] = bar.key
 	end

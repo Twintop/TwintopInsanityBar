@@ -251,7 +251,7 @@ local function BuildComboPointsPanel(classDef, spec)
 	local resourceName = spec.archetype.resourceName
 	local secondary = spec.secondary --[[@as TRB.Templates.ArchetypeSecondary]]
 	local secondaryName = secondary.name
-	local labels = secondary.colorLabels
+	local labels = secondary.colorLabels --[[@as TRB.Templates.SecondaryColorLabels]]
 	local namePrefix = classDef.classModuleName .. "_" .. spec.specPascal
 
 	return function(parent)

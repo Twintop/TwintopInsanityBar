@@ -13,7 +13,7 @@ TRB.Classes = TRB.Classes or {}
 ---@class TRB.Classes.SpecDescriptor.Secondary
 ---@field minMaxMode "discrete"|"stepped"|"resource"|nil # Node ranges: discrete = each node 0..1 (default); stepped = node i spans i-1..i and all nodes get the same raw (possibly secret) value; resource = node 1 spans 0..maxResource2Value (a true bar), other nodes 0..1
 ---@field sharedFrom string? # compositeKey of the spec whose comboPoints dimensions, textures and colors this spec's secondary bar borrows (Druid non-Feral specs borrow Feral's)
----@field IsSharedActive fun(activeSpecSettings: table?): boolean # With sharedFrom: whether the borrowing applies right now (reads the ACTIVE spec's saved settings)
+---@field IsSharedActive (fun(activeSpecSettings: table?): boolean)? # With sharedFrom: whether the borrowing applies right now (reads the ACTIVE spec's saved settings)
 ---@field exportable boolean? # Always include the secondary bar in exports even when the spec's bar group config declares no secondary
 ---@field thresholdDecimals integer? # Decimal places custom thresholds may target on the secondary bar (fragment-scaled resources)
 ---@field thresholdValueAttribute string? # snapshotData.attributes key holding the plain count custom thresholds compare, for nodes that fill fractionally
