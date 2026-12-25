@@ -66,8 +66,8 @@
 	drawing from before an edit with the window closed until then, and reads shared settings on every pass; it runs once
 	per flavor.
 	threshold-line-skip checks that a spell threshold line redraws on the pass anything its draw reads changes (its rule
-	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass; it runs
-	once per flavor.
+	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass, and that a
+	curve-colored line keeps its own colors out of range; it runs once per flavor.
 	indicator-pass-skip checks that a Color Indicator pass resolves again whenever what it resolves from changed, and
 	that a pass where nothing did still hands the caller its bar colors; it runs once per flavor.
 	See build\harness\README.md.

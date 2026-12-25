@@ -49,6 +49,7 @@ function hooks.afterEvents(ctx)
 		texture = 136000,
 		GetPrimaryResourceCost = function() return world.cost end,
 		RefreshStaleUsable = function() end,
+		IsUsable = function() return true end,
 		GetIsSpellInRange = function() return world.inRange end,
 		HasNoValidTarget = function() return world.noTarget end,
 		GetRankedId = function() return 990010 end,
@@ -206,8 +207,60 @@ function hooks.afterEvents(ctx)
 	check("back in the color its rule gives", TRB.Data.cache.values.threshold[KEY].color == "FFFF0000" and unusableColor ~= nil,
 		TRB.Data.cache.values.threshold[KEY].color)
 
-	Threshold.AdjustThresholdDisplay = innerAdjust
 	state.snapshotData.snapshots[spell.id] = nil
+	spell.hasCooldown = false
+	-- A line colored by a curve over the resource is painted on every pass, whether or not its draw runs.
+	local Color = TRB.Functions.Color
+	local painted = nil
+	local innerColor, innerCurve = Color.SetThresholdColor, Color.SetThresholdColorFromCurve
+	Color.SetThresholdColor = function(self, threshold, color, ...)
+		painted = color
+		return innerColor(self, threshold, color, ...)
+	end
+	Color.SetThresholdColorFromCurve = function(self, threshold, result, ...)
+		local r, g, b, a = result:GetRGBA()
+		painted = string.format("%02X%02X%02X%02X", a * 255 + 0.5, r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
+		return innerCurve(self, threshold, result, ...)
+	end
+	snowflakes.before = function(line)
+		line:ApplyCostCurve(2, 30)
+		return true
+	end
+	colors.over.color, colors.under.color = "FF00FF00", "FF00FF00"
+	local ownOutOfRange = { mode = "override", color = "FF77AA44" }
+	---@type { label: string, colors: table?, inRange: string, outOfRange: string? }[]
+	local curveCases = {
+		{ label = "with no colors of its own", inRange = "FF00FF00", outOfRange = "FF440000" },
+		{ label = "with a Static color", colors = { colorMode = "static", staticColor = { color = "FF00AAFF" }, outOfRange = ownOutOfRange },
+			inRange = "FF00AAFF", outOfRange = "FF00AAFF" },
+		{ label = "with its own out of range color", colors = { colorMode = "dynamic", outOfRange = ownOutOfRange }, inRange = "FF00FF00", outOfRange = "FF77AA44" },
+		{ label = "that hides out of range", colors = { colorMode = "dynamic", outOfRange = { mode = "hidden" } }, inRange = "FF00FF00" },
+	}
+	for _, case in ipairs(curveCases) do
+		thresholds.thresholdDictionary[KEY] = { enabled = true, colors = case.colors }
+		for _, shared in ipairs({ "shows", "hides" }) do
+			colors.outOfRange = { show = shared == "shows", enabled = true, color = "FF440000" }
+			-- nil for a line that hides out of range, by its own setting or the shared one.
+			local expected = (case.colors ~= nil or shared == "shows") and case.outOfRange or nil
+			local isShown = expected ~= nil
+			world.inRange = true
+			Pass()
+			check("In range, a curve line " .. case.label .. " has its curve's color", painted == case.inRange and frame:IsShown() == true, painted)
+			world.inRange = false
+			local results = {}
+			for pass = 1, 3 do
+				Pass()
+				if frame:IsShown() ~= isShown or (isShown and painted ~= expected) then
+					results[#results + 1] = "pass " .. pass .. ": " .. tostring(painted) .. (frame:IsShown() and "" or ", hidden")
+				end
+			end
+			check("Out of range where the shared setting " .. shared .. " lines, a curve line " .. case.label
+				.. (isShown and " keeps its color" or " stays hidden") .. " on every pass", #results == 0, table.concat(results, "; "))
+		end
+	end
+	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
+
+	Threshold.AdjustThresholdDisplay = innerAdjust
 	return errors
 end
 
