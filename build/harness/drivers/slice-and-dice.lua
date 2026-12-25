@@ -89,13 +89,12 @@ function hooks.afterEvents(ctx)
 		return false
 	end
 
-	local flavorTable = ({ forever = TRB.Forever, classic = TRB.Classic, tbc = TRB.TBC })[TRB.Flavor.id]
-	if flavorTable == nil or ctx.classId ~= 4 then
+	if TRB.Flavor.id == "mainline" or ctx.classId ~= 4 then
 		check("only a Forever, Classic, or TBC Rogue offers Slice and Dice bar text", not Offers("$sliceAndDiceTime"))
 		return errors
 	end
 
-	local runtime = flavorTable.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local Class = TRB.Functions.Class
 	local snapshot = TRB.Data.snapshotData.snapshots[SLICE_AND_DICE_RANK_1]
 	local buff = snapshot ~= nil and snapshot.buff or nil

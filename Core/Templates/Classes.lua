@@ -17,6 +17,7 @@ local L = TRB.Localization
 ---@field public colors TRB.Templates.ArchetypeColors
 ---@field public secondary TRB.Templates.ArchetypeSecondary?
 ---@field public overcap TRB.Templates.ArchetypeOvercap? # a resource that can overcap: its Overcap indicator and text colors
+---@field public castsSpend boolean? # casts spend the resource, so a cast shows its cost on the bar and as $casting
 ---@field public descriptor TRB.Classes.SpecDescriptor? # descriptor fields every spec of the archetype gets
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes? # the threshold line rules the resource brings along
 
@@ -50,6 +51,12 @@ local L = TRB.Localization
 ---@field public border string
 ---@field public background string
 
+---The color of a secondary bar's charged points.
+---@class TRB.Templates.ChargedColor
+---@field public key string # colors.comboPoints key
+---@field public color string # default color
+---@field public label string # localized label of its color picker
+
 ---A secondary bar's nodes, filled by an archetype's power or by the stacks of a buff the spec tracks.
 ---@class TRB.Templates.ArchetypeSecondary
 ---@field public resourceType string
@@ -61,6 +68,7 @@ local L = TRB.Localization
 ---@field public variable string? # bar text variable stem for a power, e.g. "comboPoints"; a buff's come from its class module
 ---@field public buff string? # spell field name of the spec buff whose stacks fill the nodes; its spell gates the bar
 ---@field public colors table? # default colors.comboPoints; nil derives them from the archetype
+---@field public chargedColor TRB.Templates.ChargedColor? # a power whose points can be charged
 ---@field public audioCueSource TRB.Classes.AudioCueCounterSource? # counter the node count feeds
 
 ---Per-class template definitions, keyed by lowercase class name. Filled by DefineClass.

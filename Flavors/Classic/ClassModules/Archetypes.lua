@@ -94,6 +94,7 @@ TRB.Templates.Archetypes = {
 		variable = "mana",
 		defaultMax = 100,
 		defaultText = "mana",
+		castsSpend = true,
 		descriptor = { manaBar = true, otherBars = { "fiveSecondRule" } },
 		colors = { textCurrent = "FF4D4DFF", textCasting = "FFFFFFFF", textPassive = "FF8080FF", barBase = "FF0000FF", barBorder = "FF000099", barBackground = "66000000" },
 	},

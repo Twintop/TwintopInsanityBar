@@ -1,18 +1,9 @@
 local _, TRB = ...
-local L = TRB.Localization
 
-TRB.TBC = TRB.TBC or {}
-TRB.TBC.Templates = TRB.TBC.Templates or {}
-TRB.TBC.Templates.Runtime = {}
+-- Class template, part 2 of 3 (the Runtime stage): what a class module gets from Install, from the class's DefineClass
+-- definition. A class with abilities of its own to track fills hooks on the runtime Install returns.
 
--- The Burning Crusade Classic class template, part 2 of 3 (the Runtime stage).
---
--- Installs the runtime for the player's class from its DefineClass definition: the spec caches, the
--- TRB.Functions.Class overrides Core drives (CheckCharacter, EventRegistration, HideResourceBar,
--- TriggerResourceBarUpdates, SpellCast, IsValidVariableForSpec, GetBarTextFrame, HasActiveTimers), the
--- lookup refresh for the archetype's bar text variables, the per-tick bar update, spec switching and
--- bar construction, and the Bootstrap registration. Class files call Install once; a class that grows
--- real ability tracking replaces individual hooks through the returned runtime table.
+TRB.Templates.Runtime = {}
 
 local lookupChanged = TRB.Functions.BarText.LookupChanged
 local Bar = TRB.Functions.Bar
@@ -22,8 +13,11 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local Threshold = TRB.Functions.Threshold
+-- With secret values, curves decide what overcaps; without them the resource is compared as a plain number.
+local secretValues = TRB.Flavor.secretValues
 
----@class TRB.TBC.Runtime
+---What Install builds for the player's class, with the hooks its class module may fill.
+---@class TRB.Templates.ClassRuntime
 ---@field public classDef TRB.Templates.ClassDefinition
 ---@field public specCache table<string, TRB.Classes.SpecCache>
 ---@field public talents TRB.Classes.Talents?
@@ -41,13 +35,13 @@ local Threshold = TRB.Functions.Threshold
 ---Installs the runtime for one class and registers it with the bootstrap. Call only from the module of
 ---the player's class (the class file returns early otherwise).
 ---@param className string
----@return TRB.TBC.Runtime
-function TRB.TBC.Templates.Runtime:Install(className)
+---@return TRB.Templates.ClassRuntime
+function TRB.Templates.Runtime:Install(className)
 	local classDef = TRB.Templates.ClassDefinitions[className]
-	assert(classDef ~= nil, "TwintopInsanityBar: TBC runtime install for undefined class '" .. tostring(className) .. "'")
+	assert(classDef ~= nil, "TwintopInsanityBar: runtime install for undefined class '" .. tostring(className) .. "'")
 	TRB.Functions.Class = TRB.Functions.Class or {}
 
-	---@class TRB.TBC.Runtime
+	---@class TRB.Templates.ClassRuntime
 	local runtime = { classDef = classDef, specCache = {}, talents = nil, FillSpellData = {} }
 	local specCache = runtime.specCache
 	for _, spec in ipairs(classDef.specOrder) do
@@ -99,7 +93,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		-- Only destroy and recreate bar groups when switching to this spec
 		if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= spec.entry.compositeKey then
 			Bar:DestroyBarGroups()
-			TRB.Frames.barGroups = TRB.Classes.TBC[classDef.classModuleName].BarGroupsFactory:CreateForSpec(spec.entry.specId)
+			TRB.Frames.barGroups = TRB.Flavor.GetClassModule(classDef.classModuleName).BarGroupsFactory:CreateForSpec(spec.entry.specId)
 		end
 	end
 
@@ -192,8 +186,8 @@ function TRB.TBC.Templates.Runtime:Install(className)
 	end
 	runtime.ConstructResourceBar = ConstructResourceBar
 
-	---Whether the resource is at or above the spec's overcap threshold.
-	---@param spec table
+	---Whether the resource is at or above the spec's overcap threshold, where it can be compared.
+	---@param spec TRB.Templates.SpecDefinition
 	---@param specSettings table # The raw settings: the spec cache's composed copy carries no overcap threshold
 	---@return boolean
 	local function IsOvercapped(spec, specSettings)
@@ -245,16 +239,25 @@ function TRB.TBC.Templates.Runtime:Install(className)
 			local resourcePercent = UnitPowerPercent("player", archetype.powerType)
 
 			-- The live value's text takes the overcap color, when one applies, in place of currentColor.
-			local valueColor = nil
+			local overcapColor, curveColor = nil, nil
 			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
 				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
 					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
 				end
-				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) and IsOvercapped(spec, TRB.Data.settings[className][spec.entry.specName]) then
-					valueColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
+				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) then
+					-- The raw settings: the spec cache's composed copy carries no overcap threshold.
+					local specSettings = TRB.Data.settings[className][spec.entry.specName]
+					if secretValues then
+						local overcapCurve = Color:BuildOvercapTextCurve(specSettings, currentColor, "overcap", textColors.overcap.color)
+						if overcapCurve ~= nil then
+							curveColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
+						end
+					elseif IsOvercapped(spec, specSettings) then
+						overcapColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
+					end
 				end
 			end
-			valueColor = valueColor or currentColor
+			local valueColor = overcapColor or currentColor
 
 			lookupLogic["$resource"] = normalizedResource
 			lookupLogic[variable] = normalizedResource
@@ -265,24 +268,24 @@ function TRB.TBC.Templates.Runtime:Install(className)
 			lookupLogic["$casting"] = castingResource
 
 			local resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
-			if lookupChanged(prevState, variable, resourceFormatted, valueColor) then
-				local formatted = string.format("|c%s%s|r", valueColor, resourceFormatted)
+			if lookupChanged(prevState, variable, resourceFormatted, valueColor, curveColor ~= nil) then
+				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(resourceFormatted) or Color:WrapText(valueColor, resourceFormatted)
 				lookup[variable] = formatted
 				lookup["$resource"] = formatted
 			end
 			if lookupChanged(prevState, variable .. "Max", TRB.Data.character.maxResourceUnmodified, currentColor) then
-				local formatted = string.format("|c%s%s|r", currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
+				local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
 				lookup[variable .. "Max"] = formatted
 				lookup["$resourceMax"] = formatted
 			end
 			local percentFormatted = snapshotData.formatted.resourcePercent or ""
-			if lookupChanged(prevState, variable .. "Percent", percentFormatted, valueColor) then
-				local formatted = string.format("|c%s%s|r", valueColor, percentFormatted)
+			if lookupChanged(prevState, variable .. "Percent", percentFormatted, valueColor, curveColor ~= nil) then
+				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(percentFormatted) or Color:WrapText(valueColor, percentFormatted)
 				lookup[variable .. "Percent"] = formatted
 				lookup["$resourcePercent"] = formatted
 			end
 			if lookupChanged(prevState, "$casting", castingResource, castingColor) then
-				lookup["$casting"] = string.format("|c%s%s|r", castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
+				lookup["$casting"] = Color:WrapText(castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
 			end
 		end
 
@@ -391,12 +394,13 @@ function TRB.TBC.Templates.Runtime:Install(className)
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
 			-- have their own visibility, so they still need coloring when the resource bar is set to Never Show.
 			local sharedColors = specSettings.colors.shared
+			local powerType = spec.archetype.powerType
 			local isStealthed = spec.stealth == true and TRB.Data.character.isStealthed == true
 			local conditionMap = scratch.conditionMap
 			wipe(conditionMap)
 			conditionMap.borderStealth = isStealthed
 			-- Overcap's combat gate is its Only In Combat modifier.
-			conditionMap.borderOvercap = not isStealthed and IsOvercapped(spec, specSettings)
+			conditionMap.borderOvercap = not isStealthed and (secretValues or IsOvercapped(spec, specSettings))
 			local unavailable = nil
 			if spec.indicators ~= nil then
 				local spells = TRB.Data.spellsData.spells
@@ -437,17 +441,20 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				refreshText = true
 				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Color:ApplyNodeColors(primaryNode, "resourceBar", barColors)
+				Color:ApplyNodeGradientColors(primaryNode, "resourceBar", barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				local thresholdMax = TRB.Data.character.maxResourceUnmodified
-				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
-					thresholdMax = math.min(specCacheSettings.maxResource.value, thresholdMax)
+				-- A secret maximum leaves nothing to place the lines against.
+				if not issecretvalue(thresholdMax) then
+					if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
+						thresholdMax = math.min(specCacheSettings.maxResource.value, thresholdMax)
+					end
+					thresholdBar:Set(primaryNode, thresholdMax)
+					thresholdState:Refresh(specCacheSettings)
+					thresholdState.stance = runtime.stance
+					thresholdData:Refresh(runtime.talents)
+					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, spec.spellsClass.thresholdSnowflakes)
 				end
-				thresholdBar:Set(primaryNode, thresholdMax)
-				thresholdState:Refresh(specCacheSettings)
-				thresholdState.stance = runtime.stance
-				thresholdData:Refresh(runtime.talents)
-				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, spec.spellsClass.thresholdSnowflakes)
 			end
 
 			if secondaryShown and barGroups.secondary and not specSettings.displayBar.secondary.neverShow then
@@ -455,9 +462,14 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				local comboPointsColors = specSettings.colors.comboPoints
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+				local chargedColor = spec.secondary.chargedColor
+				local charged = chargedColor ~= nil and TRB.Functions.Castbar:GetChargedPoints() or nil
+				if not Bar:IsGroupHeld(barGroups.secondary, max, current, charged) then
 					-- An element an indicator owns keeps the indicator's color over the per-point colors.
-					local fillClaimed = claimed.comboPointsBar.bar
+					local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
+					local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
+					local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
+					local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
 					local nodeColors = scratch.comboPointNodeColors
 					for x = 1, max do
 						local node = barGroups.secondary:GetNode(x)
@@ -479,10 +491,28 @@ function TRB.TBC.Templates.Runtime:Install(className)
 							else
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 							end
-							Color:ApplyNodeColors(node, "comboPointsBar", nodeColors)
+							if chargedColor ~= nil and charged ~= nil then
+								for _, chargedIndex in ipairs(charged) do
+									if chargedIndex == x then
+										local chargedColors = comboPointsColors[chargedColor.key]
+										if not fillClaimed then
+											nodeColors.bar = chargedColors
+										end
+										if not borderClaimed then
+											nodeColors.border = chargedColors.color
+										end
+										if not backgroundClaimed then
+											-- The charged color's hue at the background's own opacity.
+											nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
+										end
+										break
+									end
+								end
+							end
+							Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
 						end
 					end
-					Bar:HoldGroup(barGroups.secondary, max, current)
+					Bar:HoldGroup(barGroups.secondary, max, current, charged)
 				end
 			end
 
@@ -663,8 +693,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		end
 	end
 
-	---Mana specs snapshot the cast's mana cost so the casting overlay and $casting can show it; the
-	---other archetypes have no cast-time resource spending to predict. A finished cast refreshes its cooldown.
+	---A resource that casts spend snapshots the cast's cost, for the casting overlay and $casting.
 	---@param event string
 	---@param spellId integer?
 	---@param castGuid string?
@@ -675,7 +704,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		end
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
-			if spec.archetype.key == "mana" then
+			if spec.archetype.castsSpend then
 				snapshotData.casting:SnapshotManaSpell()
 				snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
 			end
@@ -684,7 +713,8 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		end
 	end
 
-	-- Logic validity: the resource and its percent while above zero, its max and the secondary count always, $casting while a cast is tracked.
+	-- Logic validity: the max and the secondary count always, $casting while a cast is tracked, and the resource and its
+	-- percent while above zero, unless they can be secret.
 	local castingFn = function()
 		local casting = TRB.Data.snapshotData.casting
 		return casting.resourceRaw ~= nil and casting.resourceRaw ~= 0
@@ -698,7 +728,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		if var == "$resourceMax" or var == variable .. "Max" then
 			return true
 		end
-		if var == "$resource" or var == variable or var == "$resourcePercent" or var == variable .. "Percent" then
+		if not secretValues and (var == "$resource" or var == variable or var == "$resourcePercent" or var == variable .. "Percent") then
 			local value = TRB.Data.lookupLogic[var]
 			return type(value) == "number" and value > 0
 		end
@@ -814,6 +844,6 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		fillSpellData = fillSpellData,
 	})
 
-	TRB.TBC.Runtime = runtime
+	TRB.Templates.Runtime.installed = runtime
 	return runtime
 end

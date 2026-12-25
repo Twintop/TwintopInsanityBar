@@ -94,13 +94,12 @@ function hooks.afterEvents(ctx)
 		return false
 	end
 
-	local flavorTable = ({ forever = TRB.Forever, classic = TRB.Classic, tbc = TRB.TBC })[TRB.Flavor.id]
-	if flavorTable == nil or ctx.classId ~= 5 then
+	if TRB.Flavor.id == "mainline" or ctx.classId ~= 5 then
 		check("only a Forever, Classic, or TBC Priest offers Inner Fire bar text", not Offers("$innerFireStacks"))
 		return errors
 	end
 
-	local runtime = flavorTable.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local snapshot = TRB.Data.snapshotData.snapshots[INNER_FIRE_RANK_1]
 	local buff = snapshot ~= nil and snapshot.buff or nil
 	check("Inner Fire has a snapshot", buff ~= nil)

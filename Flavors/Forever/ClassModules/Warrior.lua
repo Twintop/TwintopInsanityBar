@@ -5,7 +5,7 @@ end
 
 -- Warrior runtime (World of Warcraft: Forever). The template installs the bars; stance tracking is
 -- layered on top so stance-gated threshold lines only draw in a stance that can cast them.
-local runtime = TRB.Forever.Templates.Runtime:Install("warrior")
+local runtime = TRB.Templates.Runtime:Install("warrior")
 
 -- The stance bar is in learn order, so the index alone identifies the stance when the client's
 -- GetShapeshiftFormInfo gives no spell id.

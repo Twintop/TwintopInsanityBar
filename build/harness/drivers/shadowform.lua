@@ -95,8 +95,7 @@ function hooks.afterEvents(ctx)
 	end
 	check("the deferred setup finishes", TRB.Details.addonData.optionsPanelFinished == true)
 
-	local flavorTable = ({ forever = TRB.Forever, classic = TRB.Classic, tbc = TRB.TBC })[TRB.Flavor.id]
-	if flavorTable == nil or ctx.classId ~= 5 then
+	if TRB.Flavor.id == "mainline" or ctx.classId ~= 5 then
 		local seeded = false
 		for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
 			local defaults = entry.classId == ctx.classId and Settings:GetDefaultSharedIndicators(entry.compositeKey) or nil
@@ -106,7 +105,7 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	local runtime = flavorTable.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local Class = TRB.Functions.Class
 	local snapshot = TRB.Data.snapshotData.snapshots[SHADOWFORM]
 	local buff = snapshot ~= nil and snapshot.buff or nil
