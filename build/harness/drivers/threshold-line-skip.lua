@@ -744,6 +744,17 @@ function hooks.afterEvents(ctx)
 		check(case[1], static:IsShown() == true and grays[1] == case[4] and grays[2] == case[4] and grays[3] == case[4], tostring(grays[1]) .. " " .. tostring(grays[2]) .. " " .. tostring(grays[3]))
 	end
 	TRB.Data.character.inCombat = true
+	-- In range, the icon's own curve tints it only where the line's own setting, before the shared one, asks for gray.
+	for _, own in ipairs({ true, false }) do
+		Edited(function()
+			thresholds.thresholdDictionary[KEY] = { enabled = true, colors = { colorMode = "dynamic" }, icon = { enabled = true, desaturated = own } }
+			thresholds.icons.desaturated = not own
+		end)()
+		SetRange(true)
+		Pass()
+		local tinted = node:GetThresholds()[1].icon.texture.trbVertexWhite ~= true
+		check("In range, a line's own icon setting " .. (own and "tints" or "doesn't tint") .. " its icon against the shared one", tinted == own, tinted)
+	end
 	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
 
 	Threshold.AdjustThresholdDisplay = innerAdjust
