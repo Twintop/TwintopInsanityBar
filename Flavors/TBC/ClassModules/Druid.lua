@@ -388,27 +388,30 @@ local function UpdateResourceBar()
 			local comboPointsColors = specSettings.colors.comboPoints
 			local current = snapshotData.attributes.resource2 or 0
 			local max = TRB.Data.character.maxResource2 or 5
-			for x = 1, max do
-				local node = barGroups.secondary:GetNode(x)
-				if node then
-					local fillColor = comboPointColors.bar
-					if current >= x then
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-						-- An indicator on the fill keeps its color over the per-point colors.
-						if not claimed.comboPointsBar.bar then
-							local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-							local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-							if penultimateActive then
-								fillColor = comboPointsColors.penultimate
-							elseif finalActive then
-								fillColor = comboPointsColors.final
+			if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+				for x = 1, max do
+					local node = barGroups.secondary:GetNode(x)
+					if node then
+						local fillColor = comboPointColors.bar
+						if current >= x then
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+							-- An indicator on the fill keeps its color over the per-point colors.
+							if not claimed.comboPointsBar.bar then
+								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+								if penultimateActive then
+									fillColor = comboPointsColors.penultimate
+								elseif finalActive then
+									fillColor = comboPointsColors.final
+								end
 							end
+						else
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 						end
-					else
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+						Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 					end
-					Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 				end
+				Bar:HoldGroup(barGroups.secondary, max, current)
 			end
 		end
 

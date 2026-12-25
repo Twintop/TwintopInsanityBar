@@ -1254,6 +1254,17 @@ function TRB.Classes.OverlaySlot:SetRangeOverlayValue(index, value)
 	end
 end
 
+---Gives every range gate showing the same new value, for a pass where nothing else about the gates changed.
+---@param value number
+function TRB.Classes.OverlaySlot:SetShownRangeOverlayValues(value)
+	if not self.rangeOverlayFrames then return end
+	for index = 1, #self.rangeOverlayFrames do
+		if self._rangeShown[index] then
+			self:SetRangeOverlayValue(index, value)
+		end
+	end
+end
+
 ---Sets a range gate's fill texture. No-op if not created.
 ---@param index integer
 ---@param texture string # Path to the texture

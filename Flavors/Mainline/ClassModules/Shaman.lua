@@ -1331,11 +1331,11 @@ local function UpdateResourceBar()
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
 				-- Update Maelstrom Weapon stacks using BarNodes
-				if barGroups.secondary then
-					local maxStacks = spells.maelstromWeapon.maxStacks
-					local currentStacks = snapshots[spells.maelstromWeapon.id].buff.applications
-					local compressedView = specSettings.colors.comboPoints.compressedView
-					local displayNodes = compressedView and math.ceil(maxStacks / 2) or maxStacks
+				local maxStacks = spells.maelstromWeapon.maxStacks
+				local currentStacks = snapshots[spells.maelstromWeapon.id].buff.applications
+				local compressedView = specSettings.colors.comboPoints.compressedView
+				local displayNodes = compressedView and math.ceil(maxStacks / 2) or maxStacks
+				if barGroups.secondary and not Bar:IsGroupHeld(barGroups.secondary, displayNodes, currentStacks, maxStacks) then
 					local mwBarOverride = maelstromWeaponIndicated.bar
 					local mwBorderOverride = maelstromWeaponIndicated.border
 					local mwBackgroundOverride = maelstromWeaponIndicated.background
@@ -1457,6 +1457,7 @@ local function UpdateResourceBar()
 							end
 						end
 					end
+					Bar:HoldGroup(barGroups.secondary, displayNodes, currentStacks, maxStacks)
 				end
 			end
 

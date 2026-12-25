@@ -1198,19 +1198,19 @@ local function UpdateResourceBar()
 				-- Soul Fragments bar (Vengeance, 0-6 fragments, 6 independent nodes)
 				local soulFragments = snapshotData.attributes.resource2 or 0
 				local maxSoulFragments = TRB.Data.character.maxResource2 or 6
-				
-				-- Flat indicator overrides for soul fragment elements (nil = use default)
-				local sfBarOverride = soulFragmentsIndicated.bar
-				local sfBarColors = scratch.sfBarColors2
-				sfBarColors.border = soulFragmentsIndicated.border or specSettings.colors.comboPoints.border.color
-				sfBarColors.background = soulFragmentsIndicated.background or specSettings.colors.comboPoints.background.color
-
-				-- Gradient uses fury percentage (primary resource), not soul fragment count
-				-- Bar fill gradient not supported (different scale: stepped 1-6 vs fury 0-120)
-				local _, sfBorderCurve, sfBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("soulFragmentsBar"), sfBarColors, specSettings.overcap)
 
 				-- Update all 6 Soul Fragment nodes with positional coloring + indicator overrides
-				if barGroups.secondary then
+				if barGroups.secondary and not Bar:RefreshHeldCount(barGroups.secondary, maxSoulFragments, soulFragments) then
+					-- Flat indicator overrides for soul fragment elements (nil = use default)
+					local sfBarOverride = soulFragmentsIndicated.bar
+					local sfBarColors = scratch.sfBarColors2
+					sfBarColors.border = soulFragmentsIndicated.border or specSettings.colors.comboPoints.border.color
+					sfBarColors.background = soulFragmentsIndicated.background or specSettings.colors.comboPoints.background.color
+
+					-- Gradient uses fury percentage (primary resource), not soul fragment count
+					-- Bar fill gradient not supported (different scale: stepped 1-6 vs fury 0-120)
+					local _, sfBorderCurve, sfBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("soulFragmentsBar"), sfBarColors, specSettings.overcap)
+
 					for x = 1, maxSoulFragments do
 						local cpNode = barGroups.secondary:GetNode(x)
 						if cpNode then
@@ -1235,6 +1235,7 @@ local function UpdateResourceBar()
 							Bar:PaintCurvedNode(cpNode, nil, cpColor, sfBarColors.border, sfBarColors.background, nil, sfBorderCurve, sfBackgroundCurve, TRB.Data.resource)
 						end
 					end
+					Bar:HoldCount(barGroups.secondary, maxSoulFragments, soulFragments)
 				end
 			end
 

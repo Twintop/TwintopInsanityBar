@@ -1363,6 +1363,8 @@ end
 
 ---Updates character state flags (PvP talents, mounted, skyriding, instance type) and starts or stops flight polling based on mount state.
 function TRB.Functions.Character:CheckCharacter()
+	-- The class module sets its maximums right after this, and held bars were drawn from the old ones.
+	TRB.Functions.Color:MarkPaintStale()
 	local isPvp = TRB.Functions.Talent:ArePvpTalentsActive()
 	if isPvp ~= TRB.Data.character.isPvp then
 		TRB.Data.character.isPvp = isPvp

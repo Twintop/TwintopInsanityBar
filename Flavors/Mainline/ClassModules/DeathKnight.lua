@@ -1005,7 +1005,30 @@ local function UpdateRunes(specSettings, specCacheSettings)
 	local cpCooldownEnabled = specSettings.colors.comboPoints.cooldownEnabled
 
 	local runes = TRB.Data.character.runes
+	local maxRunes = TRB.Data.character.maxResource2
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local runeGroup = barGroups and barGroups.secondary
+	if not runeGroup then
+		return
+	end
+
+	-- One bit per rune, so the bar draws again as a whole only when a rune is spent or comes back.
+	local readyRunes = 0
+	for x = 1, maxRunes do
+		readyRunes = readyRunes * 2 + (runes[x].ready and 1 or 0)
+	end
+	if Bar:IsGroupHeld(runeGroup, maxRunes, readyRunes) then
+		if cpCooldownEnabled then
+			for x = 1, maxRunes do
+				local rune = runes[x]
+				if not rune.ready then
+					Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.rune[x], runeGroup:GetNode(x), rune.percentage, 1)
+				end
+			end
+		end
+		return
+	end
+
 	local runeReadyColors = scratch.runeBarColors1
 	local runeRegenColors = scratch.runeBarColors2
 
@@ -1018,27 +1041,26 @@ local function UpdateRunes(specSettings, specCacheSettings)
 	local readyFillCurve, readyBorderCurve, readyBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("runesBar"), runeReadyColors, specSettings.overcap)
 	local regenFillCurve, regenBorderCurve, regenBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("runesBarRegenerating"), runeRegenColors, specSettings.overcap)
 
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxRunes do
 		local rune = runes[x]
 		local isReady = rune.ready
 
 		-- When cooldown display is off, runes are binary: full when ready, empty otherwise
 		local runeValue = cpCooldownEnabled and rune.percentage or (isReady and 1 or 0)
 
-		if barGroups and barGroups.secondary then
-			local runeNode = barGroups.secondary:GetNode(x)
-			if runeNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.rune[x], runeNode, runeValue, 1)
-				if isReady then
-					Bar:PaintCurvedNode(runeNode, "runesBar", runeReadyColors.bar, runeReadyColors.border, runeReadyColors.background,
-						readyFillCurve, readyBorderCurve, readyBackgroundCurve, TRB.Data.resource)
-				else
-					Bar:PaintCurvedNode(runeNode, "runesBarRegenerating", regenFill, runeRegenColors.border, runeRegenColors.background,
-						regenFillCurve, regenBorderCurve, regenBackgroundCurve, TRB.Data.resource)
-				end
+		local runeNode = runeGroup:GetNode(x)
+		if runeNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.rune[x], runeNode, runeValue, 1)
+			if isReady then
+				Bar:PaintCurvedNode(runeNode, "runesBar", runeReadyColors.bar, runeReadyColors.border, runeReadyColors.background,
+					readyFillCurve, readyBorderCurve, readyBackgroundCurve, TRB.Data.resource)
+			else
+				Bar:PaintCurvedNode(runeNode, "runesBarRegenerating", regenFill, runeRegenColors.border, runeRegenColors.background,
+					regenFillCurve, regenBorderCurve, regenBackgroundCurve, TRB.Data.resource)
 			end
 		end
 	end
+	Bar:HoldGroup(runeGroup, maxRunes, readyRunes)
 end
 
 ---Updates the Bone Shield bar display (Blood only).
@@ -1059,6 +1081,14 @@ local function UpdateBoneShield(specSettings, specCacheSettings)
 		return
 	end
 
+	local ossuaryStackThreshold = nil
+	if talents and talents:IsTalentActive(spells.ossuary) then
+		ossuaryStackThreshold = spells.ossuary.attributes and spells.ossuary.attributes.stackThreshold or 5
+	end
+	if Bar:RefreshHeldCount(barGroups.boneShield, maxBoneShield, boneShieldStacks, ossuaryStackThreshold) then
+		return
+	end
+
 	if boneShieldDefaultColors == nil then
 		boneShieldDefaultColors = TRB.Functions.Settings:DefaultBoneShieldBarColors()
 	end
@@ -1075,11 +1105,9 @@ local function UpdateBoneShield(specSettings, specCacheSettings)
 	-- directly — positional coloring is the only approach (same as VDH penultimate/final).
 	-- ossuaryBuildingEnabled: nodes 1 through (threshold-1) get the ossuary building range color
 	-- ossuaryThresholdEnabled: the node at exactly the threshold gets the ossuary threshold color
-	local ossuaryStackThreshold = nil
 	local ossuaryBuildingEnabled = false
 	local ossuaryThresholdEnabled = false
-	if talents and talents:IsTalentActive(spells.ossuary) then
-		ossuaryStackThreshold = spells.ossuary.attributes and spells.ossuary.attributes.stackThreshold or 5
+	if ossuaryStackThreshold then
 		ossuaryBuildingEnabled = boneShieldColors.ossuary and boneShieldColors.ossuary.enabled or false
 		ossuaryThresholdEnabled = boneShieldColors.ossuaryThreshold and boneShieldColors.ossuaryThreshold.enabled or false
 	end
@@ -1125,6 +1153,7 @@ local function UpdateBoneShield(specSettings, specCacheSettings)
 				nil, bsBorderCurve, bsBackgroundCurve, TRB.Data.resource)
 		end
 	end
+	Bar:HoldCount(barGroups.boneShield, maxBoneShield, boneShieldStacks, ossuaryStackThreshold)
 end
 
 ---Updates the Coagulating Blood bar (Blood only). One application is one percent, so the node runs

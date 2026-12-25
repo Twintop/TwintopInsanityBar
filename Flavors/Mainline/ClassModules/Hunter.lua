@@ -1076,9 +1076,9 @@ local function UpdateResourceBar()
 			local maxResource2 = TRB.Data.character.maxResource2 or 0
 			if not specSettings.displayBar.secondary.neverShow and maxResource2 > 0 then
 				refreshText = true
-				if barGroups.secondary then
-					local maxStacks = spells.tipOfTheSpear.maxStacks
-					local currentStacks = snapshots[spells.tipOfTheSpear.id].buff.applications or 0
+				local maxStacks = spells.tipOfTheSpear.maxStacks
+				local currentStacks = snapshots[spells.tipOfTheSpear.id].buff.applications or 0
+				if barGroups.secondary and not Bar:IsGroupHeld(barGroups.secondary, maxStacks, currentStacks) then
 					local stackColors = specSettings.colors.comboPoints
 					local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("tipOfTheSpearBar"), tipOfTheSpearBarColors, specSettings.overcap)
 					local isFillClaimed = tipOfTheSpearOverrides.bar or fillCurve ~= nil
@@ -1108,6 +1108,7 @@ local function UpdateResourceBar()
 								fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 						end
 					end
+					Bar:HoldGroup(barGroups.secondary, maxStacks, currentStacks)
 				end
 			end
 		end

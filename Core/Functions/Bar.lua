@@ -2478,6 +2478,7 @@ function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, end
 	painted.fill, painted.border, painted.background = fill, border, background
 	painted.endCapElement, painted.endCapColor = endCapElement, endCapColor
 	painted.source = nil
+	painted.curved = false
 	painted.valid = not HasLiveIndicator(node, barKey, endCapElement)
 	return false
 end
@@ -2515,6 +2516,71 @@ function TRB.Functions.Bar:PaintCurvedNode(node, barKey, fill, border, backgroun
 	end
 	painted.curved, painted.power, painted.powerType = true, powerVersion, powerType
 	painted.fillCurve, painted.borderCurve, painted.backgroundCurve = fillCurve, borderCurve, backgroundCurve
+end
+
+---Whether a multi-node bar still wears the colors HoldGroup recorded, from the same inputs and indicator colors. A no drops
+---the record, so whatever draws the bar next has to call HoldGroup again.
+---@param group TRB.Classes.BarGroup
+---@param max integer # How many nodes the bar draws
+---@param count number? # What it draws them from. Leave out a secret value, and a table its owner fills again
+---@param a any
+---@param b any
+---@param c any
+---@param d any
+---@return boolean
+function TRB.Functions.Bar:IsGroupPaintHeld(group, max, count, a, b, c, d)
+	local hold = group.hold
+	if hold.painted and hold.pass == TRB.Data.resolvedIndicators.passVersion and hold.count == count and hold.max == max
+		and hold.a == a and hold.b == b and hold.c == c and hold.d == d
+		and (hold.power == nil or hold.power == TRB.Functions.CurveMemo.powerVersion) then
+		return true
+	end
+	hold.painted = false
+	return false
+end
+
+---Whether every node of a multi-node bar still looks the way it did when HoldGroup recorded it, so nothing has to be drawn.
+---Takes the inputs IsGroupPaintHeld does.
+---@param group TRB.Classes.BarGroup
+---@param max integer
+---@param count number?
+---@param a any
+---@param b any
+---@param c any
+---@param d any
+---@return boolean
+function TRB.Functions.Bar:IsGroupHeld(group, max, count, a, b, c, d)
+	return self:IsGroupPaintHeld(group, max, count, a, b, c, d) and group.hold.valued
+end
+
+---Records that a multi-node bar was just drawn from these inputs. A node that has to be drawn on every pass, such as one
+---whose glow follows the resource, leaves nothing to record.
+---@param group TRB.Classes.BarGroup
+---@param max integer
+---@param count number?
+---@param a any
+---@param b any
+---@param c any
+---@param d any
+function TRB.Functions.Bar:HoldGroup(group, max, count, a, b, c, d)
+	local hold = group.hold
+	local isCurved = false
+	for x = 1, max do
+		local node = group.nodes[x]
+		if node ~= nil then
+			local castingSlot = node.overlaySlots.casting
+			-- A casting overlay draws nothing on the frame it is created.
+			if not node.painted.valid or (castingSlot ~= nil and castingSlot.drawnAmount == nil) then
+				hold.painted = false
+				return
+			end
+			isCurved = isCurved or node.painted.curved == true
+		end
+	end
+	hold.pass, hold.max, hold.count = TRB.Data.resolvedIndicators.passVersion, max, count
+	hold.a, hold.b, hold.c, hold.d = a, b, c, d
+	hold.power = isCurved and TRB.Functions.CurveMemo.powerVersion or nil
+	hold.painted, hold.valued = true, true
 end
 
 ---Updates the casting resource overlay on the primary resource bar node.
@@ -5126,6 +5192,65 @@ function TRB.Functions.Bar:SetBarNodeValue(settings, key, node, value, maxResour
 		end
 
 		UpdateGroupEndCapVisibility(node)
+	end
+end
+
+---IsGroupHeld for a stepped bar, whose nodes all take the same count and show it within their own ranges. The count may be
+---secret, and one that is can't be compared, so the nodes are given it again whenever that is all that can have changed.
+---@param group TRB.Classes.BarGroup
+---@param max integer # How many nodes the bar draws
+---@param count number
+---@param a any
+---@param b any
+---@param c any
+---@param d any
+---@return boolean isHeld # Whether nothing is left to draw
+function TRB.Functions.Bar:RefreshHeldCount(group, max, count, a, b, c, d)
+	if not issecretvalue(count) then
+		return self:IsGroupHeld(group, max, count, a, b, c, d)
+	end
+	if not self:IsGroupPaintHeld(group, max, nil, a, b, c, d) then
+		return false
+	end
+	local nodes = group.nodes
+	for x = 1, max do
+		local node = nodes[x]
+		if node ~= nil then
+			node:SetValue(count)
+		end
+	end
+	if nodes[1] ~= nil then
+		UpdateGroupEndCapVisibility(nodes[1])
+	end
+	return true
+end
+
+---HoldGroup for a stepped bar, as RefreshHeldCount reads it back.
+---@param group TRB.Classes.BarGroup
+---@param max integer
+---@param count number
+---@param a any
+---@param b any
+---@param c any
+---@param d any
+function TRB.Functions.Bar:HoldCount(group, max, count, a, b, c, d)
+	if issecretvalue(count) then
+		self:HoldGroup(group, max, nil, a, b, c, d)
+	else
+		self:HoldGroup(group, max, count, a, b, c, d)
+	end
+end
+
+---Writes one node of a held bar, such as the charge that is recharging, and leaves the bar held.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param key string
+---@param node TRB.Classes.BarNode?
+---@param value number
+---@param maxResource number
+function TRB.Functions.Bar:SetHeldNodeValue(settings, key, node, value, maxResource)
+	if node ~= nil then
+		self:SetBarNodeValue(settings, key, node, value, maxResource)
+		node.hold.valued = true
 	end
 end
 

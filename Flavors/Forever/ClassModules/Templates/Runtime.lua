@@ -451,54 +451,57 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				local comboPointsColors = specSettings.colors.comboPoints
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				-- An element an indicator owns keeps the indicator's color over the per-point colors.
-				local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
-				local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
-				local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
-				local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
 				-- Only combo points charge; a buff's stacks never do.
 				local charged = spec.secondary.buff == nil and GetUnitChargedPowerPoints("player") or nil
-				local nodeColors = scratch.comboPointNodeColors
-				for x = 1, max do
-					local node = barGroups.secondary:GetNode(x)
-					if node then
-						nodeColors.bar = comboPointColors.bar
-						nodeColors.border = comboPointColors.border
-						nodeColors.background = comboPointColors.background
-						if current >= x then
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-							if not fillClaimed then
-								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-								if penultimateActive then
-									nodeColors.bar = comboPointsColors.penultimate
-								elseif finalActive then
-									nodeColors.bar = comboPointsColors.final
+				if not Bar:IsGroupHeld(barGroups.secondary, max, current, charged) then
+					-- An element an indicator owns keeps the indicator's color over the per-point colors.
+					local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
+					local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
+					local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
+					local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
+					local nodeColors = scratch.comboPointNodeColors
+					for x = 1, max do
+						local node = barGroups.secondary:GetNode(x)
+						if node then
+							nodeColors.bar = comboPointColors.bar
+							nodeColors.border = comboPointColors.border
+							nodeColors.background = comboPointColors.background
+							if current >= x then
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+								if not fillClaimed then
+									local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+									local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+									if penultimateActive then
+										nodeColors.bar = comboPointsColors.penultimate
+									elseif finalActive then
+										nodeColors.bar = comboPointsColors.final
+									end
+								end
+							else
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							end
+							if charged ~= nil then
+								for _, chargedIndex in ipairs(charged) do
+									if chargedIndex == x then
+										local chargedColors = comboPointsColors.echoingReprimand
+										if not fillClaimed then
+											nodeColors.bar = chargedColors
+										end
+										if not borderClaimed then
+											nodeColors.border = chargedColors.color
+										end
+										if not backgroundClaimed then
+											-- The charged color's hue at the background's own opacity.
+											nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
+										end
+										break
+									end
 								end
 							end
-						else
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
 						end
-						if charged ~= nil then
-							for _, chargedIndex in ipairs(charged) do
-								if chargedIndex == x then
-									local chargedColors = comboPointsColors.echoingReprimand
-									if not fillClaimed then
-										nodeColors.bar = chargedColors
-									end
-									if not borderClaimed then
-										nodeColors.border = chargedColors.color
-									end
-									if not backgroundClaimed then
-										-- The charged color's hue at the background's own opacity.
-										nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
-									end
-									break
-								end
-							end
-						end
-						Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
 					end
+					Bar:HoldGroup(barGroups.secondary, max, current, charged)
 				end
 			end
 
