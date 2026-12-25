@@ -206,7 +206,7 @@ end
 
 ---@param line TRB.Classes.ThresholdLine
 local function UsableOrHidden(line)
-	if line.snapshot ~= nil and line.snapshot.cooldown:IsUnusable() then
+	if line:IsCooldownUnusable() then
 		line:Unusable()
 	elseif line:IsUsable() then
 		line:Over()
@@ -219,7 +219,7 @@ end
 ---@param line TRB.Classes.ThresholdLine
 ---@param buffSpell TRB.Classes.SpellBase
 local function WailingArrow(line, buffSpell)
-	if not line.state.snapshotData.snapshots[buffSpell.id].buff.isActive or (line.snapshot ~= nil and line.snapshot.cooldown:IsUnusable()) then
+	if not line.state.snapshotData.snapshots[buffSpell.id].buff.isActive or line:IsCooldownUnusable() then
 		line:Hide()
 	else
 		line:ColorByUsable()
@@ -469,7 +469,7 @@ end
 TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
 	spells = {
 		aimedShot = function(line)
-			if line.snapshot ~= nil and line.snapshot.cooldown:IsUnusable() then
+			if line:IsCooldownUnusable() then
 				line:Unusable()
 			else
 				line:Under()

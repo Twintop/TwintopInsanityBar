@@ -66,7 +66,7 @@ function hooks.afterEvents(ctx)
 		settingKey = "driverPlain",
 		primaryResourceType = powerType,
 	})
-	local ruleColors = { over = { color = "over" }, under = { color = "under" }, unusable = { color = "unusable" } }
+	local rulePass = { frameLevels = TRB.Data.constants.frameLevels, overColor = "over", underColor = "under", unusableColor = "unusable" }
 	---The color the rule leaves on a line that came to it Under.
 	---@param spell table
 	---@param comboPoints integer?
@@ -74,7 +74,8 @@ function hooks.afterEvents(ctx)
 	local function RuleColor(spell, comboPoints)
 		local line = TRB.Classes.ThresholdLine:New()
 		line.spell = spell
-		line.state = { settings = { colors = { threshold = ruleColors } }, snapshotData = { attributes = { resource2 = comboPoints } } }
+		line.pass = rulePass
+		line.state = { snapshotData = { attributes = { resource2 = comboPoints } } }
 		line.color = "under"
 		line:UnusableWithoutComboPoints()
 		return line.color

@@ -2317,6 +2317,7 @@ end
 function TRB.Functions.Character:RefreshThresholdSpellsLearned()
 	local learned = TRB.Data.cache.thresholdSpellsByKey
 	wipe(learned)
+	TRB.Data.cache.thresholdLearnedVersion = (TRB.Data.cache.thresholdLearnedVersion or 0) + 1
 	local isPvp = TRB.Data.character.isPvp
 	local talents = TRB.Data.talents
 	for _, spell in ipairs(TRB.Data.cache.thresholdSpells) do
