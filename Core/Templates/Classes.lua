@@ -18,6 +18,8 @@ local L = TRB.Localization
 ---@field public secondary TRB.Templates.ArchetypeSecondary?
 ---@field public overcap TRB.Templates.ArchetypeOvercap? # a resource that can overcap: its Overcap indicator and text colors
 ---@field public castsSpend boolean? # casts spend the resource, so a cast shows its cost on the bar and as $casting
+---@field public points "round"|"floor"|nil # its text is in points at the user's precision instead of abbreviated, and $casting loses its decimals this way
+---@field public colorTarget string? # what Color Indicators call its bar; nil is "resourceBar"
 ---@field public descriptor TRB.Classes.SpecDescriptor? # descriptor fields every spec of the archetype gets
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes? # the threshold line rules the resource brings along
 ---@field public labels TRB.Templates.ResourceLabels? # nil words its bar text variables from resourceName
@@ -36,8 +38,8 @@ local L = TRB.Localization
 ---@field public indicatorLabel string
 ---@field public indicatorTooltip string
 ---@field public indicatorColorLabel string
----@field public textOverThreshold string
----@field public textOverThresholdTooltip string
+---@field public textOverThreshold string? # nil without a text color for being able to use a threshold ability
+---@field public textOverThresholdTooltip string?
 ---@field public textOvercap string
 ---@field public textOvercapTooltip string
 
@@ -74,6 +76,8 @@ local L = TRB.Localization
 ---@class TRB.Templates.ArchetypeSecondary
 ---@field public resourceType string
 ---@field public name string # localized bar name
+---@field public colorTarget string? # what Color Indicators call the bar; nil is "comboPointsBar"
+---@field public sameColorInColors boolean? # its "use highest color for all" setting is kept with its colors, not its dimensions
 ---@field public colorLabels TRB.Templates.SecondaryColorLabels? # nil when the flavor draws its color section itself
 ---@field public nodeLabels string[]? # localized bar text anchor label per node
 ---@field public nodeFrame string? # what those anchors' frame keys start with; nil is "ComboPoint", for ComboPoint_1 and so on
@@ -103,6 +107,8 @@ local L = TRB.Localization
 ---@field public nodeFrame string? # what those anchors' frame keys start with
 ---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its bar text anchors, when they aren't one per node
 ---@field public talent string? # spell field name of the talent the bar needs
+---@field public powerToken string? # UNIT_POWER_UPDATE token of the power it shows, when that is another than the spec's own
+---@field public colorTarget string? # what Color Indicators call the bar; nil when they can't color it
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
 
 ---An #icon bar text variable with more than one name or a description of its own.
@@ -125,9 +131,23 @@ local L = TRB.Localization
 ---@field public specsById table<integer, TRB.Templates.SpecDefinition>
 ---@field public specOrder TRB.Templates.SpecDefinition[]
 
+---The names of a resource's bar text variables, "$" included.
+---@class TRB.Templates.ResourceVariables
+---@field public value string
+---@field public max string
+---@field public percent string? # nil without percent variables
+---@field public casting string? # nil without $casting
+
+---The names of a secondary bar's bar text variables, "$" included. Aliases show the same.
+---@class TRB.Templates.SecondaryVariables
+---@field public values string[]
+---@field public maxes string[]
+
 ---@class TRB.Templates.SpecDefinition
 ---@field public entry TRB.Data.SpecRegistryEntry
 ---@field public archetype TRB.Templates.Archetype
+---@field public variables TRB.Templates.ResourceVariables
+---@field public secondaryVariables TRB.Templates.SecondaryVariables? # nil without a secondary bar, or when its text comes from its class module
 ---@field public spellsClass table # TRB.Classes.<Flavor>.<Class>.<Spec>Spells
 ---@field public specPascal string # e.g. "BeastMastery"
 ---@field public fillSpells fun(spells: TRB.Classes.SpecializationSpellsBase)? # adds the spec's abilities to a new spell set
@@ -135,23 +155,26 @@ local L = TRB.Localization
 ---@field public castingLabel string|false|nil # $casting's description in place of its archetype's
 ---@field public stealth boolean? # spec cares about stealth: $inStealth and stealth-gated thresholds
 ---@field public buffs string[]? # spell field names the class module tracks as buff snapshots
----@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's
+---@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's; one with a `timer`, the buff's spell field name, is that buff's time left
 ---@field public indicators TRB.Templates.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds
 ---@field public bars TRB.Templates.SpecBar[] # its bars besides the resource, secondary, and health bars
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes?
 
----A built-in Color Indicator that is on while one of the spec's tracked buffs is active, or only while it is ending.
+---A built-in Color Indicator: on while one of the spec's tracked buffs is active, at a number of stacks, or only while
+---it is ending. Without a buff, the class module sets its condition.
 ---@class TRB.Templates.SpecIndicator
 ---@field public key string # indicatorColors and nodeOrder key
----@field public buff string # spell field name, one of the spec's buffs
----@field public color string # default color
+---@field public buff string? # spell field name, one of the spec's buffs
+---@field public stacks integer? # how many stacks of the buff it takes; nil is any
+---@field public gate string|string[]|boolean|nil # spell field names of what it can't be met without, any of them; nil is its buff, true nothing, and false keeps it from ever being met
+---@field public color string? # default color; it and the rest of a row's options are nil while the flavor lists its own
 ---@field public targets table<string, table<string, boolean>>? # default targets; none when nil
 ---@field public modifiers TRB.IndicatorModifiers? # default modifiers
----@field public label string # the row's localized name in the Add Built-in and Change Source menus
----@field public tooltip string
----@field public colorLabel string # the row's localized label
+---@field public label string? # the row's localized name in the Add Built-in and Change Source menus
+---@field public tooltip string?
+---@field public colorLabel string? # the row's localized label
 ---@field public endOf TRB.Templates.SpecIndicatorEndOf? # makes the row an ending one, with its own configuration section
 ---@field public startsRemoved boolean? # left out of the list until added from the Add Built-in menu
 ---@field public copies TRB.Templates.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
@@ -166,14 +189,14 @@ local L = TRB.Localization
 ---How an ending indicator's window is set: within some GCDs or seconds of the buff ending.
 ---@class TRB.Templates.SpecIndicatorEndOf
 ---@field public key string # endOf settings key
----@field public mode string # default mode, "gcd" or "time"
----@field public gcdsMax number # default GCD count
----@field public timeMax number # default seconds
----@field public sectionHeader string # the configuration section's localized header
----@field public gcdRadioLabel string
----@field public gcdSliderLabel string
----@field public timeRadioLabel string
----@field public timeSliderLabel string
+---@field public mode string? # default mode, "gcd" or "time"; it and the rest are nil while the flavor lists its own options
+---@field public gcdsMax number? # default GCD count
+---@field public timeMax number? # default seconds
+---@field public sectionHeader string? # the configuration section's localized header
+---@field public gcdRadioLabel string?
+---@field public gcdSliderLabel string?
+---@field public timeRadioLabel string?
+---@field public timeSliderLabel string?
 
 ---How one spec is declared to DefineClass: an archetype key on its own, or a table when the spec
 ---brings abilities, icons, stealth, buffs, bar text values, indicators, or a secondary bar along with it.
@@ -222,6 +245,42 @@ function TRB.Templates.Classes:CastbarTickProfilesFromSpells(spells)
 	return profiles
 end
 
+---The names of a resource's bar text variables: which of them exist goes by the labels the flavor gave it.
+---@param archetype TRB.Templates.Archetype
+---@param castingLabel string|false|nil # the spec's own
+---@return TRB.Templates.ResourceVariables
+local function NameResourceVariables(archetype, castingLabel)
+	local labels = archetype.labels
+	local value = "$" .. archetype.variable
+	if castingLabel == nil and labels ~= nil then
+		castingLabel = labels.casting
+	end
+	---@type TRB.Templates.ResourceVariables
+	local variables = { value = value, max = value .. "Max" }
+	if labels == nil or labels.percent ~= nil then
+		variables.percent = value .. "Percent"
+	end
+	if castingLabel ~= false then
+		variables.casting = "$casting"
+	end
+	return variables
+end
+
+---The names of a secondary bar's bar text variables.
+---@param secondary TRB.Templates.ArchetypeSecondary?
+---@return TRB.Templates.SecondaryVariables?
+local function NameSecondaryVariables(secondary)
+	if secondary == nil or secondary.variable == nil then
+		return nil
+	end
+	local variables = { values = { "$" .. secondary.variable }, maxes = { "$" .. secondary.variable .. "Max" } }
+	for _, alias in ipairs(secondary.aliases or {}) do
+		variables.values[#variables.values + 1] = "$" .. alias
+		variables.maxes[#variables.maxes + 1] = "$" .. alias .. "Max"
+	end
+	return variables
+end
+
 ---A resource's bar text value entry; without a description it is a silent alias.
 ---@param variable string
 ---@param description string
@@ -236,7 +295,7 @@ end
 ---@return table[]
 local function ResourceValues(spec)
 	local archetype = spec.archetype
-	local variable = "$" .. archetype.variable
+	local variables = spec.variables
 	local resourceName = archetype.resourceName
 	---@type TRB.Templates.ResourceLabels
 	local labels = archetype.labels or {
@@ -247,21 +306,17 @@ local function ResourceValues(spec)
 	}
 	local secret = TRB.Flavor.secretValues
 	local values = {
-		ResourceValue(variable, labels.value, secret),
+		ResourceValue(variables.value, labels.value, secret),
 		ResourceValue("$resource", "", secret),
 	}
-	if labels.percent ~= nil then
-		values[#values + 1] = ResourceValue(variable .. "Percent", labels.percent, secret)
+	if variables.percent ~= nil then
+		values[#values + 1] = ResourceValue(variables.percent, labels.percent, secret)
 		values[#values + 1] = ResourceValue("$resourcePercent", "", secret)
 	end
-	values[#values + 1] = ResourceValue(variable .. "Max", labels.max)
+	values[#values + 1] = ResourceValue(variables.max, labels.max)
 	values[#values + 1] = ResourceValue("$resourceMax", "")
-	local castingLabel = spec.castingLabel
-	if castingLabel == nil then
-		castingLabel = labels.casting
-	end
-	if castingLabel then
-		values[#values + 1] = ResourceValue("$casting", castingLabel)
+	if variables.casting ~= nil then
+		values[#values + 1] = ResourceValue(variables.casting, spec.castingLabel or labels.casting)
 	end
 	return values
 end
@@ -269,20 +324,18 @@ end
 ---Adds a secondary bar's bar text value entries, each followed by its aliases.
 ---@param values table[]
 ---@param secondary TRB.Templates.ArchetypeSecondary
-local function AddSecondaryValues(values, secondary)
-	local aliases = secondary.aliases or {}
+---@param variables TRB.Templates.SecondaryVariables
+local function AddSecondaryValues(values, secondary, variables)
 	---@type TRB.Templates.SecondaryLabels
 	local labels = secondary.labels or {
 		value = string.format(L["TemplateBarTextVariable_secondary"], secondary.name),
 		max = string.format(L["TemplateBarTextVariable_secondaryMax"], secondary.name),
 	}
-	values[#values + 1] = ResourceValue("$" .. secondary.variable, labels.value, secondary.secret)
-	for _, alias in ipairs(aliases) do
-		values[#values + 1] = ResourceValue("$" .. alias, "", secondary.secret)
+	for i, variable in ipairs(variables.values) do
+		values[#values + 1] = ResourceValue(variable, i == 1 and labels.value or "", secondary.secret)
 	end
-	values[#values + 1] = ResourceValue("$" .. secondary.variable .. "Max", labels.max)
-	for _, alias in ipairs(aliases) do
-		values[#values + 1] = ResourceValue("$" .. alias .. "Max", "")
+	for i, variable in ipairs(variables.maxes) do
+		values[#values + 1] = ResourceValue(variable, i == 1 and labels.max or "")
 	end
 end
 
@@ -327,9 +380,8 @@ local function DefineSpellsClass(classModule, spec)
 		end
 		specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons(iconVariables)
 		local values = ResourceValues(spec)
-		local secondary = spec.secondary
-		if secondary ~= nil and secondary.variable ~= nil then
-			AddSecondaryValues(values, secondary)
+		if spec.secondary ~= nil and spec.secondaryVariables ~= nil then
+			AddSecondaryValues(values, spec.secondary, spec.secondaryVariables)
 		end
 		if stealth then
 			values[#values + 1] = { variable = "$inStealth", description = L["BarTextVariableInStealth"], printInSettings = true, color = false }
@@ -517,10 +569,13 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 		local archetype = declaration ~= nil and TRB.Templates.Archetypes[declaration.archetype] or nil
 		assert(archetype ~= nil, "TwintopInsanityBar: DefineClass '" .. className .. "' has no archetype for spec '" .. entry.specName .. "'")
 
+		local secondary = declaration.secondary or archetype.secondary
 		---@class TRB.Templates.SpecDefinition
 		local spec = {
 			entry = entry,
 			archetype = archetype,
+			variables = NameResourceVariables(archetype, declaration.castingLabel),
+			secondaryVariables = NameSecondaryVariables(secondary),
 			specPascal = entry.specLocaleKey:sub(#classEntry.classModuleName + 1),
 			fillSpells = declaration.spells,
 			icons = NormalizeIcons(declaration.icons),
@@ -529,12 +584,12 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 			buffs = declaration.buffs,
 			barTextValues = declaration.barTextValues,
 			indicators = declaration.indicators,
-			secondary = declaration.secondary or archetype.secondary,
+			secondary = secondary,
 			bars = declaration.bars or {},
 			thresholdSnowflakes = declaration.thresholdSnowflakes,
 		}
 		-- A buff secondary counts that buff's snapshot, which only a tracked buff has.
-		local secondaryBuff = spec.secondary ~= nil and spec.secondary.buff or nil
+		local secondaryBuff = secondary ~= nil and secondary.buff or nil
 		if secondaryBuff ~= nil then
 			local tracked = false
 			for _, buffKey in ipairs(spec.buffs or {}) do

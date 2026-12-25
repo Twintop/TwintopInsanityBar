@@ -595,6 +595,7 @@ function hooks.afterEvents(ctx)
 		local textColors = specSettings.colors.text
 		if isTemplate and not isDruid and specSettings.overcap ~= nil and textColors.overThreshold ~= nil and textColors.overcap ~= nil then
 			local snapshotData = TRB.Data.snapshotData
+			local thresholdDictionary = TRB.Data.specCache[entry.compositeKey].settings.thresholds.thresholdDictionary
 			local saved = {
 				inCombat = TRB.Data.character.inCombat, thresholdSpells = TRB.Data.cache.thresholdSpells, resource = snapshotData.attributes.resource,
 				overThreshold = textColors.overThreshold.enabled, overcap = textColors.overcap.enabled, targetsA = shared.indicatorColors.driverA.targets,
@@ -602,6 +603,7 @@ function hooks.afterEvents(ctx)
 			}
 			TRB.Data.character.inCombat = true
 			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			thresholdDictionary.driverUsable = { enabled = true }
 			textColors.overThreshold.enabled = true
 			textColors.overcap.enabled = true
 			shared.indicatorColors.driverA.targets = { text = { overThreshold = true } }
@@ -620,6 +622,9 @@ function hooks.afterEvents(ctx)
 			check(label .. ": with an ability usable, the resource starts in its own Over Threshold color", not Has(value, ROW_A) and not Has(value, ROW_B))
 			value = At(0, true, true)
 			check(label .. ": a met row on Over Threshold paints the resource while an ability is usable", Has(value, ROW_A))
+			thresholdDictionary.driverUsable.enabled = false
+			check(label .. ": and not for an ability whose line is off", not Has(At(0, true, true), ROW_A))
+			thresholdDictionary.driverUsable.enabled = true
 			if maxResource > 0 and TRB.Flavor.id == "forever" then
 				-- A gradient row on Current text carries over to Over Threshold text, which the resource paints with here.
 				local gradientTargets = shared.indicatorColors.driverG.targets
@@ -644,6 +649,7 @@ function hooks.afterEvents(ctx)
 			At(0, false, false)
 			TRB.Data.character.inCombat = saved.inCombat
 			TRB.Data.cache.thresholdSpells = saved.thresholdSpells
+			thresholdDictionary.driverUsable = nil
 			snapshotData.attributes.resource = saved.resource
 			textColors.overThreshold.enabled = saved.overThreshold
 			textColors.overcap.enabled = saved.overcap

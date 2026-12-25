@@ -5,7 +5,10 @@ local _, TRB = ...
 
 TRB.Templates.Runtime = {}
 
-local lookupChanged = TRB.Functions.BarText.LookupChanged
+local AudioCues = TRB.Functions.AudioCues
+local BarText = TRB.Functions.BarText
+local lookupChanged = BarText.LookupChanged
+local BarVisibility = TRB.Functions.BarVisibility
 local Bar = TRB.Functions.Bar
 local nodeKeys = Bar.nodeKeys
 local Color = TRB.Functions.Color
@@ -16,21 +19,337 @@ local Threshold = TRB.Functions.Threshold
 -- With secret values, curves decide what overcaps; without them the resource is compared as a plain number.
 local secretValues = TRB.Flavor.secretValues
 
----What Install builds for the player's class, with the hooks its class module may fill.
+---What one bar update works with, handed to the hooks that take it. Each specialization reuses its own.
+---@class TRB.Templates.BarPass
+---@field public currentTime number
+---@field public spells TRB.Classes.SpecializationSpellsBase
+---@field public snapshots table<integer, TRB.Classes.Snapshot>
+---@field public snapshotData TRB.Classes.SnapshotData
+---@field public barGroups table<string, TRB.Classes.BarGroup>
+---@field public specSettings table # the specialization's saved settings
+---@field public settings table # its composed settings, with the globals it uses
+---@field public isStealthed boolean # stealthed, by a buff that counts as stealth too; false for a spec that doesn't care
+---@field public stealthViaBuff boolean # whether such a buff is active
+---@field public conditions table<string, boolean?> # whether each built-in Color Indicator's condition is met; kept between updates
+---@field public colors table<string, table> # bar, border, and background color by color target
+---@field public claimed table<string, table<string, boolean>> # which of those an indicator set
+---@field public gateState TRB.IndicatorGateState
+
+---What Install builds for the player's class, with the hooks its class module may fill. A hook or value set on one of
+---`specs` is that specialization's alone.
 ---@class TRB.Templates.ClassRuntime
 ---@field public classDef TRB.Templates.ClassDefinition
 ---@field public specCache table<string, TRB.Classes.SpecCache>
+---@field public specs table<string, TRB.Templates.SpecRuntime> # keyed by specName
 ---@field public talents TRB.Classes.Talents?
----@field public stance string? # stance the class module last read, matched against a threshold's `stances` set
 ---@field public SwitchSpec fun()
 ---@field public ConstructResourceBar fun(settings: table)
 ---@field public FillSpellData table<string, fun()> # keyed by specName
----@field public CheckClassCharacter fun(spells: TRB.Classes.SpecializationSpellsBase)? # end of CheckCharacter: re-read character values the class module keeps
----@field public UpdateClassSnapshot fun(currentTime: number)? # every bar update: advance the class's own timers
+---@field public LayOutBars fun() # lays out and paints the active specialization's bars again, after what decides their nodes changed
+---@field public stance string? # stance the class module last read, matched against a threshold's `stances` set
+---@field public events string[]? # client events OnEvent gets while the specialization is active and turned on
+---@field public castCostEvents table<string, boolean>? # the cast events that read a mana cast's cost; nil is its start and pushback
+---@field public thresholdAudioTarget string? # the only bar whose threshold lines play their sounds; nil is every bar
+---@field public OnSettingsLoaded fun(settings: table)? # as the bootstrap's hook of that name
+---@field public OnReady fun()? # as the bootstrap's hook of that name
+---@field public InitializeCache fun(cache: TRB.Classes.SpecCache, spells: TRB.Classes.SpecializationSpellsBase)? # a new spec cache: its character defaults, attributes, and snapshots beyond the spec's buffs
+---@field public OnSpecLoaded fun(spells: TRB.Classes.SpecializationSpellsBase)? # SwitchSpec, once the specialization's data is in: start its tracking over
+---@field public OnEvent fun(event: string, ...)? # one of `events`
+---@field public OnSpellCast fun(event: trbSpellCastType, spellId: integer?, ...)? # any of the player's cast events, with the rest of its payload
 ---@field public OnSpellCastSucceeded fun(spellId: integer?, castGuid: string?)? # the player's UNIT_SPELLCAST_SUCCEEDED
+---@field public CheckClassCharacter fun(spells: TRB.Classes.SpecializationSpellsBase)? # end of CheckCharacter: re-read character values the class module keeps
+---@field public GetSecondaryMax fun(spells: TRB.Classes.SpecializationSpellsBase): integer # the secondary bar's maximum, when neither its power nor its declaration says; 0 hides the bar
+---@field public GetBarNodeCount fun(barKey: string, settings: table): integer? # how many nodes a bar shows now, when it isn't its maximum; 0 hides the bar
+---@field public OnBarsBuilding fun(settings: table)? # before the bars are laid out: work out what their node counts read
+---@field public BuildSecondary fun(settings: table, group: TRB.Classes.BarGroup)? # builds the secondary bar's nodes in place of the template
+---@field public OnBarsBuilt fun(settings: table, barGroups: table<string, TRB.Classes.BarGroup>)? # once the bars stand: what the class module draws on them
+---@field public GetClassTextFrame fun(anchor: string): Frame?, boolean?, boolean? # the frame behind a normalized bar text anchor, whether it is enabled, and whether it shows; nothing leaves it to the declaration
+---@field public UpdateClassSnapshot fun(currentTime: number)? # every bar update: advance the class's own timers
+---@field public HasStealthBuff fun(pass: TRB.Templates.BarPass): boolean? # whether a buff counts as stealth right now
+---@field public UpdateClassConditions fun(pass: TRB.Templates.BarPass)? # sets the condition of every built-in Color Indicator that doesn't follow a buff
+---@field public SeedClassColors fun(pass: TRB.Templates.BarPass)? # the unindicated colors that aren't a bar's own settings
+---@field public RefreshThresholdState fun(state: TRB.Classes.ThresholdState, pass: TRB.Templates.BarPass)? # what the spec's threshold snowflakes read
+---@field public IsFlashing fun(pass: TRB.Templates.BarPass): boolean? # whether the resource bar's flash, when it's turned on, applies
+---@field public GetSecondaryCount fun(snapshotData: TRB.Classes.SnapshotData): integer # how many of the secondary bar's nodes are filled, when neither its power nor its buff says
+---@field public GetNodeFill fun(ownColors: table, place: integer, max: integer): table? # a filled secondary node's own color by its place, in place of Penultimate and Final; nil is the bar's
+---@field public PaintSecondary fun(pass: TRB.Templates.BarPass, count: integer)? # draws the secondary bar in place of the template
+---@field public UpdateClassAudio fun(pass: TRB.Templates.BarPass)? # every bar update, hidden bars or not: the class's own audio cues
+---@field public IsOverThreshold fun(settings: table): boolean? # whether the over-threshold text color applies, when it isn't any threshold ability being usable
 ---@field public RefreshClassLookupData fun(lookup: table, lookupLogic: table, prevState: table, activeVars: table?)? # the class's own bar text values
 ---@field public IsValidClassVariable fun(var: string): boolean? # bare checks of the class's own bar text values
 ---@field public HasClassTimers fun(): boolean? # whether a class timer is counting down
+
+---A built-in Color Indicator that follows a buff, the way a bar update reads it.
+---@class TRB.Templates.RuntimeIndicator
+---@field public key string
+---@field public buffKey string
+---@field public buff TRB.Classes.SnapshotBuff # looked up once the snapshots exist
+---@field public stacks integer? # how many of the buff's stacks it takes; nil is any
+---@field public endOf string? # its endOf settings key, for an indicator that is on only while the buff is ending
+
+---A bar text variable with the time left on a tracked buff.
+---@class TRB.Templates.RuntimeTimer
+---@field public variable string
+---@field public buffKey string
+---@field public buff TRB.Classes.SnapshotBuff # looked up once the snapshots exist
+
+---Which of a spec's bar text variables are in use, as of the text it was worked out from.
+---@class TRB.Templates.VariableUse
+---@field public activeVars table<string, boolean>|false|nil # Core's set for that text; false before the first look
+---@field public value boolean
+---@field public max boolean
+---@field public percent boolean
+---@field public casting boolean
+---@field public secondary boolean
+---@field public stealth boolean
+---@field public timers TRB.Templates.RuntimeTimer[]
+
+---@class TRB.Templates.AnchorNode
+---@field public bar string # bar key
+---@field public node integer
+
+---One of a spec's bars that Color Indicators can color.
+---@class TRB.Templates.ColoredBar
+---@field public key string # its colors.bars key
+---@field public target string
+
+---One specialization's side of the runtime. What it doesn't set itself reads through to the class's.
+---@class TRB.Templates.SpecRuntime : TRB.Templates.ClassRuntime
+---@field public spec TRB.Templates.SpecDefinition
+---@field public cache TRB.Classes.SpecCache
+---@field public pass TRB.Templates.BarPass
+---@field public primaryTarget string # what Color Indicators call the resource bar
+---@field public secondaryTarget string # and the secondary bar
+---@field public secondaryColorsKey string? # the colors.bars key of the secondary's colors; nil is colors.comboPoints
+---@field public secondaryBuff TRB.Classes.SnapshotBuff? # the buff whose stacks fill the secondary bar
+---@field public coloredBars TRB.Templates.ColoredBar[]
+---@field public powerTokens table<string, boolean>? # the powers its other bars show
+---@field public indicators TRB.Templates.RuntimeIndicator[]
+---@field public gates table<string, string|string[]|false>? # what each indicator can't be met without; nil when all of them always can be
+---@field public timers TRB.Templates.RuntimeTimer[]
+---@field public timerBuffs TRB.Classes.SnapshotBuff[] # each timer's buff, once
+---@field public use TRB.Templates.VariableUse
+---@field public validVariables table<string, boolean|fun(var: string): boolean?> # bare checks of its bar text variables; the class module may add its own
+---@field public anchorNodes table<string, TRB.Templates.AnchorNode|false> # the node behind each normalized bar text anchor; the class module may add its own
+---@field public barPainters table<string, fun(pass: TRB.Templates.BarPass, group: TRB.Classes.BarGroup)> # draws one of the spec's other bars, by bar key; the class module's own, called while the bar is on
+
+---Whether a cast is showing a cost or gain.
+---@return boolean
+local function IsCastingResource()
+	local casting = TRB.Data.snapshotData.casting
+	return casting.resourceRaw ~= nil and casting.resourceRaw ~= 0
+end
+
+---Whether a variable's logic value is a number above zero.
+---@param var string
+---@return boolean
+local function IsAboveZero(var)
+	local value = TRB.Data.lookupLogic[var]
+	return type(value) == "number" and value > 0
+end
+
+---@return boolean
+local function IsStealthed()
+	return TRB.Data.character.isStealthed == true
+end
+
+---The bare checks of the bar text variables a spec's declaration gives it: a maximum and the secondary count always
+---pass, and the resource only where it can't be secret, while above zero.
+---@param spec TRB.Templates.SpecDefinition
+---@param timers TRB.Templates.RuntimeTimer[]
+---@return table<string, boolean|fun(var: string): boolean?>
+local function BuildValidVariables(spec, timers)
+	local variables = spec.variables
+	local valid = { ["$resourceMax"] = true, [variables.max] = true }
+	if not secretValues then
+		valid["$resource"], valid[variables.value] = IsAboveZero, IsAboveZero
+		if variables.percent ~= nil then
+			valid["$resourcePercent"], valid[variables.percent] = IsAboveZero, IsAboveZero
+		end
+	end
+	if variables.casting ~= nil then
+		valid[variables.casting] = IsCastingResource
+	end
+	if spec.stealth then
+		valid["$inStealth"] = IsStealthed
+	end
+	if spec.secondaryVariables ~= nil then
+		for i, variable in ipairs(spec.secondaryVariables.values) do
+			valid[variable], valid[spec.secondaryVariables.maxes[i]] = true, true
+		end
+	end
+	for _, timer in ipairs(timers) do
+		valid[timer.variable] = function()
+			return timer.buff ~= nil and timer.buff.isActive
+		end
+	end
+	return valid
+end
+
+---The built-in Color Indicators that follow a buff, and what each built-in can't be met without.
+---@param spec TRB.Templates.SpecDefinition
+---@return TRB.Templates.RuntimeIndicator[]
+---@return table<string, string|string[]|false>
+local function BuildIndicators(spec)
+	local indicators, endingIndicators, gates = {}, {}, {}
+	for _, indicator in ipairs(spec.indicators or {}) do
+		local gate = indicator.gate
+		if gate == nil then
+			gate = indicator.buff
+		end
+		if gate ~= true then
+			gates[indicator.key] = gate
+		end
+		if indicator.buff ~= nil then
+			local endOf = indicator.endOf ~= nil and indicator.endOf.key or nil
+			local list = endOf ~= nil and endingIndicators or indicators
+			list[#list + 1] = { key = indicator.key, buffKey = indicator.buff, stacks = indicator.stacks, endOf = endOf }
+		end
+	end
+	-- Reading the time left ends a buff that ran out, so the rows that do so come last.
+	for _, indicator in ipairs(endingIndicators) do
+		indicators[#indicators + 1] = indicator
+	end
+	return indicators, gates
+end
+
+---The bar node behind each bar text anchor a spec's bars declare: a bar's nth anchor is its nth node.
+---@param spec TRB.Templates.SpecDefinition
+---@return table<string, TRB.Templates.AnchorNode|false>
+local function BuildAnchorNodes(spec)
+	local nodes = {
+		Resource = { bar = "primary", node = 1 }, ResourceBar = { bar = "primary", node = 1 },
+		Health = { bar = "health", node = 1 }, HealthBar = { bar = "health", node = 1 },
+	}
+	for _, bar in ipairs(spec.bars) do
+		if bar.maxNodes == 1 then
+			nodes[string.upper(string.sub(bar.key, 1, 1)) .. string.sub(bar.key, 2) .. "Bar"] = { bar = bar.key, node = 1 }
+		end
+	end
+	local descriptor = TRB.Classes.SpecDescriptor:GetByKey(spec.entry.compositeKey)
+	for barKey, anchors in pairs(descriptor ~= nil and descriptor.barTextAnchorFrames or {}) do
+		for i, anchor in ipairs(anchors) do
+			nodes[BarText:NormalizeAnchorKey(anchor.frame)] = { bar = barKey, node = i }
+		end
+	end
+	return nodes
+end
+
+---Builds one specialization's side of a class runtime from what the spec declares.
+---@param runtime TRB.Templates.ClassRuntime
+---@param spec TRB.Templates.SpecDefinition
+---@return TRB.Templates.SpecRuntime
+local function NewSpecRuntime(runtime, spec)
+	local primaryTarget = spec.archetype.colorTarget or "resourceBar"
+	local secondaryTarget = spec.secondary ~= nil and spec.secondary.colorTarget or "comboPointsBar"
+	local colors, claimed = { [primaryTarget] = {} }, { [primaryTarget] = {} }
+	if spec.secondary ~= nil then
+		colors[secondaryTarget], claimed[secondaryTarget] = {}, {}
+	end
+	local coloredBars, powerTokens = {}, {}
+	for _, bar in ipairs(spec.bars) do
+		if bar.colorTarget ~= nil then
+			coloredBars[#coloredBars + 1] = { key = bar.key, target = bar.colorTarget }
+			colors[bar.colorTarget], claimed[bar.colorTarget] = {}, {}
+		end
+		if bar.powerToken ~= nil then
+			powerTokens[bar.powerToken] = true
+		end
+	end
+	local indicators, gates = BuildIndicators(spec)
+
+	local timers = {}
+	for _, value in ipairs(spec.barTextValues ~= nil and spec.barTextValues() or {}) do
+		if value.timer ~= nil then
+			timers[#timers + 1] = { variable = value.variable, buffKey = value.timer }
+		end
+	end
+
+	local secondaryTraits = spec.secondary ~= nil and spec.secondary.descriptor or nil
+	return setmetatable({
+		spec = spec,
+		cache = TRB.Classes.SpecCache:New(),
+		pass = {
+			isStealthed = false,
+			stealthViaBuff = false,
+			-- With secret values the overcap curve decides, and nothing but stealth ever turns the row off.
+			conditions = { borderStealth = false, borderOvercap = secretValues == true },
+			colors = colors,
+			claimed = claimed,
+			gateState = Color:NewIndicatorGateState(),
+		},
+		primaryTarget = primaryTarget,
+		secondaryTarget = secondaryTarget,
+		secondaryColorsKey = secondaryTraits ~= nil and secondaryTraits.colorsBarKey or nil,
+		coloredBars = coloredBars,
+		powerTokens = next(powerTokens) ~= nil and powerTokens or nil,
+		indicators = indicators,
+		gates = next(gates) ~= nil and gates or nil,
+		timers = timers,
+		timerBuffs = {},
+		use = { activeVars = false, timers = {} },
+		validVariables = BuildValidVariables(spec, timers),
+		anchorNodes = BuildAnchorNodes(spec),
+		barPainters = {},
+	}, { __index = runtime }) --[[@as TRB.Templates.SpecRuntime]]
+end
+
+---Looks up the snapshot buffs a spec's indicators, timers, and secondary bar follow, which stay the same from here on.
+---@param active TRB.Templates.SpecRuntime
+local function ResolveTrackedBuffs(active)
+	local spells, snapshots = active.cache.spellsData.spells, active.cache.snapshotData.snapshots
+	local secondary = active.spec.secondary
+	if secondary ~= nil and secondary.buff ~= nil then
+		active.secondaryBuff = snapshots[spells[secondary.buff].id].buff
+	end
+	for _, indicator in ipairs(active.indicators) do
+		indicator.buff = snapshots[spells[indicator.buffKey].id].buff
+	end
+	local timerBuffs = wipe(active.timerBuffs)
+	for _, timer in ipairs(active.timers) do
+		timer.buff = snapshots[spells[timer.buffKey].id].buff
+		if not tContains(timerBuffs, timer.buff) then
+			timerBuffs[#timerBuffs + 1] = timer.buff
+		end
+	end
+end
+
+---Whether the bar text in use has any of these variables. Until that is known, it may.
+---@param activeVars table<string, boolean>?
+---@param variables string[]
+---@return boolean
+local function IsAnyInUse(activeVars, variables)
+	if not activeVars then
+		return true
+	end
+	for _, variable in ipairs(variables) do
+		if activeVars[variable] then
+			return true
+		end
+	end
+	return false
+end
+
+---Works out which of a spec's variables the bar text in use has.
+---@param active TRB.Templates.SpecRuntime
+---@param activeVars table<string, boolean>?
+local function ResolveVariableUse(active, activeVars)
+	local spec, use = active.spec, active.use
+	local variables, secondary = spec.variables, spec.secondaryVariables
+	use.activeVars = activeVars
+	use.value = IsAnyInUse(activeVars, { variables.value, "$resource" })
+	use.max = IsAnyInUse(activeVars, { variables.max, "$resourceMax" })
+	use.percent = variables.percent ~= nil and IsAnyInUse(activeVars, { variables.percent, "$resourcePercent" })
+	use.casting = variables.casting ~= nil and IsAnyInUse(activeVars, { variables.casting })
+	use.secondary = secondary ~= nil and (IsAnyInUse(activeVars, secondary.values) or IsAnyInUse(activeVars, secondary.maxes))
+	use.stealth = spec.stealth == true and IsAnyInUse(activeVars, { "$inStealth" })
+	wipe(use.timers)
+	for _, timer in ipairs(active.timers) do
+		if IsAnyInUse(activeVars, { timer.variable }) then
+			use.timers[#use.timers + 1] = timer
+		end
+	end
+end
 
 ---Installs the runtime for one class and registers it with the bootstrap. Call only from the module of
 ---the player's class (the class file returns early otherwise).
@@ -42,19 +361,26 @@ function TRB.Templates.Runtime:Install(className)
 	TRB.Functions.Class = TRB.Functions.Class or {}
 
 	---@class TRB.Templates.ClassRuntime
-	local runtime = { classDef = classDef, specCache = {}, talents = nil, FillSpellData = {} }
+	local runtime = { classDef = classDef, specCache = {}, specs = {}, talents = nil, FillSpellData = {} }
 	local specCache = runtime.specCache
+	---@type table<integer, TRB.Templates.SpecRuntime>
+	local specsById = {}
 	for _, spec in ipairs(classDef.specOrder) do
-		specCache[spec.entry.compositeKey] = TRB.Classes.SpecCache:New()
+		local specRuntime = NewSpecRuntime(runtime, spec)
+		runtime.specs[spec.entry.specName] = specRuntime
+		specsById[spec.entry.specId] = specRuntime
+		specCache[spec.entry.compositeKey] = specRuntime.cache
 	end
 	TRB.Data.specCache = specCache
+	-- Whether the resource's maximum can't be compared; read again with the character.
+	local isMaxSecret = false
 
 	Global_TwintopResourceBar = {}
 
-	---The active spec's template definition, or nil while the character has no spec yet.
-	---@return TRB.Templates.SpecDefinition?
-	local function ActiveSpec()
-		return classDef.specsById[TRB.Data.character.specId]
+	---The active specialization's runtime, or nil while the character has no spec yet.
+	---@return TRB.Templates.SpecRuntime?
+	local function Active()
+		return specsById[TRB.Data.character.specId]
 	end
 
 	local function FillSpecializationCache()
@@ -84,6 +410,11 @@ function TRB.Templates.Runtime:Install(className)
 				snapshots[spell.id] = TRB.Classes.Snapshot:New(spell, nil, spell.attributes.simpleBuff)
 			end
 			cache.barTextVariables = { icons = {}, values = {} }
+			local specRuntime = runtime.specs[spec.entry.specName]
+			if specRuntime.InitializeCache ~= nil then
+				specRuntime.InitializeCache(cache, cache.spellsData.spells)
+			end
+			ResolveTrackedBuffs(specRuntime)
 		end
 	end
 
@@ -107,16 +438,39 @@ function TRB.Templates.Runtime:Install(className)
 	end
 
 	---The secondary bar's filled node count: its buff's stacks, or its power.
-	---@param spec TRB.Templates.SpecDefinition
+	---@param active TRB.Templates.SpecRuntime
 	---@param snapshotData TRB.Classes.SnapshotData
 	---@return integer
-	local function GetSecondaryCount(spec, snapshotData)
-		local buffKey = spec.secondary.buff
-		if buffKey == nil then
+	local function GetSecondaryCount(active, snapshotData)
+		if active.GetSecondaryCount ~= nil then
+			return active.GetSecondaryCount(snapshotData)
+		end
+		local buff = active.secondaryBuff
+		if buff == nil then
 			return snapshotData.attributes.resource2 or 0
 		end
-		local buff = snapshotData.snapshots[TRB.Data.spellsData.spells[buffKey].id].buff
 		return buff.isActive and buff.applications or 0
+	end
+
+	---The secondary bar's maximum, which its buff or a power the client doesn't report leaves to its declaration.
+	---@param active TRB.Templates.SpecRuntime
+	---@param secondary TRB.Templates.ArchetypeSecondary
+	---@return integer
+	local function GetSecondaryMax(active, secondary)
+		if active.GetSecondaryMax ~= nil then
+			return active.GetSecondaryMax(active.cache.spellsData.spells)
+		end
+		local max = secondary.powerType ~= nil and UnitPowerMax("player", secondary.powerType) or 0
+		return max > 0 and max or secondary.maxNodes
+	end
+
+	---How many nodes the secondary bar shows now.
+	---@param active TRB.Templates.SpecRuntime
+	---@param secondary TRB.Templates.ArchetypeSecondary
+	---@param settings table
+	---@return integer
+	local function GetSecondaryNodeCount(active, secondary, settings)
+		return active.GetBarNodeCount ~= nil and active.GetBarNodeCount("secondary", settings) or TRB.Data.character.maxResource2 or secondary.maxNodes
 	end
 
 	-- The secondary bar's talent gate the current layout was built with; nil until the bar is first built.
@@ -132,19 +486,19 @@ function TRB.Templates.Runtime:Install(className)
 	end
 
 	---Lays the bars out again when a buff secondary's talent gate opens or closes.
-	---@param spec TRB.Templates.SpecDefinition
-	local function RefreshSecondaryGate(spec)
+	---@param active TRB.Templates.SpecRuntime
+	local function RefreshSecondaryGate(active)
 		local hidden = Bar:IsBarTalentGatedHidden("secondary")
 		if hidden == secondaryGateHidden then
 			return
 		end
 		secondaryGateHidden = hidden
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-		local sharedSettings = specCache[spec.entry.compositeKey].settings
+		local sharedSettings = active.cache.settings
 		if barGroups ~= nil and sharedSettings ~= nil then
 			Bar:ApplyBarGroupsLayout(sharedSettings, barGroups)
 		end
-		TRB.Functions.BarVisibility:MarkDirty()
+		BarVisibility:MarkDirty()
 	end
 
 	local function ConstructResourceBar(settings)
@@ -152,9 +506,13 @@ function TRB.Templates.Runtime:Install(className)
 		if not TRB.Data.specSupported then
 			return
 		end
-		local spec = ActiveSpec()
-		if spec == nil then
+		local active = Active()
+		if active == nil then
 			return
+		end
+		local secondary = active.spec.secondary
+		if active.OnBarsBuilding ~= nil then
+			active.OnBarsBuilding(settings)
 		end
 
 		if barGroups and barGroups.primary then
@@ -171,20 +529,38 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		if barGroups and barGroups.secondary then
-			if spec.secondary ~= nil then
-				local maxNodes = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				barGroups.secondary:RebuildNodes(maxNodes, settings)
+			if active.BuildSecondary ~= nil then
+				active.BuildSecondary(settings, barGroups.secondary)
 			else
-				barGroups.secondary:Hide()
+				local nodeCount = secondary ~= nil and GetSecondaryNodeCount(active, secondary, settings) or 0
+				if nodeCount > 0 then
+					barGroups.secondary:RebuildNodes(nodeCount, settings)
+				else
+					barGroups.secondary:Hide()
+				end
 			end
 		end
 		secondaryGateHidden = Bar:IsBarTalentGatedHidden("secondary")
+		if barGroups and active.OnBarsBuilt ~= nil then
+			active.OnBarsBuilt(settings, barGroups)
+		end
 
 		TRB.Functions.Class:CheckCharacter()
 		-- Make sure bar visibility and bar text are updated immediately.
 		TRB.Functions.Class:TriggerResourceBarUpdates()
 	end
 	runtime.ConstructResourceBar = ConstructResourceBar
+
+	function runtime.LayOutBars()
+		local active = Active()
+		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+		local settings = active ~= nil and active.cache.settings or nil
+		if barGroups ~= nil and settings ~= nil then
+			Bar:ApplyBarGroupsLayout(settings, barGroups)
+			Bar:ApplyBarGroupsAppearance(settings, barGroups)
+		end
+		BarVisibility:MarkDirty()
+	end
 
 	---Whether the resource is at or above the spec's overcap threshold, where it can be compared.
 	---@param spec TRB.Templates.SpecDefinition
@@ -196,153 +572,224 @@ function TRB.Templates.Runtime:Install(className)
 			and TRB.Data.snapshotData.attributes.resource >= Color:GetOvercapThreshold(specSettings.overcap, maxResource)
 	end
 
+	---Whether the character has the ability a threshold line is for.
+	---@param spell TRB.Classes.SpellThreshold
+	---@return boolean?
+	local function HasThresholdAbility(spell)
+		if TRB.Flavor.thresholdsRequireKnown then
+			return spell:IsKnown() and (not spell.isTalent or runtime.talents:IsTalentActive(spell))
+		end
+		local talent = runtime.talents.talents[spell.id]
+		return spell.baseline or (talent ~= nil and talent:IsActive())
+	end
+
 	---Whether any enabled threshold ability can be cast right now, for the over-threshold text color.
-	---@param specCacheSettings table
+	---@param settings table
 	---@return boolean
-	local function AnyThresholdUsable(specCacheSettings)
-		local dictionary = specCacheSettings.thresholds.thresholdDictionary
+	local function AnyThresholdUsable(settings)
+		local dictionary = settings.thresholds.thresholdDictionary
 		for _, spell in ipairs(TRB.Data.cache.thresholdSpells--[=[@as TRB.Classes.SpellThreshold[]]=]) do
 			local dictEntry = dictionary[spell.settingKey]
-			if (dictEntry == nil or dictEntry.enabled == true) and spell:IsKnown()
-				and (not spell.isTalent or runtime.talents:IsTalentActive(spell)) and spell:IsUsable() then
+			if dictEntry ~= nil and dictEntry.enabled == true and HasThresholdAbility(spell) and spell:IsUsable() then
 				return true
 			end
 		end
 		return false
 	end
 
-	---Refreshes lookup/lookupLogic for the archetype's variables: $resource and its named alias, the
-	---max and percent forms, $casting, and the secondary resource when the spec has one.
+	---$casting's text: abbreviated like the resource, or in whole points the way its archetype drops decimals.
+	---@param archetype TRB.Templates.Archetype
+	---@param settings table
+	---@param amount number
+	---@return string|number
+	local function FormatCasting(archetype, settings, amount)
+		if archetype.points == nil then
+			return TRB.Functions.String:ConvertToAbbreviatedNumber(amount)
+		elseif archetype.points == "round" then
+			return string.format("%.0f", amount)
+		end
+		-- No more decimals than the resource itself has.
+		local decimals = math.min(settings.precision.resource, math.log10(TRB.Data.resourceFactor or 1))
+		return TRB.Functions.Number:RoundTo(amount, decimals, "floor")
+	end
+
+	---Refreshes the resource's value, maximum, and percent, each with its $resource alias.
+	---@param active TRB.Templates.SpecRuntime
+	---@param use TRB.Templates.VariableUse
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshResourceLookupData(active, use, lookup, lookupLogic, prevState)
+		local spec, settings = active.spec, active.cache.settings
+		local archetype, variables = spec.archetype, spec.variables
+		local character, snapshotData = TRB.Data.character, TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+		local textColors = settings.colors.text
+		local currentColor = Color:GetResolvedTextColor("current", textColors.current.color)
+
+		-- The live value's text takes the overcap color, when one applies, in place of currentColor.
+		local overcapColor, curveColor = nil, nil
+		if archetype.overcap ~= nil and character.inCombat then
+			if textColors.overThreshold ~= nil and textColors.overThreshold.enabled and (active.IsOverThreshold or AnyThresholdUsable)(settings) then
+				currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
+			end
+			if textColors.overcap ~= nil and textColors.overcap.enabled and not (spec.stealth and character.isStealthed == true) then
+				-- The raw settings: the spec cache's composed copy carries no overcap threshold.
+				local specSettings = TRB.Data.settings[className][spec.entry.specName]
+				if secretValues then
+					local overcapCurve = Color:BuildOvercapTextCurve(specSettings, currentColor, "overcap", textColors.overcap.color)
+					if overcapCurve ~= nil then
+						curveColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
+					end
+				elseif IsOvercapped(spec, specSettings) then
+					overcapColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
+				end
+			end
+		end
+		local valueColor = overcapColor or currentColor
+
+		if use.value then
+			local variable = variables.value
+			local resource = snapshotData.attributes.resourceModified
+			lookupLogic["$resource"], lookupLogic[variable] = resource, resource
+			local resourceFormatted
+			if archetype.points ~= nil then
+				resourceFormatted = snapshotData.formatted.resource or ""
+			else
+				resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
+			end
+			if lookupChanged(prevState, variable, resourceFormatted, valueColor, curveColor ~= nil) then
+				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(resourceFormatted) or Color:WrapText(valueColor, resourceFormatted)
+				lookup["$resource"], lookup[variable] = formatted, formatted
+			end
+		end
+
+		if use.max then
+			local max = character.maxResourceUnmodified
+			lookupLogic["$resourceMax"], lookupLogic[variables.max] = max, max
+			if archetype.points ~= nil then
+				lookup["$resourceMax"], lookup[variables.max] = max, max
+			elseif lookupChanged(prevState, variables.max, max, currentColor) then
+				local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(max))
+				lookup["$resourceMax"], lookup[variables.max] = formatted, formatted
+			end
+		end
+
+		if use.percent then
+			local percent = UnitPowerPercent("player", archetype.powerType)
+			lookupLogic["$resourcePercent"], lookupLogic[variables.percent] = percent, percent
+			local percentFormatted = snapshotData.formatted.resourcePercent or ""
+			if lookupChanged(prevState, variables.percent, percentFormatted, valueColor, curveColor ~= nil) then
+				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(percentFormatted) or Color:WrapText(valueColor, percentFormatted)
+				lookup["$resourcePercent"], lookup[variables.percent] = formatted, formatted
+			end
+		end
+	end
+
+	---Refreshes $casting, what the cast under way costs or generates.
+	---@param active TRB.Templates.SpecRuntime
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshCastingLookupData(active, lookup, lookupLogic, prevState)
+		local archetype, settings = active.spec.archetype, active.cache.settings
+		local textColors = settings.colors.text
+		local casting = TRB.Data.snapshotData.casting.resourceFinal
+		lookupLogic["$casting"] = casting
+		local castingColor
+		-- Not every spec has a Spending color of its own; Use Global text colors supplies one.
+		if archetype.points ~= nil and casting < 0 and textColors.spending ~= nil then
+			castingColor = Color:GetResolvedTextColor("spending", textColors.spending.color)
+		else
+			castingColor = Color:GetResolvedTextColor("casting", textColors.casting.color)
+		end
+		if lookupChanged(prevState, "$casting", casting, castingColor) then
+			lookup["$casting"] = Color:WrapText(castingColor, FormatCasting(archetype, settings, casting))
+		end
+	end
+
+	---Refreshes the secondary bar's variables: how many of its nodes are filled, and how many it has.
+	---@param active TRB.Templates.SpecRuntime
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshSecondaryLookupData(active, lookup, lookupLogic, prevState)
+		local variables = active.spec.secondaryVariables --[[@as TRB.Templates.SecondaryVariables]]
+		local values, maxes = variables.values, variables.maxes
+		local count = GetSecondaryCount(active, TRB.Data.snapshotData)
+		local max = TRB.Data.character.maxResource2 or active.spec.secondary.maxNodes
+		local isCountChanged = lookupChanged(prevState, values[1], count)
+		local isMaxChanged = lookupChanged(prevState, maxes[1], max)
+		for i = 1, #values do
+			lookupLogic[values[i]], lookupLogic[maxes[i]] = count, max
+			if isCountChanged then
+				lookup[values[i]] = tostring(count)
+			end
+			if isMaxChanged then
+				lookup[maxes[i]] = tostring(max)
+			end
+		end
+	end
+
+	---Refreshes the variables with the time left on a tracked buff.
+	---@param timers TRB.Templates.RuntimeTimer[]
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshTimerLookupData(timers, lookup, lookupLogic, prevState)
+		local currentTime = GetTime()
+		for i = 1, #timers do
+			local variable = timers[i].variable
+			local remaining = timers[i].buff:GetRemainingTime(currentTime)
+			lookupLogic[variable] = remaining
+			if lookupChanged(prevState, variable, remaining) then
+				lookup[variable] = BarText:TimerPrecision(remaining)
+			end
+		end
+	end
+
+	---Refreshes lookup/lookupLogic for the variables the active spec declares, then the class module's own.
 	local function RefreshLookupData()
-		local spec = ActiveSpec()
-		if spec == nil then
+		local active = Active()
+		if active == nil then
 			return
 		end
-		local sharedSettings = specCache[spec.entry.compositeKey].settings
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local archetype = spec.archetype
-		local variable = "$" .. archetype.variable
-
 		local prevState = TRB.Data.prevLookupState or {}
 		local lookup = TRB.Data.lookup or {}
 		local lookupLogic = TRB.Data.lookupLogic or {}
 		local activeVars = TRB.Data.activeVariables
-
-		if not activeVars or activeVars[variable] or activeVars["$resource"] or activeVars["$casting"]
-			or activeVars[variable .. "Max"] or activeVars["$resourceMax"]
-			or activeVars[variable .. "Percent"] or activeVars["$resourcePercent"] then
-			local normalizedResource = snapshotData.attributes.resourceModified
-			local textColors = sharedSettings.colors.text
-			local currentColor = Color:GetResolvedTextColor("current", textColors.current.color)
-			local castingColor = Color:GetResolvedTextColor("casting", textColors.casting.color)
-			local castingResource = snapshotData.casting.resourceFinal
-			local resourcePercent = UnitPowerPercent("player", archetype.powerType)
-
-			-- The live value's text takes the overcap color, when one applies, in place of currentColor.
-			local overcapColor, curveColor = nil, nil
-			if archetype.overcap ~= nil and TRB.Data.character.inCombat then
-				if textColors.overThreshold.enabled and AnyThresholdUsable(sharedSettings) then
-					currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
-				end
-				if textColors.overcap.enabled and not (spec.stealth and TRB.Data.character.isStealthed == true) then
-					-- The raw settings: the spec cache's composed copy carries no overcap threshold.
-					local specSettings = TRB.Data.settings[className][spec.entry.specName]
-					if secretValues then
-						local overcapCurve = Color:BuildOvercapTextCurve(specSettings, currentColor, "overcap", textColors.overcap.color)
-						if overcapCurve ~= nil then
-							curveColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
-						end
-					elseif IsOvercapped(spec, specSettings) then
-						overcapColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
-					end
-				end
-			end
-			local valueColor = overcapColor or currentColor
-
-			lookupLogic["$resource"] = normalizedResource
-			lookupLogic[variable] = normalizedResource
-			lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
-			lookupLogic[variable .. "Max"] = TRB.Data.character.maxResourceUnmodified
-			lookupLogic["$resourcePercent"] = resourcePercent
-			lookupLogic[variable .. "Percent"] = resourcePercent
-			lookupLogic["$casting"] = castingResource
-
-			local resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
-			if lookupChanged(prevState, variable, resourceFormatted, valueColor, curveColor ~= nil) then
-				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(resourceFormatted) or Color:WrapText(valueColor, resourceFormatted)
-				lookup[variable] = formatted
-				lookup["$resource"] = formatted
-			end
-			if lookupChanged(prevState, variable .. "Max", TRB.Data.character.maxResourceUnmodified, currentColor) then
-				local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
-				lookup[variable .. "Max"] = formatted
-				lookup["$resourceMax"] = formatted
-			end
-			local percentFormatted = snapshotData.formatted.resourcePercent or ""
-			if lookupChanged(prevState, variable .. "Percent", percentFormatted, valueColor, curveColor ~= nil) then
-				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(percentFormatted) or Color:WrapText(valueColor, percentFormatted)
-				lookup[variable .. "Percent"] = formatted
-				lookup["$resourcePercent"] = formatted
-			end
-			if lookupChanged(prevState, "$casting", castingResource, castingColor) then
-				lookup["$casting"] = Color:WrapText(castingColor, TRB.Functions.String:ConvertToAbbreviatedNumber(castingResource))
-			end
+		local use = active.use
+		-- Core makes a new set whenever the bar text in use changes.
+		if use.activeVars ~= activeVars then
+			ResolveVariableUse(active, activeVars)
 		end
 
-		local secondary = spec.secondary
-		if secondary ~= nil and secondary.variable ~= nil then
-			local secondaryVariable = "$" .. secondary.variable
-			if not activeVars or activeVars[secondaryVariable] or activeVars[secondaryVariable .. "Max"] then
-				local current = snapshotData.attributes.resource2 or 0
-				local max = TRB.Data.character.maxResource2 or secondary.maxNodes
-				lookupLogic[secondaryVariable] = current
-				lookupLogic[secondaryVariable .. "Max"] = max
-				if lookupChanged(prevState, secondaryVariable, current) then
-					lookup[secondaryVariable] = tostring(current)
-				end
-				if lookupChanged(prevState, secondaryVariable .. "Max", max) then
-					lookup[secondaryVariable .. "Max"] = tostring(max)
-				end
-			end
+		if use.value or use.max or use.percent then
+			RefreshResourceLookupData(active, use, lookup, lookupLogic, prevState)
 		end
-
-		if spec.stealth and (not activeVars or activeVars["$inStealth"]) then
+		if use.casting then
+			RefreshCastingLookupData(active, lookup, lookupLogic, prevState)
+		end
+		if use.secondary then
+			RefreshSecondaryLookupData(active, lookup, lookupLogic, prevState)
+		end
+		if use.timers[1] ~= nil then
+			RefreshTimerLookupData(use.timers, lookup, lookupLogic, prevState)
+		end
+		if use.stealth then
 			lookup["$inStealth"] = ""
 			lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
 		end
 
-		if runtime.RefreshClassLookupData ~= nil then
-			runtime.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
+		if active.RefreshClassLookupData ~= nil then
+			active.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
 		end
 
 		TRB.Data.lookup = lookup
 		TRB.Data.lookupLogic = lookupLogic
 	end
 
-	local function UpdateSnapshot()
-		if runtime.UpdateClassSnapshot ~= nil then
-			runtime.UpdateClassSnapshot(GetTime())
-		end
-	end
-
-	-- Reused per-tick scratch tables so UpdateResourceBar allocates nothing.
-	local scratch = {
-		conditionMap = {}, barColors = {}, barColorMap = {}, comboPointColors = {}, comboPointNodeColors = {},
-		claimed = { comboPointsBar = {} },
-	}
-
-	-- Each spec's built-in indicators by the buff they follow, which they can't be met without.
-	local indicatorGates = {}
-	for _, spec in ipairs(classDef.specOrder) do
-		if spec.indicators ~= nil then
-			local gates = {}
-			for _, indicator in ipairs(spec.indicators) do
-				gates[indicator.key] = indicator.buff
-			end
-			indicatorGates[spec] = gates
-		end
-	end
-	local indicatorGateState = Color:NewIndicatorGateState()
+	-- Reused for every secondary node drawn, so an update allocates nothing.
+	local nodeColors = {}
 
 	local thresholdBar = TRB.Classes.ThresholdBar:New()
 	local thresholdState = TRB.Classes.ThresholdState:New()
@@ -360,7 +807,201 @@ function TRB.Templates.Runtime:Install(className)
 		return 0
 	end
 
-	local function UpdateResourceBar()
+	---Refills a color target with its bar's own colors.
+	---@param target table
+	---@param fill table? # nil for a bar whose nodes have colors of their own
+	---@param colors table # with the bar's border and background
+	local function SeedColors(target, fill, colors)
+		wipe(target)
+		target.bar = fill
+		target.border = colors.border.color
+		target.background = colors.background.color
+	end
+
+	---The saved colors of the secondary bar.
+	---@param active TRB.Templates.SpecRuntime
+	---@param specSettings table
+	---@return table
+	local function GetSecondaryColors(active, specSettings)
+		if active.secondaryColorsKey ~= nil then
+			return specSettings.colors.bars[active.secondaryColorsKey]
+		end
+		return specSettings.colors.comboPoints
+	end
+
+	---Works out which built-in indicators are on and the colors every indicator leaves the spec's bars with.
+	---@param active TRB.Templates.SpecRuntime
+	---@param pass TRB.Templates.BarPass
+	local function UpdateIndicators(active, pass)
+		local specSettings, conditions = pass.specSettings, pass.conditions
+		if active.spec.stealth or not secretValues then
+			conditions.borderStealth = pass.isStealthed
+			-- Overcap's combat gate is its Only In Combat modifier.
+			conditions.borderOvercap = not pass.isStealthed and (secretValues or IsOvercapped(active.spec, specSettings))
+		end
+		local indicators = active.indicators
+		for i = 1, #indicators do
+			local indicator = indicators[i]
+			local buff = indicator.buff
+			local isMet = buff.isActive
+			if isMet then
+				if indicator.stacks ~= nil then
+					isMet = buff.applications >= indicator.stacks
+				elseif indicator.endOf ~= nil then
+					local endOfSettings = specSettings.endOf[indicator.endOf]
+					isMet = endOfSettings.enabled ~= false and buff:GetRemainingTime(pass.currentTime) <= GetEndOfWindow(endOfSettings)
+				end
+			end
+			conditions[indicator.key] = isMet
+		end
+		local unavailable = nil
+		if active.gates ~= nil then
+			unavailable = Color:GetUnavailableIndicators(pass.gateState, active.gates, pass.spells, runtime.talents)
+		end
+		if active.UpdateClassConditions ~= nil then
+			active.UpdateClassConditions(pass)
+		end
+
+		local colors, claimed = pass.colors, pass.claimed
+		if not Color:IsIndicatorPassCurrent(specSettings.colors.shared, conditions, colors, claimed, unavailable) then
+			local ownColors = specSettings.colors
+			SeedColors(colors[active.primaryTarget], ownColors.bar.base, ownColors.bar)
+			if active.spec.secondary ~= nil then
+				local secondaryColors = GetSecondaryColors(active, specSettings)
+				SeedColors(colors[active.secondaryTarget], secondaryColors.base, secondaryColors)
+			end
+			for _, bar in ipairs(active.coloredBars) do
+				SeedColors(colors[bar.target], ownColors.bars[bar.key].bar, ownColors.bars[bar.key])
+			end
+			if active.SeedClassColors ~= nil then
+				active.SeedClassColors(pass)
+			end
+			for _, claims in pairs(claimed) do
+				wipe(claims)
+			end
+			Color:ResolveIndicatorPass(ownColors.shared, colors, claimed)
+		end
+	end
+
+	---Draws the resource bar: its value, colors, cast overlay, and threshold lines.
+	---@param active TRB.Templates.SpecRuntime
+	---@param pass TRB.Templates.BarPass
+	---@param node TRB.Classes.BarNode
+	local function UpdatePrimaryBar(active, pass, node)
+		local archetype, target = active.spec.archetype, active.primaryTarget
+		local settings, colors = pass.settings, pass.colors[target]
+		-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
+		Bar:SetBarNodePrimaryValue(settings, "resource", node, pass.snapshotData.attributes.resource)
+		if archetype.overcap ~= nil then
+			Color:ApplyNodeGradientColors(node, target, colors, Color:GetResolvedGradients(target), archetype.powerType, pass.specSettings.overcap)
+		else
+			Bar:PaintNode(node, target, colors.bar, colors.border, colors.background)
+		end
+		Bar:UpdateCastingResourceOverlay(node, pass.snapshotData, settings)
+
+		-- A secret maximum leaves nothing to place the lines against.
+		if not isMaxSecret and #TRB.Data.cache.thresholdSpells > 0 then
+			local thresholdMax, maxSettings = TRB.Data.character.maxResourceUnmodified, settings.maxResource
+			if maxSettings ~= nil and maxSettings.enabled == true and maxSettings.value > 0 then
+				thresholdMax = math.min(maxSettings.value, thresholdMax)
+			end
+			thresholdBar:Set(node, thresholdMax)
+			thresholdState:Refresh(settings)
+			thresholdState.stance = active.stance
+			thresholdState.stealthViaBuff = pass.stealthViaBuff
+			if active.RefreshThresholdState ~= nil then
+				active.RefreshThresholdState(thresholdState, pass)
+			end
+			thresholdData:Refresh(runtime.talents)
+			Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, active.spec.spellsClass.thresholdSnowflakes)
+		end
+
+		local isFlashing = active.IsFlashing
+		if isFlashing ~= nil then
+			local barColors = pass.specSettings.colors.bar
+			if barColors.flashEnabled and TRB.Data.character.inCombat and isFlashing(pass) then
+				Bar:PulsePrimaryBar(pass.barGroups, barColors)
+			else
+				Bar:ClearPrimaryPulse(pass.barGroups)
+			end
+		end
+	end
+
+	---Draws the secondary bar's nodes, some filled in colors of their own by their place unless an indicator claims the fill.
+	---@param active TRB.Templates.SpecRuntime
+	---@param pass TRB.Templates.BarPass
+	---@param current integer # filled nodes
+	local function UpdateSecondaryBar(active, pass, current)
+		local group, target = pass.barGroups.secondary, active.secondaryTarget
+		local secondary = active.spec.secondary --[[@as TRB.Templates.ArchetypeSecondary]]
+		local specSettings = pass.specSettings
+		local ownColors = GetSecondaryColors(active, specSettings)
+		local max = TRB.Data.character.maxResource2 or secondary.maxNodes
+		local chargedColor = secondary.chargedColor
+		local charged = chargedColor ~= nil and TRB.Functions.Castbar:GetChargedPoints() or nil
+		if Bar:IsGroupHeld(group, max, current, charged) then
+			return
+		end
+		-- An element an indicator owns keeps the indicator's color over the per-point colors.
+		local colors, claimed = pass.colors[target], pass.claimed[target]
+		local gradientTargets = Color:GetResolvedGradients(target)
+		local fillClaimed = claimed.bar or (gradientTargets ~= nil and gradientTargets.bar)
+		local borderClaimed = claimed.border or (gradientTargets ~= nil and gradientTargets.border)
+		local backgroundClaimed = claimed.background or (gradientTargets ~= nil and gradientTargets.background)
+		local sameColor
+		if secondary.sameColorInColors then
+			sameColor = ownColors.sameColor
+		else
+			sameColor = specSettings.comboPoints.sameColor
+		end
+		for x = 1, max do
+			local node = group:GetNode(x)
+			if node then
+				nodeColors.bar = colors.bar
+				nodeColors.border = colors.border
+				nodeColors.background = colors.background
+				if current >= x then
+					Bar:SetBarNodeValue(pass.settings, nodeKeys.comboPoint[x], node, 1, 1)
+					if not fillClaimed then
+						-- One color for all goes by the count, else each node by its own place.
+						local place = sameColor and current or x
+						if active.GetNodeFill ~= nil then
+							nodeColors.bar = active.GetNodeFill(ownColors, place, max) or colors.bar
+						elseif place == max then
+							nodeColors.bar = ownColors.final
+						elseif place == max - 1 then
+							nodeColors.bar = ownColors.penultimate
+						end
+					end
+				else
+					Bar:SetBarNodeValue(pass.settings, nodeKeys.comboPoint[x], node, 0, 1)
+				end
+				if chargedColor ~= nil and charged ~= nil then
+					for _, chargedIndex in ipairs(charged) do
+						if chargedIndex == x then
+							local chargedColors = ownColors[chargedColor.key]
+							if not fillClaimed then
+								nodeColors.bar = chargedColors
+							end
+							if not borderClaimed then
+								nodeColors.border = chargedColors.color
+							end
+							if not backgroundClaimed then
+								-- The charged color's hue at the background's own opacity.
+								nodeColors.background = string.sub(colors.background, 1, 2) .. string.sub(chargedColors.color, 3)
+							end
+							break
+						end
+					end
+				end
+				Color:ApplyNodeGradientColors(node, target, nodeColors, gradientTargets, active.spec.archetype.powerType, specSettings.overcap)
+			end
+		end
+		Bar:HoldGroup(group, max, current, charged)
+	end
+
+	---@param active TRB.Templates.SpecRuntime
+	local function UpdateResourceBar(active)
 		local refreshText = false
 		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
@@ -372,167 +1013,76 @@ function TRB.Templates.Runtime:Install(className)
 		if not (barGroups and barGroups.primary) then
 			return
 		end
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode == nil or TRB.Data.character.maxResource == nil then
+		local primaryNode, character = barGroups.primary:GetNode(1), TRB.Data.character
+		if primaryNode == nil or character.maxResource == nil then
 			return
 		end
-		if snapshotData.attributes == nil or snapshotData.attributes.resource == nil then
-			return
-		end
-		local spec = ActiveSpec()
-		if spec == nil then
+		local attributes = snapshotData.attributes
+		if attributes == nil or attributes.resource == nil then
 			return
 		end
 
-		local specSettings = TRB.Data.settings[className][spec.entry.specName]
-		local specCacheSettings = specCache[spec.entry.compositeKey].settings
-		UpdateSnapshot()
-		-- A secondary its gate hides draws nothing and feeds no audio cue.
-		local secondaryShown = spec.secondary ~= nil and not IsSecondaryGateHidden()
-		local secondaryCount = secondaryShown and GetSecondaryCount(spec, snapshotData) or 0
+		local spec, pass = active.spec, active.pass
+		local specSettings, settings = TRB.Data.settings[className][spec.entry.specName], active.cache.settings
+		local displayBar = specSettings.displayBar
+		pass.currentTime = GetTime()
+		pass.spells, pass.snapshots = TRB.Data.spellsData.spells, snapshotData.snapshots
+		pass.snapshotData, pass.barGroups = snapshotData, barGroups
+		pass.specSettings, pass.settings = specSettings, settings
+		if active.UpdateClassSnapshot ~= nil then
+			active.UpdateClassSnapshot(pass.currentTime)
+		end
+		if spec.stealth then
+			pass.stealthViaBuff = active.HasStealthBuff ~= nil and active.HasStealthBuff(pass) or false
+			pass.isStealthed = pass.stealthViaBuff or character.isStealthed == true
+		end
+		-- A secondary without nodes, or that its gate hides, draws nothing and feeds no audio cue.
+		local secondaryShown = spec.secondary ~= nil and character.maxResource2 ~= 0 and not IsSecondaryGateHidden()
+		local secondaryCount = secondaryShown and GetSecondaryCount(active, snapshotData) or 0
 
-		if snapshotData.attributes.isTracking then
+		if attributes.isTracking then
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
 			-- have their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local sharedColors = specSettings.colors.shared
-			local powerType = spec.archetype.powerType
-			local isStealthed = spec.stealth == true and TRB.Data.character.isStealthed == true
-			local conditionMap = scratch.conditionMap
-			wipe(conditionMap)
-			conditionMap.borderStealth = isStealthed
-			-- Overcap's combat gate is its Only In Combat modifier.
-			conditionMap.borderOvercap = not isStealthed and (secretValues or IsOvercapped(spec, specSettings))
-			local unavailable = nil
-			if spec.indicators ~= nil then
-				local spells = TRB.Data.spellsData.spells
-				unavailable = Color:GetUnavailableIndicators(indicatorGateState, indicatorGates[spec], spells, runtime.talents)
-				for i = 1, #spec.indicators do
-					local indicator = spec.indicators[i]
-					local snapshot = snapshotData.snapshots[spells[indicator.buff].id]
-					local isMet = snapshot ~= nil and snapshot.buff.isActive
-					if isMet and indicator.endOf ~= nil then
-						isMet = snapshot.buff.remaining <= GetEndOfWindow(specSettings.endOf[indicator.endOf.key])
-					end
-					conditionMap[indicator.key] = isMet
-				end
-			end
-			local barColors = scratch.barColors
-			local barColorMap = scratch.barColorMap
-			local comboPointColors = scratch.comboPointColors
-			local claimed = scratch.claimed
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed, unavailable) then
-				wipe(barColors)
-				barColors.bar = specSettings.colors.bar.base
-				barColors.border = specSettings.colors.bar.border.color
-				barColors.background = specSettings.colors.bar.background.color
-				wipe(barColorMap)
-				barColorMap.resourceBar = barColors
-				wipe(comboPointColors)
-				if spec.secondary ~= nil then
-					comboPointColors.bar = specSettings.colors.comboPoints.base
-					comboPointColors.border = specSettings.colors.comboPoints.border.color
-					comboPointColors.background = specSettings.colors.comboPoints.background.color
-					barColorMap.comboPointsBar = comboPointColors
-				end
-				wipe(claimed.comboPointsBar)
-				Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
+			UpdateIndicators(active, pass)
+			if not displayBar.primary.neverShow then
 				refreshText = true
-				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
-				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Color:ApplyNodeGradientColors(primaryNode, "resourceBar", barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
-				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-				local thresholdMax = TRB.Data.character.maxResourceUnmodified
-				-- A secret maximum leaves nothing to place the lines against.
-				if not issecretvalue(thresholdMax) then
-					if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
-						thresholdMax = math.min(specCacheSettings.maxResource.value, thresholdMax)
-					end
-					thresholdBar:Set(primaryNode, thresholdMax)
-					thresholdState:Refresh(specCacheSettings)
-					thresholdState.stance = runtime.stance
-					thresholdData:Refresh(runtime.talents)
-					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, spec.spellsClass.thresholdSnowflakes)
+				UpdatePrimaryBar(active, pass, primaryNode)
+			end
+			if secondaryShown and barGroups.secondary and not displayBar.secondary.neverShow then
+				refreshText = true
+				if active.PaintSecondary ~= nil then
+					active.PaintSecondary(pass, secondaryCount)
+				else
+					UpdateSecondaryBar(active, pass, secondaryCount)
 				end
 			end
-
-			if secondaryShown and barGroups.secondary and not specSettings.displayBar.secondary.neverShow then
-				refreshText = true
-				local comboPointsColors = specSettings.colors.comboPoints
-				local current = secondaryCount
-				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				local chargedColor = spec.secondary.chargedColor
-				local charged = chargedColor ~= nil and TRB.Functions.Castbar:GetChargedPoints() or nil
-				if not Bar:IsGroupHeld(barGroups.secondary, max, current, charged) then
-					-- An element an indicator owns keeps the indicator's color over the per-point colors.
-					local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
-					local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
-					local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
-					local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
-					local nodeColors = scratch.comboPointNodeColors
-					for x = 1, max do
-						local node = barGroups.secondary:GetNode(x)
-						if node then
-							nodeColors.bar = comboPointColors.bar
-							nodeColors.border = comboPointColors.border
-							nodeColors.background = comboPointColors.background
-							if current >= x then
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-								if not fillClaimed then
-									local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-									local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-									if penultimateActive then
-										nodeColors.bar = comboPointsColors.penultimate
-									elseif finalActive then
-										nodeColors.bar = comboPointsColors.final
-									end
-								end
-							else
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
-							end
-							if chargedColor ~= nil and charged ~= nil then
-								for _, chargedIndex in ipairs(charged) do
-									if chargedIndex == x then
-										local chargedColors = comboPointsColors[chargedColor.key]
-										if not fillClaimed then
-											nodeColors.bar = chargedColors
-										end
-										if not borderClaimed then
-											nodeColors.border = chargedColors.color
-										end
-										if not backgroundClaimed then
-											-- The charged color's hue at the background's own opacity.
-											nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
-										end
-										break
-									end
-								end
-							end
-							Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
-						end
-					end
-					Bar:HoldGroup(barGroups.secondary, max, current, charged)
+			for _, bar in ipairs(spec.bars) do
+				local paint, display, group = active.barPainters[bar.key], displayBar[bar.key], barGroups[bar.key]
+				if paint ~= nil and group ~= nil and display ~= nil and not display.neverShow then
+					refreshText = true
+					paint(pass, group)
 				end
 			end
-
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdatePetBars(barGroups, snapshotData, specCacheSettings) or refreshText
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		end
+		-- These keep up while hidden, so a bar that comes back doesn't start from an old value.
+		if not displayBar.health.neverShow then
+			refreshText = true
+			Bar:UpdateHealthBar(barGroups, snapshotData, settings)
+		end
+		refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
+		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, settings) or refreshText
 
 		-- Threshold line sounds (independent of bar visibility)
-		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
+		Threshold:UpdateSpellThresholdAudio(settings, snapshotData, nil, active.thresholdAudioTarget)
 
-		if secondaryShown then
-			TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, spec.secondaryCounterId, secondaryCount)
+		if secondaryShown and spec.secondaryCounterId ~= nil then
+			AudioCues:UpdateCounter(specSettings, snapshotData, spec.secondaryCounterId, secondaryCount)
+		end
+		if active.UpdateClassAudio ~= nil then
+			active.UpdateClassAudio(pass)
 		end
 
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
+		BarText:UpdateResourceBarText(settings, refreshText and attributes.isTracking)
 	end
 
 	local function SwitchSpec()
@@ -542,10 +1092,11 @@ function TRB.Templates.Runtime:Install(className)
 		Character:DisableSpellRangeCheckUpdate()
 		TRB.Data.character.specId = TRB.Flavor.GetSpecializationIndex()
 
-		local spec = ActiveSpec()
-		if spec ~= nil then
-			local cache = specCache[spec.entry.compositeKey]
+		local active = Active()
+		if active ~= nil then
+			local spec, cache = active.spec, active.cache
 			cache.talents:GetTalents()
+			runtime.talents = cache.talents
 			runtime.FillSpellData[spec.entry.specName]()
 			Character:LoadFromSpecializationCache(cache)
 
@@ -562,12 +1113,14 @@ function TRB.Templates.Runtime:Install(className)
 			end
 			TRB.Data.lookup = lookup
 			TRB.Data.lookupLogic = {}
+			if active.OnSpecLoaded ~= nil then
+				active.OnSpecLoaded(cache.spellsData.spells)
+			end
 
 			-- CRITICAL: EventRegistration MUST be called BEFORE ConstructResourceBar.
 			TRB.Functions.Class:EventRegistration()
 
 			if TRB.Data.barConstructedForSpec ~= spec.entry.compositeKey then
-				runtime.talents = cache.talents
 				TRB.Data.barConstructedForSpec = spec.entry.compositeKey
 				ConstructResourceBar(cache.settings)
 			end
@@ -603,45 +1156,77 @@ function TRB.Templates.Runtime:Install(className)
 		Character:CheckCharacter()
 		TRB.Data.character.className = className
 
-		local spec = ActiveSpec()
-		if spec == nil then
+		local active = Active()
+		if active == nil then
 			return
 		end
+		local spec = active.spec
 		TRB.Data.character.specName = spec.entry.specName
 		TRB.Data.character.compositeKey = spec.entry.compositeKey
 		TRB.Data.character.maxResource = UnitPowerMax("player", spec.archetype.powerType, true)
 		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", spec.archetype.powerType, false)
+		isMaxSecret = issecretvalue(TRB.Data.character.maxResourceUnmodified)
 
 		local secondary = spec.secondary
 		if secondary ~= nil then
-			local maxSecondary = secondary.powerType ~= nil and UnitPowerMax("player", secondary.powerType) or nil
-			if maxSecondary == nil or maxSecondary == 0 then
-				maxSecondary = secondary.maxNodes
-			end
-			local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-			local sharedSettings = specCache[spec.entry.compositeKey].settings
+			local maxSecondary = GetSecondaryMax(active, secondary)
 			if maxSecondary ~= TRB.Data.character.maxResource2 then
 				TRB.Data.character.maxResource2 = maxSecondary
-				if barGroups and barGroups.secondary and sharedSettings then
-					barGroups.secondary:SetMaxNodes(maxSecondary)
-					barGroups.secondary:Show()
-					Bar:ApplyBarGroupsLayout(sharedSettings, barGroups)
-					Bar:ApplyBarGroupsAppearance(sharedSettings, barGroups)
+				local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+				local group, sharedSettings = barGroups and barGroups.secondary, active.cache.settings
+				if group and sharedSettings then
+					local nodeCount = GetSecondaryNodeCount(active, secondary, sharedSettings)
+					group:SetMaxNodes(nodeCount)
+					-- Core lays out as many nodes as the last rebuild drew.
+					group.lastRebuildNodeCount = nodeCount
+					if nodeCount > 0 then
+						group:Show()
+					else
+						group:Hide()
+					end
+					runtime.LayOutBars()
 				end
 			end
 			if secondary.buff ~= nil then
-				RefreshSecondaryGate(spec)
+				RefreshSecondaryGate(active)
 			end
 		end
 
-		if runtime.CheckClassCharacter ~= nil then
-			runtime.CheckClassCharacter(specCache[spec.entry.compositeKey].spellsData.spells)
+		if active.CheckClassCharacter ~= nil then
+			active.CheckClassCharacter(active.cache.spellsData.spells)
+		end
+	end
+
+	local eventFrame = nil
+
+	---Listens to the client events a specialization's class module asked for, and to no others.
+	---@param active TRB.Templates.SpecRuntime? # nil while the specialization is turned off
+	local function ListenToEvents(active)
+		if eventFrame ~= nil then
+			eventFrame:UnregisterAllEvents()
+		end
+		if active == nil or active.events == nil then
+			return
+		end
+		if eventFrame == nil then
+			eventFrame = CreateFrame("Frame")
+			eventFrame:SetScript("OnEvent", function(_, event, ...)
+				local current = Active()
+				if current ~= nil and current.OnEvent ~= nil then
+					current.OnEvent(event, ...)
+				end
+			end)
+		end
+		for _, event in ipairs(active.events) do
+			eventFrame:RegisterEvent(event)
 		end
 	end
 
 	function TRB.Functions.Class:EventRegistration()
-		local spec = ActiveSpec()
-		if spec ~= nil and TRB.Data.settings.core.enabled[className][spec.entry.specName] == true then
+		local active = Active()
+		local spec = active ~= nil and active.spec or nil
+		if active ~= nil and spec ~= nil and TRB.Data.settings.core.enabled[className][spec.entry.specName] == true then
+			ListenToEvents(active)
 			TRB.Data.specSupported = true
 			TRB.Data.resource = spec.archetype.powerType
 			TRB.Data.resourceFactor = spec.archetype.resourceFactor or 1
@@ -651,10 +1236,10 @@ function TRB.Templates.Runtime:Install(className)
 				TRB.Data.resource2Factor = 1
 			else
 				TRB.Data.resource2 = nil
-				TRB.Data.resource2Id = nil
 			end
-			TRB.Data.additionalPowerTokens = nil
+			TRB.Data.additionalPowerTokens = active.powerTokens
 		else
+			ListenToEvents(nil)
 			TRB.Data.specSupported = false
 			TRB.Data.additionalPowerTokens = nil
 		end
@@ -663,94 +1248,98 @@ function TRB.Templates.Runtime:Install(className)
 	end
 
 	function TRB.Functions.Class:HideResourceBar(force)
-		if not TRB.Functions.BarVisibility:NeedsFullPass(force) then
+		if not BarVisibility:NeedsFullPass(force) then
 			return
 		end
 
 		---@type TRB.Classes.SnapshotData
 		local snapshotData = TRB.Data.snapshotData or TRB.Classes.SnapshotData:New()
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-		local spec = ActiveSpec()
+		local active = Active()
 
-		if spec ~= nil then
-			local sharedSettings
-			if specCache[spec.entry.compositeKey] ~= nil then
-				sharedSettings = specCache[spec.entry.compositeKey].settings
+		if active ~= nil then
+			local sharedSettings = active.cache.settings
+			local secondary = active.spec.secondary
+			local secondaryNodes = secondary ~= nil and GetSecondaryNodeCount(active, secondary, sharedSettings) or nil
+			local hasSecondary = secondaryNodes ~= nil and secondaryNodes > 0 and not IsSecondaryGateHidden()
+			local entries = BarVisibility:BeginEntries()
+			BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
+			BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasSecondary, secondaryNodes, nil)
+			for _, bar in ipairs(active.spec.bars) do
+				local nodeCount = active.GetBarNodeCount ~= nil and active.GetBarNodeCount(bar.key, sharedSettings) or bar.maxNodes
+				local hasBar = nodeCount > 0 and not (bar.talent ~= nil and Bar:IsBarTalentGatedHidden(bar.key))
+				BarVisibility:AddEntry(entries, barGroups and barGroups[bar.key], sharedSettings and sharedSettings.displayBar[bar.key], hasBar, nodeCount, nil)
 			end
-			local hasSecondary = spec.secondary ~= nil and not IsSecondaryGateHidden()
-			local secondaryNodes = spec.secondary ~= nil and (TRB.Data.character.maxResource2 or spec.secondary.maxNodes) or nil
-			local entries = TRB.Functions.BarVisibility:BeginEntries()
-			TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
-			TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasSecondary, secondaryNodes, nil)
-			TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-			TRB.Functions.BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
-			TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
+			BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
+			BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
+			BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
 			if sharedSettings ~= nil then
-				local context = TRB.Functions.BarVisibility:GetGameStateContext(force)
-				TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, sharedSettings)
+				local context = BarVisibility:GetGameStateContext(force)
+				BarVisibility:ProcessBars(context, entries, snapshotData, sharedSettings)
 			else
-				TRB.Functions.BarVisibility:HideAllEntries(entries, snapshotData, nil)
+				BarVisibility:HideAllEntries(entries, snapshotData, nil)
 			end
 		else
-			TRB.Functions.BarVisibility:HideAllBarGroups(snapshotData)
+			BarVisibility:HideAllBarGroups(snapshotData)
 		end
 	end
+
+	-- A cast's cost is read as it starts, and again when pushback moves its end.
+	local defaultCastCostEvents = { UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_DELAYED = true }
 
 	---A resource that casts spend snapshots the cast's cost, for the casting overlay and $casting.
-	---@param event string
+	---@param event trbSpellCastType
 	---@param spellId integer?
-	---@param castGuid string?
-	function TRB.Functions.Class:SpellCast(event, spellId, castGuid)
-		local spec = ActiveSpec()
-		if spec == nil then
+	---@param ... any # the rest of the event's payload
+	function TRB.Functions.Class:SpellCast(event, spellId, ...)
+		local active = Active()
+		if active == nil then
 			return
 		end
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
-			if spec.archetype.castsSpend then
-				snapshotData.casting:SnapshotManaSpell()
-				snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-			end
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" and runtime.OnSpellCastSucceeded ~= nil then
-			runtime.OnSpellCastSucceeded(spellId, castGuid)
+		if active.spec.archetype.castsSpend and (active.castCostEvents or defaultCastCostEvents)[event] then
+			local casting = TRB.Data.snapshotData.casting --[[@as TRB.Classes.SnapshotCasting]]
+			casting:SnapshotManaSpell()
+			casting.resourceFinal = casting.resourceRaw
+		end
+		if event == "UNIT_SPELLCAST_SUCCEEDED" and active.OnSpellCastSucceeded ~= nil then
+			active.OnSpellCastSucceeded(spellId, ...)
+		end
+		if active.OnSpellCast ~= nil then
+			active.OnSpellCast(event, spellId, ...)
 		end
 	end
 
-	-- Logic validity: the max and the secondary count always, $casting while a cast is tracked, and the resource and its
-	-- percent while above zero, unless they can be secret.
-	local castingFn = function()
-		local casting = TRB.Data.snapshotData.casting
-		return casting.resourceRaw ~= nil and casting.resourceRaw ~= 0
-	end
+	---Bare checks of bar text variables, as in {$var}[...].
+	---@param var string
+	---@return boolean
 	function TRB.Functions.Class:IsValidVariableForSpec(var)
-		local valid = TRB.Functions.BarText:IsValidVariableBase(var)
+		local valid = BarText:IsValidVariableBase(var)
 		if valid then return valid end
-		local spec = ActiveSpec()
-		if spec == nil then return false end
-		local variable = "$" .. spec.archetype.variable
-		if var == "$resourceMax" or var == variable .. "Max" then
+		local active = Active()
+		if active == nil then return false end
+		local check = active.validVariables[var]
+		if check == true then
 			return true
-		end
-		if not secretValues and (var == "$resource" or var == variable or var == "$resourcePercent" or var == variable .. "Percent") then
-			local value = TRB.Data.lookupLogic[var]
-			return type(value) == "number" and value > 0
-		end
-		if var == "$casting" then
-			return castingFn() or false
-		end
-		if spec.stealth and var == "$inStealth" then
-			return TRB.Data.character.isStealthed == true
-		end
-		if spec.secondary ~= nil and spec.secondary.variable ~= nil then
-			local secondaryVariable = "$" .. spec.secondary.variable
-			if var == secondaryVariable or var == secondaryVariable .. "Max" then
-				return true
-			end
-		end
-		if runtime.IsValidClassVariable ~= nil then
-			return runtime.IsValidClassVariable(var)
+		elseif check then
+			return check(var) or false
+		elseif active.IsValidClassVariable ~= nil then
+			return active.IsValidClassVariable(var) or false
 		end
 		return false
+	end
+
+	---The bar node behind a bar text anchor: the one a bar declares, else the nth ComboPoint is the secondary's nth node.
+	---@param active TRB.Templates.SpecRuntime
+	---@param anchor string # normalized
+	---@return TRB.Templates.AnchorNode?
+	local function GetAnchorNode(active, anchor)
+		local found = active.anchorNodes[anchor]
+		if found == nil then
+			local index = tonumber(string.match(anchor, "^ComboPoint(%d+)$"))
+			found = index ~= nil and { bar = "secondary", node = index } or false
+			active.anchorNodes[anchor] = found
+		end
+		return found or nil
 	end
 
 	---Gets the Frame for the requested bar text anchor, if the frame is currently enabled and visible.
@@ -761,42 +1350,40 @@ function TRB.Templates.Runtime:Install(className)
 		if not (barGroups and barGroups.primary) then
 			return nil, true, false
 		end
-		local normalized = TRB.Functions.BarText:NormalizeAnchorKey(relativeToFrame or "")
-		if normalized == "Resource" or normalized == "ResourceBar" then
-			local node = barGroups.primary:GetNode(1)
-			if node then
-				return node:GetFrame(), true, barGroups.primary.isVisible and node.isVisible
-			end
+		local active = Active()
+		if active == nil then
 			return nil, true, false
 		end
-		local comboPointPrefix = "ComboPoint"
-		if string.sub(normalized, 1, string.len(comboPointPrefix)) == comboPointPrefix then
-			local index = tonumber(string.sub(normalized, string.len(comboPointPrefix) + 1))
-			if index and barGroups.secondary then
-				local node = barGroups.secondary:GetNode(index)
-				if node then
-					return node:GetFrame(), true, barGroups.secondary.isVisible and node.isVisible
-				end
+		local anchorKey = BarText:NormalizeAnchorKey(relativeToFrame or "")
+		if active.GetClassTextFrame ~= nil then
+			local frame, isEnabled, isVisible = active.GetClassTextFrame(anchorKey)
+			if isEnabled ~= nil then
+				return frame, isEnabled, isVisible == true
 			end
-			return nil, true, false
 		end
-		if normalized == "HealthBar" or normalized == "Health" then
-			if barGroups.health then
-				local node = barGroups.health:GetNode(1)
-				if node then
-					return node:GetFrame(), true, barGroups.health.isVisible and node.isVisible
-				end
-			end
-			return nil, true, false
+		local anchor = GetAnchorNode(active, anchorKey)
+		local group = anchor ~= nil and barGroups[anchor.bar] or nil
+		local node = anchor ~= nil and group ~= nil and group:GetNode(anchor.node) or nil
+		if group ~= nil and node ~= nil then
+			return node:GetFrame(), true, group.isVisible and node.isVisible
 		end
 		return nil, true, false
 	end
 
+	---Whether a timer in the active spec's bar text is counting down.
+	---@return boolean
 	function TRB.Functions.Class:HasActiveTimers()
-		if runtime.HasClassTimers ~= nil then
-			return runtime.HasClassTimers()
+		local active = specsById[TRB.Data.character.specId]
+		if active == nil then
+			return false
 		end
-		return false
+		local timerBuffs = active.timerBuffs
+		for i = 1, #timerBuffs do
+			if timerBuffs[i].isActive then
+				return true
+			end
+		end
+		return active.HasClassTimers ~= nil and active.HasClassTimers() or false
 	end
 
 	function TRB.Functions.Class:TriggerResourceBarUpdates()
@@ -807,19 +1394,20 @@ function TRB.Templates.Runtime:Install(className)
 		if not TRB.Data.specSupported or runtime.talents == nil then
 			return
 		end
-		if ActiveSpec() == nil then
+		local active = specsById[TRB.Data.character.specId]
+		if active == nil then
 			Bar:HideResourceBar(true)
 			return
 		end
-		UpdateResourceBar()
+		UpdateResourceBar(active)
 	end
 
 	-- Learning a spell can open a buff secondary's gate.
 	for _, spec in ipairs(classDef.specOrder) do
 		if spec.secondary ~= nil and spec.secondary.buff ~= nil then
 			local function RefreshActiveSecondaryGate()
-				local active = ActiveSpec()
-				if active ~= nil and active.secondary ~= nil and active.secondary.buff ~= nil and TRB.Data.barConstructedForSpec ~= nil then
+				local active = Active()
+				if active ~= nil and active.secondaryBuff ~= nil and TRB.Data.barConstructedForSpec ~= nil then
 					RefreshSecondaryGate(active)
 				end
 			end
@@ -838,6 +1426,7 @@ function TRB.Templates.Runtime:Install(className)
 		fillSpellData[#fillSpellData + 1] = runtime.FillSpellData[spec.entry.specName]
 	end
 
+	-- The class module fills its hooks after this, so they are read as the bootstrap gets to them.
 	TRB.Functions.Bootstrap:RegisterClassModule({
 		classId = classDef.classId,
 		specCache = specCache,
@@ -845,6 +1434,16 @@ function TRB.Templates.Runtime:Install(className)
 		SwitchSpec = SwitchSpec,
 		ConstructResourceBar = ConstructResourceBar,
 		fillSpellData = fillSpellData,
+		OnSettingsLoaded = function(settings)
+			if runtime.OnSettingsLoaded ~= nil then
+				runtime.OnSettingsLoaded(settings)
+			end
+		end,
+		OnReady = function()
+			if runtime.OnReady ~= nil then
+				runtime.OnReady()
+			end
+		end,
 	})
 
 	TRB.Templates.Runtime.installed = runtime
