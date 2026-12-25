@@ -1,0 +1,148 @@
+-- Checks the shapeshift form watcher and the classes that follow it (harness/README.md).
+local desktop = _G --[[@as table<string, any>]]
+local parity = desktop.require("drivers.parity")
+
+local EVENT = "UPDATE_SHAPESHIFT_FORM"
+
+local hooks = {}
+-- The form the client reports.
+local world = { formId = nil }
+
+function hooks.afterInstall(ctx)
+	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
+	desktop.GetShapeshiftFormID = function() return world.formId end
+end
+
+function hooks.afterLoad(ctx)
+	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup before it finishes.
+	ctx.TRB.Functions.News.Init = function() end
+end
+
+function hooks.afterEvents(ctx)
+	local TRB = ctx.TRB
+	local stubs = ctx.stubs
+	local errors = 0
+	local function check(label, ok, detail)
+		print((ok and "PASS " or "FAIL ") .. label .. ((not ok and detail ~= nil) and (" (" .. tostring(detail) .. ")") or ""))
+		if not ok then
+			errors = errors + 1
+		end
+	end
+
+	TRB.Functions.Bar.UpdateHealthBar = function() end
+	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
+	for i = 1, 20 do
+		local _, timerFailures = stubs.fireEvents("TRB_DRAIN_" .. i, ctx.addonName)
+		if timerFailures == 0 then
+			break
+		end
+	end
+	check("the deferred setup finishes", TRB.Details.addonData.optionsPanelFinished == true)
+
+	-- A copy of the module on its own, with a character table the checks can swap.
+	local loadModule = assert(desktop.loadfile(ctx.addonDir .. "/Core/Functions/Forms.lua"))
+	---@return table Forms
+	---@return table data # Its TRB.Data
+	---@return table addonData
+	local function NewWatcher()
+		local copy = { Functions = {}, Data = { character = {} }, Details = { addonData = { loaded = true } } }
+		loadModule(ctx.addonName, copy)
+		return copy.Functions.Forms, copy.Data, copy.Details.addonData
+	end
+	local ownFrames = #parity.ScriptsOf("Forms.lua", "OnEvent")
+	---The frames copies of the module made, without the addon's own.
+	local function Listeners()
+		return #parity.ScriptsOf("Forms.lua", "OnEvent") - ownFrames
+	end
+	---Reports a form to the newest copy of the module only.
+	local function Fire(formId)
+		world.formId = formId
+		local found = parity.ScriptsOf("Forms.lua", "OnEvent")
+		local newest = found[#found]
+		newest.script(newest.frame, EVENT)
+	end
+	local NAMES = { [1] = "one", [5] = "five", [8] = "five" }
+
+	local Forms, data, addonData = NewWatcher()
+	Forms:SetNames(NAMES, "none")
+	Forms:Refresh()
+	check("With no subscriber it listens to nothing", Listeners() == 0)
+	check("A read without its event names the form", data.character.currentShapeshiftFormId == nil and data.character.currentShapeshiftForm == "none")
+
+	local calls = {}
+	local function Calls()
+		local text = table.concat(calls, " ")
+		wipe(calls)
+		return text
+	end
+	Forms, data, addonData = NewWatcher()
+	Forms:SetNames(NAMES, "none")
+	Forms:OnEvent(function() calls[#calls + 1] = "event" end)
+	Forms:OnChange(function(name, previousName) calls[#calls + 1] = "first:" .. tostring(name) .. "<" .. tostring(previousName) end)
+	Forms:OnChange(function(name) calls[#calls + 1] = "second:" .. tostring(name) end)
+	check("However many subscribe, one frame listens", Listeners() == 1)
+	local listeners = parity.ScriptsOf("Forms.lua", "OnEvent")
+	check("For the form event alone", listeners[#listeners].frame:IsEventRegistered(EVENT))
+
+	Fire(nil)
+	local text = Calls()
+	check("The first event counts as a change, even with no form", text == "first:none<nil second:none event", text)
+	Fire(1)
+	text = Calls()
+	check("A new form runs the change subscribers in order, then the event ones", text == "first:one<none second:one event", text)
+	check("And is kept on the character", data.character.currentShapeshiftFormId == 1 and data.character.currentShapeshiftForm == "one")
+	addonData.loaded = false
+	Fire(5)
+	check("After a failed load, a form event does nothing", Calls() == "" and data.character.currentShapeshiftFormId == 1)
+	addonData.loaded = true
+	Fire(1)
+	text = Calls()
+	check("The same form again runs only the event ones", text == "event", text)
+	Fire(5)
+	Fire(8)
+	text = Calls()
+	check("Two ids with one name are two forms", text == "first:five<one second:five event first:five<five second:five event", text)
+	Fire(99)
+	check("An id without a name takes the default", data.character.currentShapeshiftFormId == 99 and data.character.currentShapeshiftForm == "none")
+	Calls()
+	world.formId = 1
+	Forms:Refresh()
+	text = Calls()
+	check("A read without its event runs only the change subscribers", text == "first:one<none second:one", text)
+	Forms:Refresh()
+	check("And none of them when nothing changed", Calls() == "")
+
+	-- A specialization's cache brings its own character table, which may have no form yet or an old one.
+	world.formId = nil
+	data.character = {}
+	Forms:Refresh()
+	text = Calls()
+	check("A new character table is read again, even with no form", text == "first:none<nil second:none" and data.character.currentShapeshiftForm == "none", text)
+	data.character = { currentShapeshiftFormId = 1, currentShapeshiftForm = "one" }
+	Forms:Refresh()
+	text = Calls()
+	check("So is one that kept an older form", text == "first:none<one second:none" and data.character.currentShapeshiftFormId == nil, text)
+
+	Forms, data = NewWatcher()
+	Forms:OnChange(function(name) calls[#calls + 1] = tostring(name) end)
+	Fire(nil)
+	check("Without names, no form is no change", Calls() == "")
+	Fire(5)
+	Fire(5)
+	text = Calls()
+	check("And a form changes the id alone, once", text == "nil" and data.character.currentShapeshiftFormId == 5 and data.character.currentShapeshiftForm == nil, text)
+
+	-- The classes that follow the form. Only the Skyriding bars listen for it themselves.
+	local followers = {
+		mainline = {},
+		forever = { [5] = true },
+		classic = { [5] = true },
+		tbc = { [5] = true },
+	}
+	local follows = followers[TRB.Flavor.id][ctx.classId] == true
+	check("The addon's watcher listens only for a class that follows the form", ownFrames == (follows and 1 or 0), ownFrames)
+
+	return errors
+end
+
+return hooks

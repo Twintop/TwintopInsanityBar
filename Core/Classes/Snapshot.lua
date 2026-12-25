@@ -725,9 +725,7 @@ TRB.Classes.FormSync.__index = TRB.Classes.FormSync
 function TRB.Classes.FormSync:New(getSnapshot)
 	local instance = setmetatable({}, TRB.Classes.FormSync) --[[@as TRB.Classes.FormSync]]
 	instance.getSnapshot = getSnapshot
-	local frame = CreateFrame("Frame")
-	frame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-	frame:SetScript("OnEvent", function()
+	TRB.Functions.Forms:OnEvent(function()
 		instance:Sync()
 	end)
 	return instance
