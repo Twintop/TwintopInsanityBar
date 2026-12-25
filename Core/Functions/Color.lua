@@ -1482,9 +1482,8 @@ local function BuildPassRows(record, indicatorColors, nodeOrder, gradientOrder)
 	record.derived = derived
 end
 
----Whether the last indicator pass still stands: no row turned on or off, and nothing it read changed. When it doesn't, seed
----the color map and overrides again and call ResolveIndicatorPass. Both tables keep what that pass left in them until the
----next one, so a seed may only read settings, and nothing else may write to them.
+---Whether the last indicator pass still stands; if not, seed the color map and overrides again and call ResolveIndicatorPass.
+---Both keep what that pass left in them until the next one, so a seed may only read settings and nothing else may write to them.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
 ---@param barColorMap table<string, table>? # The map ResolveIndicatorPass is called with
@@ -1786,10 +1785,7 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 		end
 	end
 
-	-- Stash each spec bar's resolved flat end cap color globally, keyed by barKey, so a node can resolve
-	-- its own end cap indicator from (node, barKey) alone without the spec threading its color map through.
-	-- Only the active spec's bars are keyed here, and its barKeys are unique, so there's no cross-spec
-	-- collision. Set per key each call (nil when no flat indicator targets the cap) so stale colors clear.
+	-- Kept by barKey, so a node finds its cap's color without the color map. nil clears what the last pass resolved.
 	if barColorMap ~= nil then
 		local barEndCaps = resolved.barEndCaps
 		if barEndCaps == nil then
@@ -1823,8 +1819,8 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 	record.valid = true
 end
 
----One whole pass, for a spec that seeds its color map on every tick because the seed reads more than settings. While no row
----turns on or off, it only writes the spec's own bar colors again.
+---One whole pass, for a spec that seeds its color map on every tick. While no row turns on or off, it only writes the
+---spec's own bar colors again.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # See IsIndicatorPassCurrent
 ---@param barColorMap table<string, table>? # See ResolveIndicatorPass

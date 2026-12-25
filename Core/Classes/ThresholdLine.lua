@@ -90,7 +90,7 @@ end
 ---Spec-specific threshold behavior handed to `Threshold:UpdateSpellThresholds`.
 ---@class TRB.Classes.ThresholdSnowflakes
 ---@field public spells table<string, fun(line: TRB.Classes.ThresholdLine)>? # By settingKey: replaces the generic rules for a spell flagged `isSnowflake`
----@field public steadySpells table<string, fun(line: TRB.Classes.ThresholdLine)>? # The same, for a rule that reads only its line's cost, usability, tracked cooldown, and bar, settings, and talents. It runs again only once one of them changes
+---@field public steadySpells table<string, fun(line: TRB.Classes.ThresholdLine)>? # The same, for a rule that reads only its line's cost, usability, tracked cooldown, and bar, settings, and talents, so a pass can leave it out while they stand
 ---@field public before table<string, fun(line: TRB.Classes.ThresholdLine): boolean>? # By spell attribute: runs first on a spell that has it; true skips the gates, the snowflake, and the generic rules
 ---@field public finisher fun(line: TRB.Classes.ThresholdLine)? # Runs on every combo point finisher after the max check, before drawing
 ---@field public cooldownColor TRB.Classes.ThresholdCooldownColor? # Colors a line toward the end of its cooldown

@@ -301,8 +301,7 @@ local function CouldShow(visibility)
 	return couldShow, couldShow
 end
 
--- The bars CouldShow holds for, whether every one of them needs gliding, and the composed visibility settings and edit
--- epoch that was found with.
+-- What GetShowableBars last found, with the visibility settings and edit epoch it was found with.
 local showableBars = { keys = {}, needGliding = false, displayBar = nil, epoch = nil }
 
 ---@param displayBar table

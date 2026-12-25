@@ -93,7 +93,7 @@ local barNodeCounter = 0
 ---@field public fillCurve LuaColorCurveObject?
 ---@field public borderCurve LuaColorCurveObject?
 ---@field public backgroundCurve LuaColorCurveObject?
----@field public rowsPass integer? # resolvedIndicators.passVersion those curves were made under, from the rows, colors, and maximum below; nil when something else drew the node since
+---@field public rowsPass integer? # resolvedIndicators.passVersion those curves were made under, from the rows, colors, and maximum below; nil when other curves were drawn since
 ---@field public fillRow table? # The gradient row on each element
 ---@field public borderRow table?
 ---@field public backgroundRow table?
@@ -102,7 +102,8 @@ local barNodeCounter = 0
 ---@field public baseBackground string?
 ---@field public curveMax number? # The maximum of the resource the curves follow
 
----What a multi-node bar was last drawn from as a whole, shared by the group and its nodes. Only Bar:HoldGroup sets the flags.
+---What a multi-node bar was last drawn from as a whole, shared by the group and its nodes. Only Bar:HoldGroup and
+---Bar:SetHeldNodeValue set the flags.
 ---@class TRB.Classes.BarGroup.Hold
 ---@field public valueEpoch integer # The newest valueEpoch among its nodes
 ---@field public painted boolean # Whether every node still wears the colors it was drawn in

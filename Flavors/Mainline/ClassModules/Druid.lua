@@ -358,7 +358,6 @@ local function UpdateResourceValue(powerToken)
 	if read ~= nil then
 		attributes[read.raw] = UnitPower("player", read.powerType, true)
 		attributes[read.modified] = UnitPower("player", read.powerType, false)
-		-- Character's handler for this same event writes the spec resource's percent.
 		if read.powerType == TRB.Data.resource then
 			attributes.resource = attributes[read.raw]
 			attributes.resourceModified = attributes[read.modified]

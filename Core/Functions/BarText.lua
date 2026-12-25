@@ -821,8 +821,7 @@ local maxEngineFailures = 3
 -- What the bar text passes draw from; nil builds it again on the next pass, and with it what every entry last drew.
 ---@type TRB.Classes.BarTextDisplayList?
 local displayList = nil
--- Set when the active variables change, as the shared refreshers skip what nothing shows, or when the lookup tables are
--- replaced: each refresher writes everything again.
+-- Set when the active variables change or the lookup tables are replaced, so each refresher writes everything again.
 local refreshersStale = true
 
 ---Returns true if the value or color has changed for this key, indicating the
@@ -2631,8 +2630,7 @@ end
 
 -- $inCombat's text by combat state; anything else falls back to tostring, as before.
 local inCombatTexts = { [true] = "true", [false] = "false" }
--- What the shared values were last written from, and the tables they went into: the stats and health versions, the speed
--- percent (false before the first), and the combat second.
+-- What the shared values were last written from, and into which tables; speed is false before its first write.
 local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil, speed = false, combatSecond = nil }
 
 -- "%.Nf" strings memoized by precision so per-tick refreshes skip rebuilding them.
@@ -2890,7 +2888,7 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 		lookupLogic["$healthMax"] = attributes.healthMax
 		lookupLogic["$healthPercent"] = attributes.healthPercent
 
-		-- Use pre-formatted strings from event time (see UpdateHealthValues)
+		-- UpdateHealthValues formatted these.
 		lookup["$health"] = formatted.health or ""
 		lookup["$healthMax"] = formatted.healthMax or ""
 		lookup["$healthPercent"] = formatted.healthPercent or ""
@@ -3677,7 +3675,7 @@ for var in pairs(totemVars) do
 	selfDrivenBarVariables[var] = true
 end
 
--- Each satellite refresher's variables, by the group GetRefreshersInUse checks.
+-- Each satellite refresher's variables, by refresher group.
 for _, unit in ipairs(castbarLookupUnits) do
 	for field, var in pairs(unit) do
 		if field ~= "modelKey" and type(var) == "string" then
@@ -4301,7 +4299,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 	local classTimersEnded = classTimersWereActive and not classTimersActive
 	classTimersWereActive = classTimersActive
 	if not visibilityRefresh and not selfDrivenBarEnded and not classTimersEnded and not TRB.Data.lookupDirty and not combatNeedsTick and not selfDrivenBarInUse and not classTimersActive then
-		-- Custom threshold lines are redrawn on every tick in combat, and out of it while no bar text was ever shown.
+		-- Custom threshold lines are checked on every tick in combat, and out of it while no bar text was ever shown.
 		if inCombat or TRB.Frames.textFrames[1] == nil then
 			TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, TRB.Frames.barGroups)
 		end
@@ -4953,8 +4951,7 @@ function TRB.Functions.BarText:Show(settings)
 		list.framesVersion, list.framesGroups = visibilityVersion, barGroups
 	end
 
-	-- Text that was hidden holds what it last showed, or nothing after a rebuild, so a pass that draws every entry has
-	-- to follow. This catches a bar coming back while others were already tracking.
+	-- Text that was hidden can hold a stale value, so a pass that draws every entry has to follow.
 	if anyBecameVisible then
 		self:InvalidateLookupMemoization()
 		TRB.Data.barTextVisibilityRefreshNeeded = true

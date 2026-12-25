@@ -3159,7 +3159,7 @@ local function CustomThresholdNeverWithoutTarget() return false end
 ---@param settingKey string Dictionary key (e.g. "custom:<guid>") used for override lookup
 ---@return table
 local function BuildCustomThresholdSpellShim(customThreshold, settingKey)
-	-- One shim per key, reused every tick; only the texture can change between calls.
+	-- One shim per key, reused on every draw; only the texture can change between calls.
 	local shim = customThresholdSpellShims[settingKey]
 	if shim == nil then
 		shim = {
@@ -4390,14 +4390,14 @@ end
 ---@field public snowflakes TRB.Classes.ThresholdSnowflakes?
 ---@field public resourceType Enum.PowerType?
 ---@field public barSettings table?
----@field public scale integer # Moves with any of the fields below; a line drawn on another scale draws again
+---@field public scale integer # Moves with max, width, height, direction, border, and rangeInfo; a line drawn on another scale draws again
 ---@field public max number?
 ---@field public width number?
 ---@field public height number?
 ---@field public direction trbFillDirection?
 ---@field public border number?
 ---@field public rangeInfo table?
----@field public rules integer # Moves with any of the fields below, which every line's rules share
+---@field public rules integer # Moves with rulesScale, isStealthed, stance, and hasNoComboPoints, which every line's rules share
 ---@field public rulesScale integer?
 ---@field public isStealthed boolean?
 ---@field public stance string?

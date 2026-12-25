@@ -2221,7 +2221,7 @@ function TRB.Functions.Bar:IsSharedPaintHeld(node, source)
 	return painted.valid and painted.source == source and painted.pass == TRB.Data.resolvedIndicators.passVersion
 end
 
----Paints a node of a bar whose indicator colors live in TRB.Data.resolvedIndicators: the health, pet, and Totems bars.
+---Paints a node of a bar whose indicator colors live in TRB.Data.resolvedIndicators, such as the Health bar.
 ---@param node TRB.Classes.BarNode
 ---@param barKey string # A shared bar's key
 ---@param source table # The spec cache colors its own colors come from

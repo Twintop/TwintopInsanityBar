@@ -44,11 +44,7 @@ TRB.Functions = TRB.Functions or {}
 local CastbarRenderer = {}
 CastbarRenderer.__index = CastbarRenderer
 
--- Throttle for the expensive visibility work (settings/condition resolution + color re-assert): run it at
--- the same 20Hz cadence every other bar uses (timerFrame:onUpdate), NOT every frame. The native
--- SetTimerDuration fill animates on its own between ticks, and the cheap alpha/visibility self-heal still
--- runs each frame, so nothing visibly lags. Events that change visibility (cast start/stop, spec/settings
--- change, vehicle enter/exit) re-assert immediately through their own paths regardless of this accumulator.
+-- Seconds between two looks at the settings, conditions, and colors, as for every other bar. A cast event doesn't wait for one.
 local VISIBILITY_THROTTLE = 0.05
 
 -- Seconds past its end a cast stays up waiting for its own STOP event before the updater ends it.
@@ -1330,12 +1326,8 @@ function CastbarRenderer:ApplyVisibleState(group, node, colors, model, barSettin
 	self._renderedBarSettings = barSettings
 end
 
----Cheap per-frame self-heal for an active cast: re-asserts only the group's alpha/visibility so the bar
----survives a render transition (which hides every group and only restores ProcessBars entries -- the cast
----bar isn't one). Does NO settings resolution, condition checks, or color work -- those run on the 20Hz
----throttle tick via ApplyVisibleState. The native timer keeps the fill animating on its own between ticks,
----so this plus the transition gate is all that's needed each frame. Assumes the cast is visible (caller
----has already gated on not-force-hidden at the last throttle tick).
+---Shows an active cast's bar again on the first frame after something hid or faded it, such as a render transition,
+---which brings back only the bars ProcessBars places. The last tick has to have found the cast visible.
 ---@param group TRB.Classes.BarGroup
 ---@param node TRB.Classes.BarNode
 ---@param visibility table? # The bar's displayBar entry; supplies activeAlpha
@@ -1367,10 +1359,8 @@ local function ApplyHiddenState(group)
 	group.containerFrame:SetAlpha(0)
 end
 
----Applies the idle (no active cast) visible state: empty fill, no overlays, resting at idleAlpha.
----Used for Always Show and non-zero inactive alpha; run on every tick, so it heals after render
----transitions the way the active render does. The border/background still track their indicators
----here -- the bar is on screen, so an indicator targeting it should show.
+---Rests the idle bar at idleAlpha: an empty fill and no overlays, its border and background still colored by their
+---indicators. Runs on every tick, so it heals after a render transition.
 ---@param group TRB.Classes.BarGroup
 ---@param node TRB.Classes.BarNode
 ---@param idleAlpha number # 0..1
@@ -1612,7 +1602,7 @@ end
 -- ============================================================================
 
 ---Lets the frames until the next tick return at once, up to the moment something is next due for the cast.
----A cast event ends this, and anything else that changes the bar has its next frame run as a tick.
+---A cast event ends this, and a hidden, faded, or rebuilt bar has its next frame run in full.
 ---@param group TRB.Classes.BarGroup
 ---@param model TRB.Classes.Castbar? # The active cast; nil for the idle bar, which has nothing due
 function CastbarRenderer:SetSteady(group, model)
