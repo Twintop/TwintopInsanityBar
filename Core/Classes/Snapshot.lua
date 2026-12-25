@@ -260,6 +260,7 @@ end
 ---@field public maxIndependentStacks integer? # Cap on live applications, nil when uncapped
 ---@field public nextStackEndTime number? # End time of the application expiring soonest
 ---@field public nextStackRemaining number # Seconds until the application expiring soonest is gone
+---@field public atRest boolean? # Whether the buff was found down and reset, and nothing but attributes was written to it since
 TRB.Classes.SnapshotBuff = {}
 TRB.Classes.SnapshotBuff.__index = TRB.Classes.SnapshotBuff
 
@@ -341,6 +342,7 @@ function TRB.Classes.SnapshotBuff:Reset(includeAttributes, force)
 		TRB.Functions.Aura:RemoveBuffAuraInstanceId(self.auraInstanceId)
 	end
 	self.auraInstanceId = nil
+	self.atRest = false
 	self.isActive = false
 	self.endTime = nil
 	self.duration = 0
@@ -377,6 +379,14 @@ function TRB.Classes.SnapshotBuff:Reset(includeAttributes, force)
 			end
 		end
 	end
+end
+
+---Resets a buff that was found down, which it then is left as until something writes to it.
+---@param buff TRB.Classes.SnapshotBuff
+local function PutToRest(buff)
+	buff:Reset()
+	-- A class may write to a custom property itself, so a buff with any is reset every time.
+	buff.atRest = #buff.customPropertyDefinitions == 0
 end
 
 ---Configures tick-based resource generation data for a periodic buff
@@ -416,6 +426,7 @@ function TRB.Classes.SnapshotBuff:EnterPauseMode()
 	self.previousRemaining = self.remaining
 
 	-- Enter pause mode
+	self.atRest = false
 	self.pauseStartTime = GetTime()
 	self.isPaused = true
 	self.currentlySimple = true
@@ -471,6 +482,12 @@ end
 ---@return number # Duration remaining on the Snapshot
 function TRB.Classes.SnapshotBuff:GetRemainingTime(currentTime, useLeeway, force)
 	currentTime = currentTime or GetTime()
+
+	-- Down, and still as its reset left it.
+	if self.atRest and next(self.attributes) == nil then
+		self.lastRefreshGetTime = currentTime
+		return 0
+	end
 
 	-- Handle pause mode with max duration tracking
 	if self.isPaused and self.pauseMaxDuration ~= nil then
@@ -529,7 +546,7 @@ function TRB.Classes.SnapshotBuff:GetRemainingTime(currentTime, useLeeway, force
 	end
 
 	if not self.isActive then
-		self:Reset()
+		PutToRest(self)
 	end
 
 	self.remaining = remainingTime
@@ -558,6 +575,7 @@ function TRB.Classes.SnapshotBuff:Initialize(eventType, simple, unit)
 		simple = false
 	end
 	if self.onlyRefreshOnRequest then
+		self.atRest = false
 		self.refreshRequested = true
 	end
 	self:Refresh(eventType, simple, unit)
@@ -570,6 +588,7 @@ end
 ---@param stacks integer? # Number of stacks to set when initializing
 function TRB.Classes.SnapshotBuff:InitializeCustom(duration, startTime, hasStacks, stacks)
 	local startTime = startTime or GetTime()
+	self.atRest = false
 	self.duration = duration
 	self.endTime = startTime + duration
 	self.isCustom = true
@@ -743,6 +762,7 @@ end
 ---Initializes the buff with custom endTime and duration values
 ---@param hasStacks boolean? # Should the buff be marked as having stacks
 function TRB.Classes.SnapshotBuff:InitializeCustomSimple(hasStacks)
+	self.atRest = false
 	self.isCustom = true
 	self.isActive = true
 	if hasStacks then
@@ -923,6 +943,7 @@ function TRB.Classes.SnapshotBuff:AddIndependentStack(duration, startTime)
 		end
 	end
 
+	self.atRest = false
 	self.duration = duration
 	self:SyncIndependentStacks(currentTime)
 end
@@ -1143,6 +1164,7 @@ local function ParseBuffData(buff, aura)
         else
             buff.currentlySimple = false
         end
+		buff.atRest = false
         buff.previousRemaining = buff.remaining
 
         buff.auraInstanceId = aura.auraInstanceID
@@ -1163,6 +1185,7 @@ end
 ---Requests a refresh of the buff after the embargo has passed, if specified
 ---@param embargo number? # Timestamp to embargo the refresh until
 function TRB.Classes.SnapshotBuff:RequestRefresh(embargo)
+	self.atRest = false
 	self.refreshRequested = true
 	self.refreshEmbargo = embargo
 end
@@ -1233,7 +1256,11 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 			end
 			-- A missing aura clears the buff at once; only a paused one can outlive it.
 			if aura == nil and not self.isPaused then
-				self:Reset()
+				if self.atRest and next(self.attributes) == nil then
+					self.lastRefreshGetTime = 0
+				else
+					PutToRest(self)
+				end
 				return
 			end
 
@@ -1264,6 +1291,7 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 				end
 			end
 		elseif eventType == "SPELL_AURA_APPLIED" or eventType == "SPELL_AURA_REFRESH" or eventType == "SPELL_AURA_APPLIED_DOSE" then -- Gained buff
+			self.atRest = false
 			self.isActive = true
 			local _, isSecret
 			if unit == "player" then
@@ -1285,6 +1313,7 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 			end
 		elseif eventType == "SPELL_AURA_REMOVED_DOSE" then -- Lost stack
 			if self.applications ~= nil then
+				self.atRest = false
 				self.applications = self.applications - 1
 			end
 		elseif eventType == "SPELL_AURA_REMOVED" or eventType == "SPELL_DISPEL" then -- Lost buff
