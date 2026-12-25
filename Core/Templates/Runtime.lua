@@ -87,11 +87,13 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public stacks integer? # how many of the buff's stacks it takes; nil is any
 ---@field public endOf string? # its endOf settings key, for an indicator that is on only while the buff is ending
 
----A bar text variable with the time left on a tracked buff.
----@class TRB.Templates.RuntimeTimer
+---A bar text variable that follows a tracked buff.
+---@class TRB.Templates.BuffVariable
 ---@field public variable string
 ---@field public buffKey string
 ---@field public buff TRB.Classes.SnapshotBuff # looked up once the snapshots exist
+---@field public isStacks boolean # its stacks rather than its time left
+---@field public isTracked boolean # as the Cooldown Manager reads it rather than counted here
 
 ---Which of a spec's bar text variables are in use, as of the text it was worked out from.
 ---@class TRB.Templates.VariableUse
@@ -102,7 +104,8 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public casting boolean
 ---@field public secondary boolean
 ---@field public stealth boolean
----@field public timers TRB.Templates.RuntimeTimer[]
+---@field public buffs TRB.Templates.BuffVariable[]
+---@field public powers TRB.Templates.PowerBar[]
 
 ---@class TRB.Templates.AnchorNode
 ---@field public bar string # bar key
@@ -112,6 +115,15 @@ local secretValues = TRB.Flavor.secretValues
 ---@class TRB.Templates.ColoredBar
 ---@field public key string # its colors.bars key
 ---@field public target string
+
+---One of a spec's bars that shows a power of the character's besides the spec's own, and that power's bar text.
+---@class TRB.Templates.PowerBar
+---@field public key string # bar key
+---@field public token string
+---@field public target string? # what Color Indicators call it
+---@field public variables TRB.Templates.ResourceVariables? # nil without bar text variables of its own
+---@field public precisionKey string? # its `precision` setting
+---@field public textColor string? # its colors.text key
 
 ---One specialization's side of the runtime. What it doesn't set itself reads through to the class's.
 ---@class TRB.Templates.SpecRuntime : TRB.Templates.ClassRuntime
@@ -123,11 +135,12 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public secondaryColorsKey string? # the colors.bars key of the secondary's colors; nil is colors.comboPoints
 ---@field public secondaryBuff TRB.Classes.SnapshotBuff? # the buff whose stacks fill the secondary bar
 ---@field public coloredBars TRB.Templates.ColoredBar[]
----@field public powerTokens table<string, boolean>? # the powers its other bars show
+---@field public powerBars TRB.Templates.PowerBar[]
+---@field public powerTokens table<string, boolean>? # the powers those show
 ---@field public indicators TRB.Templates.RuntimeIndicator[]
 ---@field public gates table<string, string|string[]|false>? # what each indicator can't be met without; nil when all of them always can be
----@field public timers TRB.Templates.RuntimeTimer[]
----@field public timerBuffs TRB.Classes.SnapshotBuff[] # each timer's buff, once
+---@field public buffVariables TRB.Templates.BuffVariable[] # times left first, since reading one ends a buff that ran out
+---@field public timerBuffs TRB.Classes.SnapshotBuff[] # the buffs whose time left the bar text can show
 ---@field public use TRB.Templates.VariableUse
 ---@field public validVariables table<string, boolean|fun(var: string): boolean?> # bare checks of its bar text variables; the class module may add its own
 ---@field public anchorNodes table<string, TRB.Templates.AnchorNode|false> # the node behind each normalized bar text anchor; the class module may add its own
@@ -153,12 +166,32 @@ local function IsStealthed()
 	return TRB.Data.character.isStealthed == true
 end
 
+---The bare check of a bar text variable that follows a buff: while the buff is up, and what it shows is known.
+---@param entry TRB.Templates.BuffVariable
+---@return fun(): boolean
+local function BuildBuffCheck(entry)
+	return function()
+		local buff = entry.buff
+		if buff == nil or not buff.isActive then
+			return false
+		elseif not entry.isTracked then
+			return true
+		end
+		local properties = buff.customProperties
+		if entry.isStacks then
+			return properties.stacks ~= nil
+		end
+		return properties.remaining ~= nil or properties.remainingText ~= nil
+	end
+end
+
 ---The bare checks of the bar text variables a spec's declaration gives it: a maximum and the secondary count always
----pass, and the resource only where it can't be secret, while above zero.
+---pass, and a resource only where it can't be secret, while above zero.
 ---@param spec TRB.Templates.SpecDefinition
----@param timers TRB.Templates.RuntimeTimer[]
+---@param buffVariables TRB.Templates.BuffVariable[]
+---@param powerBars TRB.Templates.PowerBar[]
 ---@return table<string, boolean|fun(var: string): boolean?>
-local function BuildValidVariables(spec, timers)
+local function BuildValidVariables(spec, buffVariables, powerBars)
 	local variables = spec.variables
 	local valid = { ["$resourceMax"] = true, [variables.max] = true }
 	if not secretValues then
@@ -178,12 +211,61 @@ local function BuildValidVariables(spec, timers)
 			valid[variable], valid[spec.secondaryVariables.maxes[i]] = true, true
 		end
 	end
-	for _, timer in ipairs(timers) do
-		valid[timer.variable] = function()
-			return timer.buff ~= nil and timer.buff.isActive
+	for _, bar in ipairs(powerBars) do
+		if bar.variables ~= nil then
+			valid[bar.variables.max] = true
+			if not secretValues then
+				valid[bar.variables.value], valid[bar.variables.percent] = IsAboveZero, IsAboveZero
+			end
 		end
 	end
+	for _, entry in ipairs(buffVariables) do
+		valid[entry.variable] = BuildBuffCheck(entry)
+	end
 	return valid
+end
+
+---The bar text variables that follow a buff.
+---@param spec TRB.Templates.SpecDefinition
+---@return TRB.Templates.BuffVariable[]
+local function BuildBuffVariables(spec)
+	local variables, stacks = {}, {}
+	for _, value in ipairs(spec.barTextValues ~= nil and spec.barTextValues() or {}) do
+		local buffKey = value.timer or value.stacks
+		if buffKey ~= nil then
+			local list = value.timer ~= nil and variables or stacks
+			list[#list + 1] = { variable = value.variable, buffKey = buffKey, isStacks = value.timer == nil, isTracked = value.cdm ~= nil }
+		end
+	end
+	for _, entry in ipairs(stacks) do
+		variables[#variables + 1] = entry
+	end
+	return variables
+end
+
+---The bars that show a power besides the spec's own.
+---@param spec TRB.Templates.SpecDefinition
+---@return TRB.Templates.PowerBar[]
+local function BuildPowerBars(spec)
+	local powerBars = {}
+	for _, bar in ipairs(spec.bars) do
+		if bar.powerToken ~= nil then
+			local variables = nil
+			if bar.variable ~= nil then
+				local value = "$" .. bar.variable
+				variables = { value = value, max = value .. "Max", percent = value .. "Percent" }
+			end
+			powerBars[#powerBars + 1] = {
+				key = bar.key,
+				token = bar.powerToken,
+				target = bar.colorTarget,
+				variables = variables,
+				precisionKey = bar.variable,
+				textColor = bar.textColor,
+			}
+		end
+	end
+	return powerBars
 end
 
 ---The built-in Color Indicators that follow a buff, and what each built-in can't be met without.
@@ -246,24 +328,19 @@ local function NewSpecRuntime(runtime, spec)
 	if spec.secondary ~= nil then
 		colors[secondaryTarget], claimed[secondaryTarget] = {}, {}
 	end
-	local coloredBars, powerTokens = {}, {}
+	local coloredBars = {}
 	for _, bar in ipairs(spec.bars) do
 		if bar.colorTarget ~= nil then
 			coloredBars[#coloredBars + 1] = { key = bar.key, target = bar.colorTarget }
 			colors[bar.colorTarget], claimed[bar.colorTarget] = {}, {}
 		end
-		if bar.powerToken ~= nil then
-			powerTokens[bar.powerToken] = true
-		end
+	end
+	local powerBars, powerTokens = BuildPowerBars(spec), {}
+	for _, bar in ipairs(powerBars) do
+		powerTokens[bar.token] = true
 	end
 	local indicators, gates = BuildIndicators(spec)
-
-	local timers = {}
-	for _, value in ipairs(spec.barTextValues ~= nil and spec.barTextValues() or {}) do
-		if value.timer ~= nil then
-			timers[#timers + 1] = { variable = value.variable, buffKey = value.timer }
-		end
-	end
+	local buffVariables = BuildBuffVariables(spec)
 
 	local secondaryTraits = spec.secondary ~= nil and spec.secondary.descriptor or nil
 	return setmetatable({
@@ -282,19 +359,20 @@ local function NewSpecRuntime(runtime, spec)
 		secondaryTarget = secondaryTarget,
 		secondaryColorsKey = secondaryTraits ~= nil and secondaryTraits.colorsBarKey or nil,
 		coloredBars = coloredBars,
+		powerBars = powerBars,
 		powerTokens = next(powerTokens) ~= nil and powerTokens or nil,
 		indicators = indicators,
 		gates = next(gates) ~= nil and gates or nil,
-		timers = timers,
+		buffVariables = buffVariables,
 		timerBuffs = {},
-		use = { activeVars = false, timers = {} },
-		validVariables = BuildValidVariables(spec, timers),
+		use = { activeVars = false, buffs = {}, powers = {} },
+		validVariables = BuildValidVariables(spec, buffVariables, powerBars),
 		anchorNodes = BuildAnchorNodes(spec),
 		barPainters = {},
 	}, { __index = runtime }) --[[@as TRB.Templates.SpecRuntime]]
 end
 
----Looks up the snapshot buffs a spec's indicators, timers, and secondary bar follow, which stay the same from here on.
+---Looks up the snapshot buffs a spec's indicators, bar text, and secondary bar follow, which stay the same from here on.
 ---@param active TRB.Templates.SpecRuntime
 local function ResolveTrackedBuffs(active)
 	local spells, snapshots = active.cache.spellsData.spells, active.cache.snapshotData.snapshots
@@ -306,10 +384,10 @@ local function ResolveTrackedBuffs(active)
 		indicator.buff = snapshots[spells[indicator.buffKey].id].buff
 	end
 	local timerBuffs = wipe(active.timerBuffs)
-	for _, timer in ipairs(active.timers) do
-		timer.buff = snapshots[spells[timer.buffKey].id].buff
-		if not tContains(timerBuffs, timer.buff) then
-			timerBuffs[#timerBuffs + 1] = timer.buff
+	for _, entry in ipairs(active.buffVariables) do
+		entry.buff = snapshots[spells[entry.buffKey].id].buff
+		if not entry.isStacks and not tContains(timerBuffs, entry.buff) then
+			timerBuffs[#timerBuffs + 1] = entry.buff
 		end
 	end
 end
@@ -343,10 +421,16 @@ local function ResolveVariableUse(active, activeVars)
 	use.casting = variables.casting ~= nil and IsAnyInUse(activeVars, { variables.casting })
 	use.secondary = secondary ~= nil and (IsAnyInUse(activeVars, secondary.values) or IsAnyInUse(activeVars, secondary.maxes))
 	use.stealth = spec.stealth == true and IsAnyInUse(activeVars, { "$inStealth" })
-	wipe(use.timers)
-	for _, timer in ipairs(active.timers) do
-		if IsAnyInUse(activeVars, { timer.variable }) then
-			use.timers[#use.timers + 1] = timer
+	wipe(use.buffs)
+	for _, entry in ipairs(active.buffVariables) do
+		if IsAnyInUse(activeVars, { entry.variable }) then
+			use.buffs[#use.buffs + 1] = entry
+		end
+	end
+	wipe(use.powers)
+	for _, bar in ipairs(active.powerBars) do
+		if bar.variables ~= nil and IsAnyInUse(activeVars, { bar.variables.value, bar.variables.max, bar.variables.percent }) then
+			use.powers[#use.powers + 1] = bar
 		end
 	end
 end
@@ -730,19 +814,79 @@ function TRB.Templates.Runtime:Install(className)
 		end
 	end
 
-	---Refreshes the variables with the time left on a tracked buff.
-	---@param timers TRB.Templates.RuntimeTimer[]
+	---Refreshes the value, maximum, and percent of a power that another bar shows.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
 	---@param lookup table
 	---@param lookupLogic table
 	---@param prevState table
-	local function RefreshTimerLookupData(timers, lookup, lookupLogic, prevState)
+	local function RefreshPowerLookupData(active, bar, lookup, lookupLogic, prevState)
+		local settings, variables = active.cache.settings, bar.variables --[[@as TRB.Templates.ResourceVariables]]
+		local value, max, percent = variables.value, variables.max, variables.percent --[[@as string]]
+		local textColors, colorKey = settings.colors.text, bar.textColor
+		if colorKey == nil or textColors[colorKey] == nil then
+			colorKey = "current"
+		end
+		local color = Color:GetResolvedTextColor(colorKey, textColors[colorKey].color)
+		local power = Character:GetAdditionalPowerValues(bar.token, settings.precision[bar.precisionKey] or 1)
+		lookupLogic[value], lookupLogic[max], lookupLogic[percent] = power.current, power.max, power.percent
+		if lookupChanged(prevState, value, power.currentFormatted, color) then
+			lookup[value] = Color:WrapText(color, power.currentFormatted)
+		end
+		if lookupChanged(prevState, max, power.maxFormatted, color) then
+			lookup[max] = Color:WrapText(color, power.maxFormatted)
+		end
+		if lookupChanged(prevState, percent, power.percentFormatted, color) then
+			lookup[percent] = Color:WrapText(color, power.percentFormatted)
+		end
+	end
+
+	---Refreshes a variable with a buff's time left or stacks as the Cooldown Manager reads them.
+	---@param entry TRB.Templates.BuffVariable
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshTrackedVariable(entry, lookup, lookupLogic, prevState)
+		local variable, isActive, properties = entry.variable, entry.buff.isActive, entry.buff.customProperties
+		local isKnown, text
+		if entry.isStacks then
+			isKnown = properties.stacks ~= nil
+			text = BarText:TrackedStacksText(isActive, properties.stacks)
+		else
+			isKnown = properties.remaining ~= nil or properties.remainingText ~= nil
+			text = BarText:TrackedTimerText(isActive, properties.remaining, properties.remainingText)
+		end
+		-- Secret in combat, so logic only learns whether there is a value.
+		lookupLogic[variable] = isActive and isKnown
+		if lookupChanged(prevState, variable, text) then
+			lookup[variable] = text
+		end
+	end
+
+	---Refreshes the variables that follow a buff.
+	---@param variables TRB.Templates.BuffVariable[]
+	---@param lookup table
+	---@param lookupLogic table
+	---@param prevState table
+	local function RefreshBuffLookupData(variables, lookup, lookupLogic, prevState)
 		local currentTime = GetTime()
-		for i = 1, #timers do
-			local variable = timers[i].variable
-			local remaining = timers[i].buff:GetRemainingTime(currentTime)
-			lookupLogic[variable] = remaining
-			if lookupChanged(prevState, variable, remaining) then
-				lookup[variable] = BarText:TimerPrecision(remaining)
+		for i = 1, #variables do
+			local entry = variables[i]
+			local variable, buff = entry.variable, entry.buff
+			if entry.isTracked then
+				RefreshTrackedVariable(entry, lookup, lookupLogic, prevState)
+			elseif entry.isStacks then
+				local stacks = buff.isActive and buff.applications or 0
+				lookupLogic[variable] = stacks
+				if lookupChanged(prevState, variable, stacks) then
+					lookup[variable] = string.format("%.0f", stacks)
+				end
+			else
+				local remaining = buff:GetRemainingTime(currentTime)
+				lookupLogic[variable] = remaining
+				if lookupChanged(prevState, variable, remaining) then
+					lookup[variable] = BarText:TimerPrecision(remaining)
+				end
 			end
 		end
 	end
@@ -772,8 +916,11 @@ function TRB.Templates.Runtime:Install(className)
 		if use.secondary then
 			RefreshSecondaryLookupData(active, lookup, lookupLogic, prevState)
 		end
-		if use.timers[1] ~= nil then
-			RefreshTimerLookupData(use.timers, lookup, lookupLogic, prevState)
+		if use.buffs[1] ~= nil then
+			RefreshBuffLookupData(use.buffs, lookup, lookupLogic, prevState)
+		end
+		for i = 1, #use.powers do
+			RefreshPowerLookupData(active, use.powers[i], lookup, lookupLogic, prevState)
 		end
 		if use.stealth then
 			lookup["$inStealth"] = ""
@@ -998,6 +1145,32 @@ function TRB.Templates.Runtime:Install(className)
 			end
 		end
 		Bar:HoldGroup(group, max, current, charged)
+	end
+
+	---Draws a bar that shows a power besides the spec's own.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param pass TRB.Templates.BarPass
+	---@param group TRB.Classes.BarGroup
+	local function PaintPowerBar(active, bar, pass, group)
+		local node, target = group:GetNode(1), bar.target
+		if node == nil then
+			return
+		end
+		local power = Character:GetAdditionalPowerValues(bar.token)
+		node:SetMinMax(0, power.max)
+		node:SetValue(power.current)
+		if target ~= nil then
+			Color:ApplyNodeGradientColors(node, target, pass.colors[target], Color:GetResolvedGradients(target), active.spec.archetype.powerType, pass.specSettings.overcap)
+		end
+	end
+
+	for _, specRuntime in pairs(runtime.specs) do
+		for _, bar in ipairs(specRuntime.powerBars) do
+			specRuntime.barPainters[bar.key] = function(pass, group)
+				PaintPowerBar(specRuntime, bar, pass, group)
+			end
+		end
 	end
 
 	---@param active TRB.Templates.SpecRuntime

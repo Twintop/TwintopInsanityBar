@@ -107,7 +107,9 @@ local L = TRB.Localization
 ---@field public nodeFrame string? # what those anchors' frame keys start with
 ---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its bar text anchors, when they aren't one per node
 ---@field public talent string? # spell field name of the talent the bar needs
----@field public powerToken string? # UNIT_POWER_UPDATE token of the power it shows, when that is another than the spec's own
+---@field public powerToken string? # UNIT_POWER_UPDATE token of the power the runtime template fills it with, when that isn't the spec's own
+---@field public variable string? # what that power's bar text variables start with, without the "$"
+---@field public textColor string? # their colors.text key; without one they take the resource's
 ---@field public colorTarget string? # what Color Indicators call the bar; nil when they can't color it
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
 
@@ -155,7 +157,7 @@ local L = TRB.Localization
 ---@field public castingLabel string|false|nil # $casting's description in place of its archetype's
 ---@field public stealth boolean? # spec cares about stealth: $inStealth and stealth-gated thresholds
 ---@field public buffs string[]? # spell field names the class module tracks as buff snapshots
----@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's; one with a `timer`, the buff's spell field name, is that buff's time left
+---@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's; `timer` or `stacks`, a buff's spell field name, makes one that buff's time left or stacks, with `cdm` as the Cooldown Manager reads them
 ---@field public indicators TRB.Templates.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds

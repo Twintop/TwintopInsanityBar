@@ -703,6 +703,78 @@ function CDM:ReadFormatted(spellId, signal, format, source)
 	return formatted, issecretvalue(formatted)
 end
 
+---Reads how long a tracked buff has left. Only Tracked Bars leave a number behind; any other viewer has the countdown
+---text it formatted, which is empty while its timers are off.
+---@param spellId integer
+---@return number? remaining # secret in combat
+---@return string? remainingText # secret in combat
+function CDM:ReadRemaining(spellId)
+	local hasNumber, remaining = self:Read(spellId, CDM.Signal.REMAINING, CDM.SourceKind.BUFF_BAR)
+	if hasNumber then
+		return remaining, nil
+	end
+	local hasText, remainingText = self:Read(spellId, CDM.Signal.REMAINING_TEXT, CDM.SourceGroup.BUFF)
+	if hasText and remainingText ~= nil and (issecretvalue(remainingText) or remainingText ~= "") then
+		return nil, remainingText
+	end
+	return nil, nil
+end
+
+---Refreshes the time left in a buff's custom properties, `remaining` or `remainingText`.
+---@param buff TRB.Classes.SnapshotBuff
+---@param spellId integer? # nil while the buff is down or nothing tracks it
+function CDM:RefreshBuffTime(buff, spellId)
+	local properties = buff.customProperties
+	if spellId ~= nil then
+		properties.remaining, properties.remainingText = self:ReadRemaining(spellId)
+	else
+		properties.remaining, properties.remainingText = nil, nil
+	end
+end
+
+---Refreshes a buff that an event also shows, such as a glow. While something tracks it, the Cooldown Manager decides
+---whether it is up: the event stays silent across refreshes and stack changes, and carries no stacks or time.
+---@param buff TRB.Classes.SnapshotBuff
+---@param ... integer? # the spell ids its entry may go by
+---@return boolean hasEnded # whether the Cooldown Manager saw it end just now
+function CDM:RefreshProcBuff(buff, ...)
+	-- The buff viewers describe the aura; a cooldown viewer would describe the cast.
+	local spellId = self:ResolveTrackedSpellId(CDM.SourceGroup.BUFF, ...)
+	local wasActive, isUp, stacks = buff.isActive, false, nil
+	if spellId ~= nil then
+		-- Blizzard drops the aura's record the moment it ends, so having a count also means the buff is up.
+		isUp, stacks = self:Read(spellId, CDM.Signal.APPLICATIONS, CDM.SourceGroup.BUFF)
+		if isUp then
+			buff:InitializeCustomSimple(true)
+		elseif wasActive then
+			buff:Reset()
+		end
+	end
+	buff.customProperties.stacks = stacks
+	self:RefreshBuffTime(buff, isUp and spellId or nil)
+	if wasActive ~= buff.isActive then
+		TRB.Data.lookupDirty = true
+	end
+	return wasActive and not buff.isActive
+end
+
+---Refreshes a buff that only the Cooldown Manager sees.
+---@param buff TRB.Classes.SnapshotBuff
+---@param spellId integer? # nil while nothing tracks it
+---@param isUp boolean?
+function CDM:RefreshTrackedBuff(buff, spellId, isUp)
+	local wasActive = buff.isActive
+	if isUp then
+		buff:InitializeCustomSimple()
+	elseif wasActive then
+		buff:Reset()
+	end
+	self:RefreshBuffTime(buff, isUp and spellId or nil)
+	if wasActive ~= buff.isActive then
+		TRB.Data.lookupDirty = true
+	end
+end
+
 ---Writes a display value into the bar text lookup table. Secret-safe: lookup values are consumed
 ---by string.format in GetReturnText, never concatenated.
 ---@param lookup table
@@ -819,6 +891,22 @@ function CDM:ApplyToBarNode(node, spellId)
 	local applied = pcall(ApplyBarValues, node:GetFrame(), duration, remaining)
 	node:MarkFrameWritten()
 	return applied
+end
+
+---Fills a bar node with the time a tracked buff has left: by the aura engine, or from its Tracked Bars entry without it.
+---Paint the node first, since the engine's fill mirrors its art and would trail a color change by a frame.
+---@param node TRB.Classes.BarNode
+---@param buff TRB.Classes.SnapshotBuff
+---@param trackedId integer? # the spell id it is tracked under; nil while it isn't
+---@param ... integer? # the aura's own spell ids
+function CDM:DrawBuffTime(node, buff, trackedId, ...)
+	if TRB.Functions.AuraEngine:Attach(node, "player", "HELPFUL", ...) then
+		return
+	end
+	if trackedId == nil or not buff.isActive or not self:ApplyToBarNode(node, trackedId) then
+		node:SetMinMax(0, 1)
+		node:SetValue(0)
+	end
 end
 
 ---True while the aura a buff viewer entry tracks is up, false while it's down, nil when no usable buff

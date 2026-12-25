@@ -4761,6 +4761,34 @@ function TRB.Functions.BarText:UnknownTimerValue()
 	return self:UnknownValue()
 end
 
+---The text of a buff's time left as the Cooldown Manager reads it. Down is a known zero; up with nothing tracking it is
+---unknown.
+---@param isActive boolean?
+---@param remaining number? # secret in combat
+---@param remainingText string? # secret in combat; as a viewer formatted it, to its own precision
+---@return string
+function TRB.Functions.BarText:TrackedTimerText(isActive, remaining, remainingText)
+	if not isActive then
+		return self:ZeroTimerText()
+	elseif remaining ~= nil then
+		return self:TimerPrecision(remaining)
+	end
+	return remainingText or self:UnknownTimerValue()
+end
+
+---The text of a buff's stacks as the Cooldown Manager reads them, with the same rules.
+---@param isActive boolean?
+---@param stacks integer? # secret in combat
+---@return string
+function TRB.Functions.BarText:TrackedStacksText(isActive, stacks)
+	if not isActive then
+		return "0"
+	elseif stacks ~= nil then
+		return string.format("%.0f", stacks)
+	end
+	return self:UnknownValue("0")
+end
+
 ---Hides all bar text, except UIParent-bound ("Screen") entries which remain visible
 ---at full opacity, independent of bar state.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
