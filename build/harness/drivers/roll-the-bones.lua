@@ -25,7 +25,7 @@ end
 function hooks.afterLoad(ctx)
 	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup before optionsPanelFinished.
 	ctx.TRB.Functions.News.Init = function() end
-	-- The stubs resolve every sound name to the default file; a cue's own file tells the cues apart.
+	-- All four cues share one sound name, which wins over a cue's own file; returning the file tells them apart.
 	ctx.TRB.Functions.LibSharedMedia.ResolveSound = function(_, _, savedPath) return savedPath end
 	local BarNode = ctx.TRB.Classes.BarNode
 	local setBorder = BarNode.SetBorderColor
@@ -187,15 +187,21 @@ function hooks.afterEvents(ctx)
 	end
 	check("the four cues are off by default, and only Jackpot lacks the higher roll option", audio.oneOfAKind.enabled == false
 		and audio.doubleTrouble.enabled == false and audio.tripleThreat.enabled == false and audio.jackpot.enabled == false
-		and audio.oneOfAKind.configuration.orHigher == false and audio.tripleThreat.configuration.orHigher == false
-		and audio.jackpot.configuration == nil and Played(JACKPOT) == "")
+		and audio.oneOfAKind.configuration.orHigher == false and audio.doubleTrouble.configuration.orHigher == false
+		and audio.tripleThreat.configuration.orHigher == false and audio.jackpot.configuration == nil and Played(JACKPOT) == "")
+	local offered = {}
 	for _, id in ipairs({ "oneOfAKind", "doubleTrouble", "tripleThreat", "jackpot" }) do
+		local config = TRB.Functions.AudioCues:GetBuiltIn("rogue_outlaw", id).config
+		table.insert(offered, config ~= nil and config[1].key or "none")
 		audio[id].enabled = true
 		audio[id].sound = id
 	end
-	check("a roll plays its own outcome's cue", Played(TRIPLE_THREAT) == "tripleThreat" and Played(ONE_OF_A_KIND) == "oneOfAKind")
+	check("the options window offers it for the other three", table.concat(offered, " ") == "orHigher orHigher orHigher none")
+	check("a roll plays its own outcome's cue", Played(TRIPLE_THREAT) == "tripleThreat" and Played(DOUBLE_TROUBLE) == "doubleTrouble"
+		and Played(JACKPOT) == "jackpot" and Played(ONE_OF_A_KIND) == "oneOfAKind")
 	check("a reroll onto the same outcome plays again", Played(ONE_OF_A_KIND) == "oneOfAKind")
 	audio.doubleTrouble.configuration.orHigher = true
+	check("Jackpot's own cue wins over an or higher cue", Played(JACKPOT) == "jackpot")
 	audio.jackpot.enabled = false
 	check("an or higher cue plays on a higher roll while that outcome's own cue is off", Played(JACKPOT) == "doubleTrouble")
 	check("the higher outcome's own cue wins over it", Played(TRIPLE_THREAT) == "tripleThreat")
