@@ -1054,7 +1054,7 @@ local function RefreshLookupData_Guardian()
 	if not activeVars or activeVars["$rage"] or activeVars["$resource"]
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
-		local currentRageColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.guardian.colors.text.current.color)
+		local currentRageColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -1157,8 +1157,8 @@ local function RefreshLookupData_Restoration()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.restoration.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.druid.restoration.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 

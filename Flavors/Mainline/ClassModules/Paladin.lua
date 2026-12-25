@@ -292,8 +292,8 @@ local function RefreshLookupData_Holy()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.holy.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.holy.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -398,8 +398,8 @@ local function RefreshLookupData_Protection()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.protection.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.protection.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -479,8 +479,8 @@ local function RefreshLookupData_Retribution()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.paladin.retribution.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.paladin.retribution.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 

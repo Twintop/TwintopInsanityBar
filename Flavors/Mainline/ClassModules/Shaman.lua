@@ -629,7 +629,7 @@ local function RefreshLookupData_Enhancement()
 	local lookupLogic = TRB.Data.lookupLogic or {}
 	local activeVars = TRB.Data.activeVariables
 
-	local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.shaman.enhancement.colors.text.current.color)
+	local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 
 	-- Block A: Core mana ($mana, $resource, $manaMax, $resourceMax, $manaPercent, $resourcePercent)
 	if not activeVars or activeVars["$mana"] or activeVars["$resource"]

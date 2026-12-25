@@ -694,8 +694,8 @@ local function RefreshLookupData_Mistweaver()
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.monk.mistweaver.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.monk.mistweaver.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
