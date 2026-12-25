@@ -618,8 +618,7 @@ function hooks.afterEvents(ctx)
 	check("a color restored as the picker closes is drawn", Colored(1, "FF090909"), Text(1))
 	TRB.Frames.optionsFrame = optionsBefore
 
-	-- Custom threshold lines on a tick with nothing new for bar text. With every entry deleted before a login they keep
-	-- following a bar that runs on its own, out of combat too.
+	-- With every entry deleted before a login, custom threshold lines still follow a self-driven bar out of combat.
 	local Threshold = TRB.Functions.Threshold
 	local updateLines, lineUpdates = Threshold.UpdateCustomThresholdLines, 0
 	Threshold.UpdateCustomThresholdLines = function() lineUpdates = lineUpdates + 1 end

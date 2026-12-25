@@ -95,9 +95,23 @@ function hooks.afterEvents(ctx)
 	-- Only a spell that spends combo points gets the rule.
 	do
 		local spells = {
-			TRB.Classes.SpellComboPointThreshold:New({ id = 990021, settingKey = "driverFinisher", primaryResourceType = powerType, comboPoints = true }),
-			TRB.Classes.SpellComboPointThreshold:New({ id = 990022, settingKey = "driverBuilder", primaryResourceType = powerType, comboPoints = false }),
-			TRB.Classes.SpellThreshold:New({ id = 990023, settingKey = "driverPlain", primaryResourceType = powerType }),
+			TRB.Classes.SpellComboPointThreshold:New({
+				id = 990021,
+				settingKey = "driverFinisher",
+				primaryResourceType = powerType,
+				comboPoints = true,
+			}),
+			TRB.Classes.SpellComboPointThreshold:New({
+				id = 990022,
+				settingKey = "driverBuilder",
+				primaryResourceType = powerType,
+				comboPoints = false,
+			}),
+			TRB.Classes.SpellThreshold:New({
+				id = 990023,
+				settingKey = "driverPlain",
+				primaryResourceType = powerType,
+			}),
 		}
 		local settings = Character:GetActiveSpecCache().settings
 		for _, spell in ipairs(spells) do

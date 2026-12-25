@@ -328,8 +328,7 @@ function hooks.afterEvents(ctx)
 	Pass()
 	check("a new fight starts from zero", Reads(timeIndex, "c=00:00"), Text(timeIndex))
 
-	-- A specialization change replaces both tables. With every timer idle and nothing changing, the next pass must write
-	-- each variable into the new ones: the idle latches and the remembered inputs are about the old tables.
+	-- With every timer idle, the next pass must still fill the tables a specialization change replaced.
 	character.inCombat, character.combatStartTime = true, world.now - 64.5
 	Add(Entry("w", "$fatigueDuration"))
 	for _ = 1, 3 do
@@ -370,10 +369,16 @@ function hooks.afterEvents(ctx)
 	check("and empty text for a speed the client hides from the first", TRB.Data.lookup["$movementSpeed"] == "", tostring(TRB.Data.lookup["$movementSpeed"]))
 	-- Before the active variables are known, each refresher writes everything.
 	TRB.Data.lookup, TRB.Data.lookupLogic = {}, {}
+	local CustomBars = TRB.Functions.CustomBars
+	local writeCustomBars = CustomBars.WriteLookup
+	CustomBars.WriteLookup = function(_, lookup) lookup["$driverTime"] = "1.0" end
+	BarText:SetBoundBarVariables({ { key = "driver", resolvers = {} } })
 	TRB.Data.activeVariables = nil
 	BarText:RefreshLookupDataBase(settings)
+	CustomBars.WriteLookup = writeCustomBars
+	BarText:SetBoundBarVariables({})
 	local unwritten = {}
-	for _, variable in ipairs({ "$castTime", "$petCastTime", "$targetCastTime", "$focusCastTime", "$fatigueDuration", "$petState", "$totem1Name" }) do
+	for _, variable in ipairs({ "$castTime", "$petCastTime", "$targetCastTime", "$focusCastTime", "$fatigueDuration", "$petState", "$totem1Name", "$driverTime" }) do
 		if TRB.Data.lookup[variable] == nil then
 			unwritten[#unwritten + 1] = variable
 		end
@@ -440,10 +445,15 @@ function hooks.afterEvents(ctx)
 	local unread = TRB.Classes.SnapshotData:New().formatted
 	check("before the first read of the resource its text is empty", unread.resource == nil and unread.resourceAbbrev == nil and unread.resourcePercent == nil
 		and unread.resource2 == nil)
+	---@return boolean
+	local function IsUnbuilt()
+		return builds == 0 and rawget(formatted, "resource") == nil and rawget(formatted, "resourceAbbrev") == nil and rawget(formatted, "resourcePercent") == nil
+	end
 	PowerEvent(40)
 	check("a power event reads the resource", attributes.resource == 400 and attributes.resourceModified == 40, attributes.resource)
-	check("and builds none of its strings", builds == 0 and rawget(formatted, "resource") == nil and rawget(formatted, "resourceAbbrev") == nil
-		and rawget(formatted, "resourcePercent") == nil, builds)
+	check("and builds none of its strings", IsUnbuilt(), builds)
+	Pass()
+	check("nor does a pass while no entry shows it", IsUnbuilt(), builds)
 	local resourceIndex = Add(Entry("r", "$resource"))
 	Pass()
 	check("an entry showing the resource draws it", Reads(resourceIndex, "40|r"), Text(resourceIndex))
@@ -457,10 +467,12 @@ function hooks.afterEvents(ctx)
 	PowerEvent(42, "UNIT_POWER_UPDATE")
 	-- Druid writes the attributes again after its own events, and the text keeps to the shared read.
 	attributes.resource, attributes.resourceModified = 990, 99
-	check("the strings are the power event's own", Strings() == "42 42 42.0", Strings())
-	check("with the percent of the player's unmodified resource", percentAsked == "player true true", percentAsked)
-	builds = 0
-	check("and are kept", Strings() == "42 42 42.0" and builds == 0, builds)
+	-- The percent has no value of its own to keep, so its first read asks for it.
+	world.power = 50
+	check("the strings are the power event's own, with the percent of the moment", Strings() == "42 42 50.0", Strings())
+	check("of the player's unmodified resource", percentAsked == "player true true", percentAsked)
+	world.power, builds = 42, 0
+	check("and are kept", Strings() == "42 42 50.0" and builds == 0, builds)
 	settings.precision = settings.precision or {}
 	local manaPrecision = settings.precision.mana
 	settings.precision.mana = 3
@@ -482,12 +494,19 @@ function hooks.afterEvents(ctx)
 	Character:RecomputeFormattedValues()
 	check("and turning it on the short one", formatted.resourceAbbrev == "42", formatted.resourceAbbrev)
 	desktop.BreakUpLargeNumbers = breakUp
-	-- Inside the tick a percent is kept until the next power event.
-	CurveMemo:SetActive(true)
-	PowerEvent(60)
-	check("a tick's percent follows the event before it", formatted.resourcePercent == "60.0", formatted.resourcePercent)
-	PowerEvent(75)
-	check("and the next event", formatted.resourcePercent == "75.0", formatted.resourcePercent)
+	---The percent a tick reads after a power event. Events turn the tick's stored results off, and it turns them on again.
+	---@param power number
+	---@return string?
+	local function TickPercent(power)
+		PowerEvent(power)
+		CurveMemo:SetActive(true)
+		return formatted.resourcePercent
+	end
+	check("a tick's percent follows the event before it", TickPercent(60) == "60.0", formatted.resourcePercent)
+	world.power = 65
+	Character:RecomputeFormattedValues()
+	check("and is kept until the next one", formatted.resourcePercent == "60.0", formatted.resourcePercent)
+	check("which it follows too", TickPercent(75) == "75.0", formatted.resourcePercent)
 	CurveMemo:SetActive(false)
 	desktop.UnitPowerPercent = readPercent
 
@@ -495,8 +514,9 @@ function hooks.afterEvents(ctx)
 	TRB.Data.resource2, TRB.Data.resource2Token = desktop.Enum.PowerType.ComboPoints, "COMBO_POINTS"
 	world.points = 3
 	PowerEvent(75)
-	check("a second resource reads with the first", attributes.resource2 == 3 and attributes.resource2Modified == 30 and formatted.resource2 == "30", formatted.resource2)
 	world.points = 4
+	check("a second resource reads with the first, and its text is that read's", attributes.resource2 == 3 and attributes.resource2Modified == 30
+		and formatted.resource2 == "30", formatted.resource2)
 	check("and holds between events", formatted.resource2 == "30", formatted.resource2)
 	stubs.fireEvents("UNIT_POWER_UPDATE:player;COMBO_POINTS", ctx.addonName)
 	check("and follows its own", formatted.resource2 == "40", formatted.resource2)

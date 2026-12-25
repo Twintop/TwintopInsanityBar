@@ -43,7 +43,8 @@ function hooks.afterEvents(ctx)
 	TRB.Frames.optionsFrame = optionsFrame
 
 	-- What the line's rules and its spell answer from.
-	local world = { show = true, color = "FF00FF00", level = levels.thresholdOver, cost = 30, range = true }
+	-- With `wears`, a ThresholdLine method, the line takes a shared color instead of `color` and `level`.
+	local world = { show = true, color = "FF00FF00", level = levels.thresholdOver, cost = 30, range = true, wears = nil }
 	---The range the client last answered, as its events store it.
 	---@param range any
 	local function SetRange(range)
@@ -95,6 +96,9 @@ function hooks.afterEvents(ctx)
 		before = {
 			driver = function(line)
 				line.show, line.color, line.frameLevel = world.show, world.color, world.level
+				if world.wears ~= nil then
+					line[world.wears](line)
+				end
 				return true
 			end,
 		},
@@ -120,10 +124,16 @@ function hooks.afterEvents(ctx)
 	---Checks that a change redraws the line on the next pass and that the pass after it doesn't.
 	---@param label string
 	---@param change fun()
-	local function Redraws(label, change)
+	---@param kept (fun(cache: table): any)? # What the draw keeps of a change made with an edit, which redraws on its own
+	local function Redraws(label, change, kept)
+		local before = kept ~= nil and kept(TRB.Data.cache.values.threshold[KEY])
 		change()
 		local first, second = Pass(), Pass()
 		check(label .. " redraws the line once", first == 1 and second == 0, tostring(first) .. " then " .. tostring(second))
+		if kept ~= nil then
+			local after = kept(TRB.Data.cache.values.threshold[KEY])
+			check(label .. " changes what is drawn", before ~= after, tostring(before) .. " then " .. tostring(after))
+		end
 	end
 	---An in-place edit as the options window makes one, which has the next pass read the settings again.
 	---@param change fun()
@@ -166,7 +176,7 @@ function hooks.afterEvents(ctx)
 	Redraws("A new fill direction", function() settings.bar.fillDirection = "rightLeft" end)
 	Redraws("A bar with settings of its own", function() bar:Set(node, 120, nil, { fillDirection = "rightLeft", border = settings.bar.border, width = 260, height = 26 }) end)
 	Redraws("The spec's bar settings again", function() bar:Set(node, 120) end)
-	Redraws("A new icon", Relearned(function() spell.texture = 136001 end))
+	Redraws("A new icon", Relearned(function() spell.texture = 136001 end), function(cache) return cache.texture end)
 	Redraws("Range data read again", function() TRB.Data.cache.values.rangeInfo = {} end)
 	check("The line shows in range", frame:IsShown() == true)
 	local allColors = settings.colors.threshold
@@ -196,41 +206,62 @@ function hooks.afterEvents(ctx)
 	SetRange(true)
 	Pass()
 	Redraws("Leaving combat", function() TRB.Data.character.inCombat = false end)
-	Redraws("A new shared line width", Edited(function() thresholds.properties.width = (thresholds.properties.width or 2) + 2 end))
-	Redraws("A new shared icon size", Edited(function() thresholds.icons.width = (thresholds.icons.width or 24) + 6 end))
-	-- Every other shared setting the draw reads, one at a time.
+	Redraws("A new shared line width", Edited(function() thresholds.properties.width = (thresholds.properties.width or 2) + 2 end),
+		function(cache) return cache.lineThickness end)
+	Redraws("A new shared icon size", Edited(function() thresholds.icons.width = (thresholds.icons.width or 24) + 6 end),
+		function(cache) return cache.iconWidth end)
+	-- Every other shared setting the draw reads, one at a time, with the line in a state that shows it.
 	local icons = thresholds.icons
 	local colors = settings.colors.threshold
-	colors.unusable = colors.unusable or { show = true, enabled = true, color = "FF808080" }
+	colors.unusable = { show = true, enabled = true, color = "FF808080" }
+	local function LineColor(cache) return cache.color end
+	local function IsLineShown() return frame:IsShown() end
+	local function InRange() end
+	local function OutOfRange() SetRange(false) end
+	local function Unusable() world.level = levels.thresholdUnusable end
+	local function Wears(method) return function() world.wears = method end end
+	---@type { [1]: string, [2]: fun(), [3]: (fun(cache: table): any), [4]: fun() }[]
 	local sharedChanges = {
-		{ "The shared overlap border setting", function() thresholds.properties.overlapBorder = not thresholds.properties.overlapBorder end },
-		{ "The shared icon desaturation", function() icons.desaturated = not icons.desaturated end },
-		{ "The shared out of range color", function() colors.outOfRange.color = "FF123456" end },
-		{ "The shared out of range enabled setting", function() colors.outOfRange.enabled = not colors.outOfRange.enabled end },
-		{ "The shared out of range show setting", function() colors.outOfRange.show = not colors.outOfRange.show end },
-		{ "The shared unusable show setting", function() colors.unusable.show = not colors.unusable.show end },
-		{ "The shared unusable enabled setting", function() colors.unusable.enabled = not colors.unusable.enabled end },
-		{ "Extending lines to their icons", function() icons.extendLineToIcon = not icons.extendLineToIcon end },
-		{ "A new shared icon height", function() icons.height = (icons.height or 24) + 6 end },
-		{ "A new shared icon x offset", function() icons.xPos = (icons.xPos or 0) + 3 end },
-		{ "A new shared icon y offset", function() icons.yPos = (icons.yPos or 12) + 3 end },
-		{ "A new shared icon side", function() icons.relativeTo = icons.relativeTo == "TOP" and "BOTTOM" or "TOP" end },
-		{ "A new shared icon border", function() icons.border = (tonumber(icons.border) or 2) + 1 end },
-		{ "The shared cooldown swipe setting", function() icons.showCooldown = not icons.showCooldown end },
-		{ "The shared cooldown text setting", function() icons.showCooldownText = not icons.showCooldownText end },
-		{ "The shared recharge display", function() icons.rechargeMode = icons.rechargeMode == "edge" and "hidden" or "edge" end },
+		{ "The shared overlap border setting", function() thresholds.properties.overlapBorder = not thresholds.properties.overlapBorder end,
+			function(cache) return cache.overlapBorder end, InRange },
+		{ "The shared icon desaturation", function() icons.desaturated = not icons.desaturated end, function() return node:GetThresholds()[1].icon.texture.trbDesaturated end, InRange },
+		{ "The shared Over color", function() colors.over.color = "FF112233" end, LineColor, Wears("Over") },
+		{ "The shared Under color", function() colors.under.color = "FF223344" end, LineColor, Wears("Under") },
+		{ "The shared Unusable color", function() colors.unusable.color = "FF334455" end, LineColor, Wears("Unusable") },
+		{ "The shared out of range color", function() colors.outOfRange.color = "FF123456" end, LineColor, OutOfRange },
+		{ "The shared out of range enabled setting", function() colors.outOfRange.enabled = false end, LineColor, OutOfRange },
+		{ "The shared out of range show setting", function() colors.outOfRange.show = false end, IsLineShown, OutOfRange },
+		{ "The shared unusable enabled setting", function() colors.unusable.enabled = false end, IsLineShown, Unusable },
+		{ "The shared unusable show setting", function() colors.unusable.show = false end, IsLineShown, Unusable },
+		{ "Extending lines to their icons", function() icons.extendLineToIcon = not icons.extendLineToIcon end, function(cache) return cache.extendLine end, InRange },
+		{ "A new shared icon height", function() icons.height = (icons.height or 24) + 6 end, function(cache) return cache.iconHeight end, InRange },
+		{ "A new shared icon x offset", function() icons.xPos = (icons.xPos or 0) + 3 end, function(cache) return cache.iconXPos end, InRange },
+		{ "A new shared icon y offset", function() icons.yPos = (icons.yPos or 12) + 3 end, function(cache) return cache.iconYPos end, InRange },
+		{ "A new shared icon side", function() icons.relativeTo = icons.relativeTo == "TOP" and "BOTTOM" or "TOP" end,
+			function(cache) return cache.iconRelativeTo end, InRange },
+		{ "A new shared icon border", function() icons.border = (tonumber(icons.border) or 2) + 1 end, function(cache) return cache.iconBorder end, InRange },
 	}
 	TRB.Data.character.inCombat = true
-	Pass()
 	for _, change in ipairs(sharedChanges) do
-		Redraws(change[1], Edited(change[2]))
+		change[4]()
+		Pass()
+		Redraws(change[1], Edited(change[2]), change[3])
+		SetRange(true)
+		world.level, world.wears = levels.thresholdUnder, nil
 	end
-	Redraws("Turning shared icons off", Edited(function() icons.enabled = false end))
-	Redraws("Turning them back on", Edited(function() icons.enabled = true end))
+	Edited(function() colors.outOfRange.show, colors.outOfRange.enabled = true, true end)()
+	SetRange(false)
+	Pass()
+	Redraws("Leaving combat out of range", function() TRB.Data.character.inCombat = false end, LineColor)
+	Redraws("and entering it again", function() TRB.Data.character.inCombat = true end, LineColor)
+	SetRange(true)
+	Pass()
+	Redraws("Turning shared icons off", Edited(function() icons.enabled = false end), function(cache) return cache.iconShown end)
+	Redraws("Turning them back on", Edited(function() icons.enabled = true end), function(cache) return cache.iconShown end)
 	Redraws("A reset display cache", function() TRB.Data.cache.values.threshold = {} end)
 	Redraws("A replaced settings entry", Edited(function()
-		thresholds.thresholdDictionary[KEY] = { enabled = true, behavior = { noTarget = "hideAlways" } }
-	end))
+		thresholds.thresholdDictionary[KEY] = { enabled = true, behavior = { noTarget = "hideAlways" }, line = { enabled = true, width = 11 } }
+	end), function(cache) return cache.lineThickness end)
 	check("The line is shown", frame:IsShown() == true)
 	Redraws("A line hidden from outside", function() Threshold:Hide(KEY, frame) end)
 	check("and shows it again", frame:IsShown() == true)
@@ -259,6 +290,25 @@ function hooks.afterEvents(ctx)
 		cooldown.version = cooldown.version + 1
 	end)
 	Redraws("A recharge starting over with a charge left", function() cooldown.version = cooldown.version + 1 end)
+	-- What its icon shows of that recharge. Each setting is put back before the next one.
+	cooldown.onCooldown, cooldown.isActive = false, true
+	icons.showCooldown, icons.showCooldownText, icons.rechargeMode = true, true, "edge"
+	Edited(function() end)()
+	Pass()
+	for _, change in ipairs({
+		{ "The shared cooldown swipe setting", "showCooldown", false },
+		{ "The shared cooldown text setting", "showCooldownText", false },
+		{ "The shared recharge display", "rechargeMode", "full" },
+		{ "Hiding a recharge with a charge left", "rechargeMode", "hidden" },
+	}) do
+		local before = icons[change[2]]
+		Redraws(change[1], Edited(function() icons[change[2]] = change[3] end),
+			function(cache) return tostring(cache.swipeStyle) .. " " .. tostring(cache.swipeVersion) end)
+		Edited(function() icons[change[2]] = before end)()
+		Pass()
+	end
+	cooldown.onCooldown, cooldown.isActive = true, false
+	Pass()
 	Redraws("That recharge ending with no other change", function() cooldown.onCooldown = false end)
 	Redraws("The cooldown starting with no charges left", function()
 		cooldown.charges = 0
@@ -665,6 +715,18 @@ function hooks.afterEvents(ctx)
 		colored = OutOfRangeWith({ enabled = true, colors = case[2] })
 		check("and turns gray there without one", colored:IsShown() == true and colored.icon.texture.trbDesaturated == true)
 	end
+	local faded = OutOfRangeWith({ enabled = true, colors = { colorMode = "dynamic", under = hidden, outOfRange = ownOutOfRange } })
+	SetRange(true)
+	Pass()
+	check("Back in range, the icon has its color again", faded.icon.texture.trbDesaturated == false)
+	-- What a curve below its hidden Under color, and its icon's own curve, leave on the icon.
+	faded.icon:SetAlpha(0)
+	faded.icon.texture.trbVertexWhite = false
+	SetRange(false)
+	Pass()
+	check("Out of range again, a line in its own color shows its icon", faded:IsShown() == true and faded.icon:GetAlpha() == 1, faded.icon:GetAlpha())
+	check("without the tint its curve gave", faded.icon.texture.trbVertexWhite == true)
+	check("and gray, as on the first trip", faded.icon.texture.trbDesaturated == true)
 	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
 
 	Threshold.AdjustThresholdDisplay = innerAdjust

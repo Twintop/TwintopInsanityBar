@@ -70,10 +70,10 @@
 	an edit with the options window open or opened and closed, a replaced entry, and a line rebuilt on another frame, keeps
 	drawing from before an edit with the window closed until then, and reads shared settings again on an edit or a redraw;
 	it runs once per flavor.
-	threshold-line-skip checks that a spell threshold line redraws on the pass anything its draw reads changes (its rule
-	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass, that a
-	curve-colored line keeps its own colors out of range, and that a node lists the lines it can draw whenever that
-	changes; it runs once per flavor.
+	threshold-line-skip checks that a spell threshold line redraws on the pass its rule result, cost, bar, range, target,
+	or cooldown changes, or an edit or newly learned lines may have changed it, and on no other pass, that a curve-colored
+	line keeps its own colors, Hide, and icon choices out of range, and that a node lists the lines it can draw whenever
+	that changes; it runs once per flavor.
 	threshold-holds checks that a spell threshold line's rules run on the pass after anything they read changes and on no
 	other, that a rule a specialization calls steady reads nothing else, and that on every specialization's real update
 	running every rule again changes nothing on screen; it runs once per class.
