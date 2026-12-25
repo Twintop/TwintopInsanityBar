@@ -70,9 +70,9 @@ function hooks.afterInstall(ctx)
 	if rawget(G.C_CombatLog, "GetCurrentEventInfo") ~= nil then
 		G.C_CombatLog.GetCurrentEventInfo = function() return unpack(drv.payload, 1, 21) end
 	end
-	-- A weapon in both hands and the ranged slot.
+	-- A weapon in both hands and the ranged slot, less one the driver takes off.
 	G.GetInventoryItemID = function(_, slot)
-		if slot == G.INVSLOT_MAINHAND or slot == G.INVSLOT_OFFHAND or slot == G.INVSLOT_RANGED then
+		if slot ~= drv.emptySlot and (slot == G.INVSLOT_MAINHAND or slot == G.INVSLOT_OFFHAND or slot == G.INVSLOT_RANGED) then
 			return 1234
 		end
 		return nil
@@ -158,6 +158,7 @@ function hooks.afterEvents(ctx)
 		end
 		return false
 	end
+	local compareTimers, timersSeen = parity.WatchOtherBars(OtherBars)
 	---Fires an event at every OtherBars.lua frame registered for it.
 	local function Fire(event, ...)
 		local args = { ... }
@@ -169,12 +170,47 @@ function hooks.afterEvents(ctx)
 				try(event, function() fn(frame, event, unpack(args)) end)
 			end
 		end
+		compareTimers()
+	end
+	---Runs OtherBars.lua's per-frame updater once, on a throttle tick.
+	---@param seconds number # How far the clock moves first
+	local function Tick(seconds)
+		drv.now = drv.now + seconds
+		for _, frame in ipairs(drv.frames) do
+			local scripts = rawget(frame, "__scripts")
+			local fn = scripts ~= nil and scripts.OnUpdate or nil
+			if fn ~= nil and debug.getinfo(fn, "S").source:find("OtherBars%.lua$") then
+				try("OnUpdate", function() fn(frame, 0.06) end)
+			end
+		end
+		compareTimers()
+	end
+	---Lets every running swing end and fade out.
+	local function EndSwings()
+		Tick(1)
+		Tick(10)
+		Tick(0.1)
+		Tick(10)
+		check("every swing ends and fades out", not OtherBars:HasActiveTimer() and not OtherBars:IsAnyFadingOut())
+	end
+	---Takes the off hand weapon off in the middle of its swing, then puts it back.
+	---@param swing fun() # Starts an off hand swing
+	local function TakeOffHand(swing)
+		EndSwings()
+		swing()
+		check("an off hand swing runs alone", OtherBars:IsBarActive("offHandSwing") and OtherBars:HasActiveTimer())
+		drv.emptySlot = desktop.INVSLOT_OFFHAND
+		Fire("PLAYER_EQUIPMENT_CHANGED", desktop.INVSLOT_OFFHAND)
+		check("taking the weapon off ends it", not OtherBars:IsBarActive("offHandSwing") and not OtherBars:HasActiveTimer())
+		drv.emptySlot = nil
+		Fire("PLAYER_EQUIPMENT_CHANGED", desktop.INVSLOT_OFFHAND)
 	end
 	local function SetEnabled(main, off, ranged)
 		settings.displayBar.mainHandSwing.neverShow = not main
 		settings.displayBar.offHandSwing.neverShow = not off
 		settings.displayBar.rangedSwing.neverShow = not ranged
 		try("SyncSwingEvents", function() OtherBars:SyncSwingEvents() end)
+		compareTimers()
 	end
 	local function Remaining(barKey)
 		local remaining, total = OtherBars:GetTimerValues(barKey)
@@ -182,6 +218,27 @@ function hooks.afterEvents(ctx)
 	end
 	local function Near(a, b)
 		return a ~= nil and math.abs(a - b) < 0.0001
+	end
+
+	---Moves through the end of a ranged swing that keeps no bar up for it, so the shot is still pending after its timer.
+	---@param swing fun() # Starts a ranged swing
+	local function MoveThroughRangedSwing(swing)
+		local moving = settings.colors.bars.rangedSwing.moving
+		local conditions = settings.displayBar.rangedSwing.conditions
+		local wasMoving, wasHeld = moving.enabled, conditions.heldByMovement
+		moving.enabled, conditions.heldByMovement = false, false
+		SetEnabled(true, true, true)
+		swing()
+		Fire("PLAYER_STARTED_MOVING")
+		Tick(10)
+		Tick(10)
+		check("a shot held by movement is pending after its bar's timer", not OtherBars:IsBarActive("rangedSwing") and not OtherBars:IsAnyFadingOut()
+			and OtherBars:IsRangedShotPending() and OtherBars:HasActiveTimer())
+		Fire("PLAYER_STOPPED_MOVING")
+		Tick(0.6)
+		check("and no longer once the player has stood still", not OtherBars:IsRangedShotPending() and not OtherBars:HasActiveTimer())
+		moving.enabled, conditions.heldByMovement = wasMoving, wasHeld
+		SetEnabled(true, true, true)
 	end
 
 	if TRB.Flavor.blizzardSwingTimer then
@@ -196,6 +253,9 @@ function hooks.afterEvents(ctx)
 		Fire("WEAPON_SLOT_CHANGED")
 		remaining, total = Remaining("rangedSwing")
 		check("a weapon swap restarts ranged at UnitAttackSpeed's ranged speed", Near(total, drv.rangedAttackSpeed))
+		TakeOffHand(function() Fire("PLAYER_SWING", 2.5, desktop.Enum.PlayerSwingType.OffHand) end)
+		MoveThroughRangedSwing(function() Fire("PLAYER_SWING", 3, desktop.Enum.PlayerSwingType.Ranged) end)
+		EndSwings()
 		SetEnabled(false, false, false)
 		check("no swing bar enabled unregisters PLAYER_SWING", not Registered("PLAYER_SWING"))
 	else
@@ -326,6 +386,9 @@ function hooks.afterEvents(ctx)
 		drv.rangedSpeed = 3.1
 		Fire("WEAPON_SLOT_CHANGED")
 		check("a weapon swap restarts Ranged at UnitRangedDamage's speed", Near(select(2, Remaining("rangedSwing")), 3.1))
+		TakeOffHand(function() Swing(true) end)
+		MoveThroughRangedSwing(function() Cast("UNIT_SPELLCAST_SUCCEEDED", AUTO_SHOT) end)
+		EndSwings()
 
 		SetEnabled(false, false, true)
 		check("with only Ranged enabled, the combat log is dropped", not Registered("COMBAT_LOG_EVENT_UNFILTERED") and Registered("UNIT_SPELLCAST_SUCCEEDED"))
@@ -333,6 +396,13 @@ function hooks.afterEvents(ctx)
 		check("with none, the casts are dropped too", not Registered("UNIT_SPELLCAST_SUCCEEDED"))
 		check("PLAYER_SWING is never registered", not Registered("PLAYER_SWING"))
 	end
+	try("Disable", function() OtherBars:Disable() end)
+	compareTimers()
+	check("nothing runs once the bars are off", not OtherBars:HasActiveTimer() and not OtherBars:IsAnyFadingOut())
+	try("Enable", function() OtherBars:Enable() end)
+	compareTimers()
+	check("whether any timer runs or fades matches the bars at every step", timersSeen.agrees)
+	check("through running, fading, and idle", timersSeen.active and timersSeen.fading and timersSeen.idle)
 
 	-- Every options tab, to count the Hide Blizzard swing timers boxes.
 	TRB.Details.addonData.optionsPanelFinished = true

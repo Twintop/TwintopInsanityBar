@@ -4,7 +4,7 @@ local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
 -- What the stubbed APIs answer from.
-local world = { now = 1000, playerCast = nil, pet = false, health = 100000 }
+local world = { now = 1000, playerCast = nil, pet = false, health = 100000, speed = 0 }
 
 local hooks = {}
 
@@ -28,6 +28,9 @@ function hooks.afterInstall(ctx)
 	G.UnitGetTotalAbsorbs = function() return 1500 end
 	G.UnitGetIncomingHeals = function() return 2500 end
 	G.UnitGetTotalHealAbsorbs = function() return 3500 end
+	G.GetUnitSpeed = function() return world.speed end
+	local innerIsSecret = G.issecretvalue
+	G.issecretvalue = function(value) return value == "secret" or (innerIsSecret ~= nil and innerIsSecret(value)) or false end
 	-- Brewmaster's and Evoker's ticks read these.
 	G.UnitStagger = function() return 0 end
 	G.UnitPartialPower = function() return 0 end
@@ -254,6 +257,17 @@ function hooks.afterEvents(ctx)
 	Cast("cast2", 116, 2)
 	Pass()
 	check("another spell of the same length draws its own spell", Reads(castIndex, "t=2.0") and Text(idIndex) ~= firstId, Text(idIndex))
+	local castbarSettings = settings.bars.castbar
+	castbarSettings.durationPrecision, castbarSettings.latencyPrecision = 2, 2
+	Pass()
+	check("a changed precision formats the running cast's length and latency again", Reads(castIndex, "t=2.00") and TRB.Data.lookup["$castLatency"] == "0.03",
+		Text(castIndex) .. " | " .. tostring(TRB.Data.lookup["$castLatency"]))
+	castbarSettings.latencyPrecision = 1
+	Pass()
+	check("and the latency alone", TRB.Data.lookup["$castLatency"] == "0.0" and Reads(castIndex, "t=2.00"), TRB.Data.lookup["$castLatency"])
+	castbarSettings.durationPrecision = 1
+	Pass()
+	check("and the length alone", Reads(castIndex, "t=2.0") and not Reads(castIndex, "t=2.00"), Text(castIndex))
 
 	-- A specialization change replaces the logic table mid-cast.
 	local secondId = Text(idIndex)
@@ -273,6 +287,229 @@ function hooks.afterEvents(ctx)
 	Pass()
 	Pass()
 	check("cast text empties when the cast ends", Reads(castIndex, "t=") and not Reads(castIndex, "t=2"), Text(castIndex))
+
+	-- Speed and time in combat: formatted again only when they change, and then on that pass.
+	local runSpeed = TRB.Data.constants.runSpeed
+	local speedIndex = Add(Entry("v", "$movementSpeed"))
+	Pass()
+	check("standing still reads 0% speed", Text(speedIndex):find("v=0$") ~= nil or Reads(speedIndex, "v=0|"), Text(speedIndex))
+	stubs.fireEvents("PLAYER_STARTED_MOVING", ctx.addonName)
+	world.speed = runSpeed
+	Pass()
+	check("moving draws the speed on that pass", Reads(speedIndex, "v=100"), Text(speedIndex))
+	Pass()
+	check("and holds it at a steady speed", Reads(speedIndex, "v=100"), Text(speedIndex))
+	world.speed = "secret"
+	Pass()
+	check("a speed the client hides draws empty text", TRB.Data.lookup["$movementSpeed"] == "" and not Reads(speedIndex, "v=1"), Text(speedIndex))
+	world.speed = runSpeed
+	Pass()
+	check("and the same speed as before draws again once it is readable", Reads(speedIndex, "v=100"), Text(speedIndex))
+
+	local character = TRB.Data.character
+	local timeIndex = Add(Entry("c", "$inCombatTime"))
+	Pass()
+	check("out of combat the time reads zero", Reads(timeIndex, "c=00:00"), Text(timeIndex))
+	character.inCombat, character.combatStartTime = true, world.now - 64.5
+	Pass()
+	check("in combat it reads the minutes and seconds", Reads(timeIndex, "c=01:04"), Text(timeIndex))
+	world.now = world.now + 0.45
+	Pass()
+	check("and the next second on its pass", Reads(timeIndex, "c=01:05"), Text(timeIndex))
+	character.inCombat, character.combatStartTime = false, nil
+	Pass()
+	check("leaving combat reads zero again", Reads(timeIndex, "c=00:00"), Text(timeIndex))
+	-- A new fight's first pass is in the same second the last one ended on.
+	character.inCombat, character.combatStartTime = true, world.now
+	Pass()
+	check("a new fight starts from zero", Reads(timeIndex, "c=00:00"), Text(timeIndex))
+
+	-- A specialization change replaces both tables. With every timer idle and nothing changing, the next pass must write
+	-- each variable into the new ones: the idle latches and the remembered inputs are about the old tables.
+	character.inCombat, character.combatStartTime = true, world.now - 64.5
+	Add(Entry("w", "$fatigueDuration"))
+	for _ = 1, 3 do
+		Pass()
+	end
+	local function Copy(from)
+		local copy = {}
+		for key, value in pairs(from) do
+			copy[key] = value
+		end
+		return copy
+	end
+	local lookupBefore, logicBefore = Copy(TRB.Data.lookup), Copy(TRB.Data.lookupLogic)
+	TRB.Data.lookup, TRB.Data.lookupLogic = {}, {}
+	TRB.Data.prevLookupState = {}
+	TRB.Data.lookupDirty = true
+	BarText:UpdateResourceBarText(settings, true)
+	local function Missing(before, after)
+		local missing = {}
+		for key, value in pairs(before) do
+			-- The class writes its spells' icons as it switches, not on the pass.
+			if after[key] ~= value and string.sub(key, 1, 1) == "$" then
+				missing[#missing + 1] = key .. "=" .. tostring(after[key]) .. " not " .. tostring(value)
+			end
+		end
+		table.sort(missing)
+		return table.concat(missing, ", ")
+	end
+	check("the timers settle before the tables are replaced", lookupBefore["$fatigueDuration"] == "00:00" and lookupBefore["$movementSpeed"] == "100"
+		and lookupBefore["$inCombatTime"] == "01:04", tostring(lookupBefore["$inCombatTime"]))
+	check("a swing bar's labels are written with the timer bars' text", not TRB.Flavor.swingTimers
+		or lookupBefore["$mainHandLocale"] == TRB.Localization["SwingTimerLabelMainHand"], tostring(lookupBefore["$mainHandLocale"]))
+	check("replaced tables get every variable's text on the next pass", Missing(lookupBefore, TRB.Data.lookup) == "", Missing(lookupBefore, TRB.Data.lookup))
+	check("and every variable's logic value", Missing(logicBefore, TRB.Data.lookupLogic) == "", Missing(logicBefore, TRB.Data.lookupLogic))
+	world.speed = "secret"
+	TRB.Data.lookup, TRB.Data.lookupLogic = {}, {}
+	Pass()
+	check("and empty text for a speed the client hides from the first", TRB.Data.lookup["$movementSpeed"] == "", tostring(TRB.Data.lookup["$movementSpeed"]))
+	-- Before the active variables are known, each refresher writes everything.
+	TRB.Data.lookup, TRB.Data.lookupLogic = {}, {}
+	TRB.Data.activeVariables = nil
+	BarText:RefreshLookupDataBase(settings)
+	local unwritten = {}
+	for _, variable in ipairs({ "$castTime", "$petCastTime", "$targetCastTime", "$focusCastTime", "$fatigueDuration", "$petState", "$totem1Name" }) do
+		if TRB.Data.lookup[variable] == nil then
+			unwritten[#unwritten + 1] = variable
+		end
+	end
+	check("a refresh before the active variables are known writes every group", #unwritten == 0, table.concat(unwritten, ", "))
+	character.inCombat, character.combatStartTime = false, nil
+	world.speed = 0
+	stubs.fireEvents("PLAYER_STOPPED_MOVING", ctx.addonName)
+	Pass()
+
+	-- Skyriding's bars: whether one is on screen is kept until a bar shows or hides, or the bars are replaced.
+	local Skyriding = TRB.Functions.Skyriding
+	local skyridingKeys = TRB.Classes.BarTypeRegistry.skyridingBarKeys
+	local barGroups = TRB.Frames.barGroups
+	for _, barKey in ipairs(skyridingKeys) do
+		if barGroups[barKey] ~= nil then
+			barGroups[barKey]:Hide()
+		end
+	end
+	check("with its bars hidden, Skyriding isn't on screen", Skyriding:IsRendering() == false)
+	for _, barKey in ipairs(skyridingKeys) do
+		local group = barGroups[barKey]
+		check("Skyriding has its " .. barKey .. " bar", group ~= nil)
+		if group ~= nil then
+			group:Show()
+			check(barKey .. " showing puts it on screen", Skyriding:IsRendering() == true)
+			TRB.Frames.barGroups = {}
+			check("bars replaced by none take it off", Skyriding:IsRendering() == false)
+			TRB.Frames.barGroups = barGroups
+			check("and the bars coming back put it on again", Skyriding:IsRendering() == true)
+			group:Hide()
+			check(barKey .. " hiding takes it off", Skyriding:IsRendering() == false)
+		end
+	end
+
+	-- What the resource bar's casting amount reads as for other addons.
+	local casting = TRB.Data.snapshotData.casting
+	casting.resourceFinal = 25
+	Pass()
+	local shared = desktop.Global_TwintopResourceBar.resource
+	check("the shared casting amount follows the cast", shared.casting == 25 and shared.resource == attributes.resource, shared.casting)
+	casting.resourceFinal = nil
+	Pass()
+	check("and is zero without one", shared.casting == 0, shared.casting)
+
+	-- The pet's, the target's, and the focus's casts, each drawn while it runs and emptied when it ends.
+	local data = TRB.Data
+	local casts = {
+		{ model = "petCastbar", variable = "$petCastSpellName", spell = "Firebolt" },
+		{ model = "targetCastbar", variable = "$targetCastingSpellName", spell = "Shadow Bolt" },
+		{ model = "focusCastbar", variable = "$focusCastingSpellName", spell = "Greater Heal" },
+	}
+	for _, cast in ipairs(casts) do
+		cast.index = Add(Entry("k", cast.variable))
+		data[cast.model] = {
+			IsActive = function() return cast.isRunning == true end,
+			GetProgress = function() return 0.5, 1, 2 end,
+			GetRemainingSeconds = function() return 1 end,
+			GetTotalSeconds = function() return 2 end,
+			spell = { id = 5, name = cast.spell },
+			spellName = cast.spell,
+		}
+	end
+	Pass()
+	Pass()
+	for _, cast in ipairs(casts) do
+		cast.isRunning = true
+		Pass()
+		check(cast.variable .. " draws while its unit casts", Reads(cast.index, "k=" .. cast.spell), Text(cast.index))
+		cast.isRunning = false
+		Pass()
+		check(cast.variable .. " empties when the cast ends", not Reads(cast.index, cast.spell) and data.lookup[cast.variable] == "", Text(cast.index))
+	end
+
+	-- With nothing marked and no fight, a pass refreshes only while something moves on its own, and once more as it ends.
+	local functions = TRB.Functions
+	local moving = {}
+	---@param holder table
+	---@param method string
+	---@param label string
+	---@param unit string? # The argument that picks this source
+	---@param off any
+	---@param on any
+	local function Stand(holder, method, label, unit, off, on)
+		local inner = holder[method]
+		holder[method] = function(self, asked)
+			if unit ~= nil and asked ~= unit then
+				return inner(self, asked)
+			end
+			if moving[label] then
+				return on
+			end
+			return off
+		end
+	end
+	Stand(functions.Class, "HasActiveTimers", "a class timer", nil, false, true)
+	Stand(data.castbar, "IsActive", "the player's cast", nil, false, true)
+	Stand(functions.Castbar, "IsFadingOut", "the player's fading cast", nil, false, true)
+	Stand(data.targetCastbar, "IsActive", "the target's cast", nil, false, true)
+	Stand(functions.TargetCastbar, "IsFadingOut", "the target's fading cast", "targetCastbar", false, true)
+	Stand(data.focusCastbar, "IsActive", "the focus's cast", nil, false, true)
+	Stand(functions.TargetCastbar, "IsFadingOut", "the focus's fading cast", "focusCastbar", false, true)
+	Stand(data.petCastbar, "IsActive", "the pet's cast", nil, false, true)
+	Stand(functions.PetCastbar, "IsFadingOut", "the pet's fading cast", nil, false, true)
+	Stand(functions.OtherBars, "HasActiveTimer", "a timer bar", nil, false, true)
+	Stand(functions.OtherBars, "IsAnyFadingOut", "a fading timer bar", nil, false, true)
+	Stand(functions.Skyriding, "IsRendering", "a Skyriding bar", nil, false, true)
+	Stand(functions.Character, "IsSpeedSettled", "a moving player", nil, true, false)
+	Stand(functions.Totems, "GetActiveCount", "a totem", nil, 0, 1)
+	Stand(functions.CustomBars, "HasActiveTimer", "a custom bar's timer", nil, false, true)
+	local refreshes = 0
+	local refreshBase = BarText.RefreshLookupDataBase
+	BarText.RefreshLookupDataBase = function(...)
+		refreshes = refreshes + 1
+		return refreshBase(...)
+	end
+	---Runs a pass with nothing marked, and returns whether it refreshed.
+	---@return boolean
+	local function RefreshesIdle()
+		world.now = world.now + 0.05
+		data.lookupDirty = false
+		local before = refreshes
+		BarText:UpdateResourceBarText(settings, true)
+		return refreshes > before
+	end
+	Rebuild()
+	Pass()
+	RefreshesIdle()
+	check("with nothing moving, a pass refreshes nothing", not RefreshesIdle())
+	for _, label in ipairs({ "a class timer", "the player's cast", "the player's fading cast", "the target's cast", "the target's fading cast", "the focus's cast",
+		"the focus's fading cast", "the pet's cast", "the pet's fading cast", "a timer bar", "a fading timer bar", "a Skyriding bar", "a moving player", "a totem",
+		"a custom bar's timer" }) do
+		moving[label] = true
+		local first, second = RefreshesIdle(), RefreshesIdle()
+		moving[label] = nil
+		local last, after = RefreshesIdle(), RefreshesIdle()
+		check(label .. " refreshes the text while it lasts and once as it ends", first and second and last and not after,
+			tostring(first) .. " " .. tostring(second) .. " " .. tostring(last) .. " " .. tostring(after))
+	end
+	BarText.RefreshLookupDataBase = refreshBase
 
 	print(string.format("DRIVER bartext-refresh: %d failures", errors))
 	return errors
