@@ -3,7 +3,6 @@
 	<Script file="Resources.lua"/>
 	<Script file="Skyriding.lua"/>
 	<Script file="ClassModules\Archetypes.lua"/>
-	<Script file="ClassModules\Classes\HealerClasses.lua"/>
 	<Script file="ClassModules\Classes\DeathKnightClasses.lua"/>
 	<Script file="ClassModules\Classes\DemonHunterClasses.lua"/>
 	<Script file="ClassModules\Classes\DruidClasses.lua"/>
