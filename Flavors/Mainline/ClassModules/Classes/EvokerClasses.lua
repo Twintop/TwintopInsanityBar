@@ -16,6 +16,7 @@ local function FillDevastationSpells(spells)
     spells.essenceBurst = TRB.Classes.SpellBase:New({
         id = 359618,
 		isBuff = true,
+		simpleBuff = "always",
 		duration = 15,
 		maxStacks = 2
     })
@@ -53,10 +54,10 @@ local function DevastationBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
 		{ variable = "$essenceRegenTime", description = L["EvokerDevastationBarTextVariable_essenceRegenTime"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$dragonrageTime", description = L["EvokerDevastationBarTextVariable_dragonrageTime"], printInSettings = true, color = false },
+		{ variable = "$dragonrageTime", timer = "dragonrage", description = L["EvokerDevastationBarTextVariable_dragonrageTime"], printInSettings = true, color = false },
 		-- The activation overlay says the proc is up but carries no numbers; these render "??".
-		{ variable = "$essenceBurstTime", description = L["EvokerDevastationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$essenceBurstStacks", description = L["EvokerDevastationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstTime", timer = "essenceBurst", description = L["EvokerDevastationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstStacks", stacks = "essenceBurst", description = L["EvokerDevastationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	}
 end
 
@@ -94,6 +95,7 @@ local function FillPreservationSpells(spells)
         id = 369299,
         talentId = 369297,
 		isBuff = true,
+		simpleBuff = "always",
 		duration = 15,
 		maxStacks = 2
     })
@@ -129,8 +131,8 @@ local function PreservationBarTextValues()
 	return {
 		{ variable = "$essenceRegenTime", description = L["EvokerPreservationBarTextVariable_essenceRegenTime"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		-- The activation overlay says the proc is up but carries no numbers; these render "??".
-		{ variable = "$essenceBurstTime", description = L["EvokerPreservationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$essenceBurstStacks", description = L["EvokerPreservationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstTime", timer = "essenceBurst", description = L["EvokerPreservationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstStacks", stacks = "essenceBurst", description = L["EvokerPreservationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	}
 end
 
@@ -157,6 +159,7 @@ local function FillAugmentationSpells(spells)
         id = 392268,
         talentId = 396187,
 		isBuff = true,
+		simpleBuff = "always",
 		duration = 15,
 		maxStacks = 2
     })
@@ -181,10 +184,10 @@ local function AugmentationBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
 		{ variable = "$essenceRegenTime", description = L["EvokerAugmentationBarTextVariable_essenceRegenTime"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$ebonMightTime", description = L["EvokerAugmentationBarTextVariable_ebonMightTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, category = varCategory.RESOURCES },
+		{ variable = "$ebonMightTime", timer = "ebonMight", description = L["EvokerAugmentationBarTextVariable_ebonMightTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, category = varCategory.RESOURCES },
 		-- The activation overlay says the proc is up but carries no numbers; these render "??".
-		{ variable = "$essenceBurstTime", description = L["EvokerAugmentationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$essenceBurstStacks", description = L["EvokerAugmentationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstTime", timer = "essenceBurst", description = L["EvokerAugmentationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$essenceBurstStacks", stacks = "essenceBurst", description = L["EvokerAugmentationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	}
 end
 
@@ -230,6 +233,7 @@ local essence = {
 	nodeLabels = { L["Essence1"], L["Essence2"], L["Essence3"], L["Essence4"], L["Essence5"], L["Essence6"] },
 	maxNodes = 6,
 	powerType = Enum.PowerType.Essence,
+	colorTarget = "essences",
 	variable = "essence",
 	aliases = { "comboPoints" },
 	labels = { value = L["EvokerPreservationBarTextVariable_essence"], max = L["EvokerPreservationBarTextVariable_essenceMax"] },
@@ -253,8 +257,14 @@ TRB.Templates.Classes:DefineClass("evoker", {
 		archetype = "mana",
 		spells = FillDevastationSpells,
 		icons = { "dragonrage" },
-		castingLabel = false,
+		castingLabel = "",
+		buffs = { "essenceBurst" },
 		barTextValues = DevastationBarTextValues,
+		indicators = {
+			{ key = "dragonrage", buff = "dragonrage" },
+			{ key = "dragonrageEnd", buff = "dragonrage", endOf = { key = "dragonrage" } },
+			{ key = "essenceBurst", buff = "essenceBurst", gate = true },
+		},
 		tickProfiles = DevastationTickProfiles,
 		tickModifiers = DevastationTickModifiers,
 		secondary = essence,
@@ -264,6 +274,7 @@ TRB.Templates.Classes:DefineClass("evoker", {
 				frameName = "TwintopResourceBarFrame_Dragonrage",
 				maxNodes = 1,
 				resourceType = "Dragonrage",
+				colorTarget = "dragonrageBar",
 				anchors = { { label = L["DragonrageBar"], frame = "DragonrageBar" } },
 			},
 		},
@@ -272,7 +283,12 @@ TRB.Templates.Classes:DefineClass("evoker", {
 	preservation = {
 		archetype = "mana",
 		spells = FillPreservationSpells,
+		buffs = { "essenceBurst" },
 		barTextValues = PreservationBarTextValues,
+		indicators = {
+			{ key = "innervate", gate = false },
+			{ key = "essenceBurst", buff = "essenceBurst", gate = { "essenceBurst", "sparkOfInsight", "essenceWell" } },
+		},
 		tickProfiles = PreservationTickProfiles,
 		secondary = essence,
 		audioCues = essenceBurstCue,
@@ -281,8 +297,13 @@ TRB.Templates.Classes:DefineClass("evoker", {
 		archetype = "mana",
 		spells = FillAugmentationSpells,
 		icons = { "ebonMight" },
-		castingLabel = false,
+		castingLabel = "",
+		buffs = { "ebonMight", "essenceBurst" },
 		barTextValues = AugmentationBarTextValues,
+		indicators = {
+			{ key = "ebonMight", buff = "ebonMight" },
+			{ key = "essenceBurst", buff = "essenceBurst", gate = { "essenceBurst", "anachronism" } },
+		},
 		tickProfiles = AugmentationTickProfiles,
 		secondary = essence,
 		bars = {
@@ -291,6 +312,7 @@ TRB.Templates.Classes:DefineClass("evoker", {
 				frameName = "TwintopResourceBarFrame_EbonMight",
 				maxNodes = 1,
 				resourceType = "EbonMight",
+				colorTarget = "ebonMight",
 				anchors = { { label = L["EbonMightBar"], frame = "EbonMightBar" } },
 			},
 		},
