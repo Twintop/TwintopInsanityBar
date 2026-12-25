@@ -134,6 +134,29 @@ function hooks.afterEvents(ctx)
 	check("Ending wins over the outcome inside it", Border(1.5, ENDING))
 	check("and both end with the outcome", Border(3, BASE) and attributes.rollTheBonesLevel == 0)
 
+	-- Which rows are on decides every color, so time passing alone works nothing out again.
+	local resolve, resolves = TRB.Functions.Color.ResolveIndicatorPass, 0
+	TRB.Functions.Color.ResolveIndicatorPass = function(...)
+		resolves = resolves + 1
+		return resolve(...)
+	end
+	---Lets time pass in this many steps of one tick, and returns how often the colors were worked out.
+	local function Resolves(ticks, before)
+		resolves = 0
+		drv.now = drv.now + (before or 0)
+		for _ = 1, ticks do
+			Border(0.05)
+		end
+		return resolves
+	end
+	Roll(JACKPOT)
+	check("a roll works the colors out once, and a standing outcome doesn't again", Resolves(1) == 1 and Resolves(100) == 0)
+	check("Ending works them out once as its window opens", Resolves(1, 22) == 1 and attributes.rollTheBonesLevel == 4 and Resolves(20) == 0)
+	Roll(JACKPOT)
+	check("a reroll onto the same outcome closes that window", Resolves(1) == 1 and Resolves(20) == 0)
+	check("and the outcome's end works them out once more", Resolves(1, 30) == 1 and attributes.rollTheBonesLevel == 0 and Resolves(20) == 0)
+	TRB.Functions.Color.ResolveIndicatorPass = resolve
+
 	return errors
 end
 
