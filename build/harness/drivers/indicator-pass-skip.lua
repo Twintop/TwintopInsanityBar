@@ -68,7 +68,7 @@ function hooks.afterEvents(ctx)
 	local ownFlags = {}
 	local overrides = {}
 	local unavailable = {}
-	local seedOwn, seedOwnFlags = true, true
+	local seedOwn = true
 	-- Whether the driver's specialization seeds its tables only when a pass doesn't stand, and what to do in place of seeding.
 	local asks, seedError = false, false
 	local seeds = 0
@@ -89,11 +89,9 @@ function hooks.afterEvents(ctx)
 		end
 		wipe(ownFlags)
 		wipe(overrides)
-		if seedOwnFlags then
-			overrides.own = ownFlags
-		end
+		overrides.own = ownFlags
 	end
-	---One pass, seeded on every call or only when it has to be.
+	---One pass, seeded on every call or only when it has to be. Only the second kind can ask which elements a row claimed.
 	---@return boolean full # Whether the pass resolved again
 	local function Apply()
 		wipe(conditionMap)
@@ -104,7 +102,7 @@ function hooks.afterEvents(ctx)
 		resolved.healthBar.background = PROBE
 		if not asks then
 			Seed()
-			Color:ApplyIndicatorColors(shared, conditionMap, barColorMap, overrides, unavailable)
+			Color:ApplyIndicatorColors(shared, conditionMap, barColorMap, unavailable)
 		elseif not Color:IsIndicatorPassCurrent(shared, conditionMap, barColorMap, overrides, unavailable) then
 			Seed()
 			Color:ResolveIndicatorPass(shared, barColorMap, overrides)
@@ -122,7 +120,7 @@ function hooks.afterEvents(ctx)
 		check(label .. " resolves again, once", first == true and second == false, tostring(first) .. " " .. tostring(second))
 	end
 
-	-- Everything below runs for both kinds of specialization.
+	-- Once for each kind of specialization, apart from what only one of them can do.
 	for run = 1, 2 do
 		asks = run == 2
 		print(asks and "Seeded only for a pass that doesn't stand" or "Seeded on every pass")
@@ -133,7 +131,9 @@ function hooks.afterEvents(ctx)
 		check("a pass with nothing changed does not", Apply() == false and seeds == (asks and 0 or 1), seeds)
 		check("and still hands the caller its own bar colors", ownColors.bar == rows.a and ownColors.border == ROW_A and ownColors.background == ROW_B and otherColors.border == ROW_Z,
 			tostring(ownColors.border) .. " " .. tostring(ownColors.background) .. " " .. tostring(otherColors.border))
-		check("and the elements it claimed", ownFlags.bar == true and ownFlags.border == true and ownFlags.background == true and ownFlags.endCap == true)
+		if asks then
+			check("and the elements it claimed", ownFlags.bar == true and ownFlags.border == true and ownFlags.background == true and ownFlags.endCap == true)
+		end
 		check("and its end cap", resolved.barEndCaps.own == ROW_A and resolved.barEndCaps.other == nil, resolved.barEndCaps.own)
 		Color:SetResolvedEndCap("own", nil)
 		check("which the next pass resolves again after something else cleared it", Apply() == true and resolved.barEndCaps.own == ROW_A, resolved.barEndCaps.own)
@@ -143,7 +143,9 @@ function hooks.afterEvents(ctx)
 		Resolves("a row turning off", function() conditions.a = false end)
 		check("and the next row down takes over", ownColors.border == ROW_B and ownColors.bar == BASE and resolved.healthBar.border == nil and resolved.text.current == nil,
 			ownColors.border)
-		check("and the elements only it claimed are claimed no longer", ownFlags.bar == nil and ownFlags.endCap == nil and ownFlags.border == true)
+		if asks then
+			check("and the elements only it claimed are claimed no longer", ownFlags.bar == nil and ownFlags.endCap == nil and ownFlags.border == true)
+		end
 		Resolves("a row turning on", function() conditions.a = true end)
 		Resolves("a gradient row turning on", function() conditions.g = true end)
 		check("and its gradient is resolved", resolved.gradients.own ~= nil and resolved.gradients.own.background == rows.g)
@@ -201,7 +203,9 @@ function hooks.afterEvents(ctx)
 		shared.nodeOrder = { "a", "b", "z" }
 		Resolves("a replaced gradient list", function() shared.gradientOrder = { "g" } end)
 		Resolves("another color map", function() barColorMap = {} end)
-		Resolves("another table of claimed elements", function() overrides = {} end)
+		if asks then
+			Resolves("another table of claimed elements", function() overrides = {} end)
+		end
 		local compositeKey = character.compositeKey
 		Resolves("another specialization", function() character.compositeKey = "driver_other" end)
 		character.compositeKey = compositeKey
@@ -228,12 +232,6 @@ function hooks.afterEvents(ctx)
 			check("a color map missing a bar it had resolves again", ok and full == true, full)
 			seedOwn = true
 			check("and with the bar back", Apply() == true and ownColors.border == ROW_A)
-			Apply()
-			seedOwnFlags = false
-			ok, full = pcall(Apply)
-			check("claimed elements missing a bar they had resolve again", ok and full == true, full)
-			seedOwnFlags = true
-			check("and with that bar back", Apply() == true and ownFlags.border == true)
 		end
 		if asks then
 			-- Seeding that fails after a pass was found out of date leaves nothing to rest on.
@@ -249,11 +247,18 @@ function hooks.afterEvents(ctx)
 		end
 
 		-- A caller with no color map of its own, between two passes of one that has.
+		local function ApplyBare()
+			if not asks then
+				Color:ApplyIndicatorColors(shared, conditionMap, nil, unavailable)
+			elseif not Color:IsIndicatorPassCurrent(shared, conditionMap, nil, nil, unavailable) then
+				Color:ResolveIndicatorPass(shared, nil)
+			end
+		end
 		Apply()
-		local okBare = pcall(function() Color:ApplyIndicatorColors(shared, conditionMap, nil, nil, unavailable) end)
+		local okBare = pcall(ApplyBare)
 		check("a caller with no color map resolves again", okBare and resolved.healthBar.background ~= PROBE and resolved.healthBar.border == ROW_A)
 		resolved.healthBar.background = PROBE
-		okBare = pcall(function() Color:ApplyIndicatorColors(shared, conditionMap, nil, nil, unavailable) end)
+		okBare = pcall(ApplyBare)
 		check("and rests on its next pass", okBare and resolved.healthBar.background == PROBE and resolved.healthBar.border == ROW_A)
 		check("and the caller with one resolves again after it", Apply() == true and ownColors.border == ROW_A, ownColors.border)
 

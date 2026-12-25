@@ -1187,8 +1187,6 @@ local function UpdateResourceBar()
 
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
-				local targetData = snapshotData.targetData
-				local target = targetData.targets[targetData.currentTargetGuid]
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
@@ -1337,8 +1335,6 @@ local function UpdateResourceBar()
 
 			if not specSettings.displayBar.primary.neverShow and primaryNode then
 				refreshText = true
-				local targetData = snapshotData.targetData
-				local target = targetData.targets[targetData.currentTargetGuid]
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)

@@ -464,7 +464,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         hasCooldown = true,
         isSnowflake = true,
         cooldown = 45,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         baseline = true,
         category = "offensive"
@@ -509,7 +508,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         settingKey = "bladeFlurry",
         hasCooldown = true,
         cooldown = 30,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         baseline = true,
         isTalent = true,
@@ -518,7 +516,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     })
 
     -- Outlaw Spec Abilities
-    self.adrenalineRush.attributes.restlessBlades = true
     self.adrenalineRush.attributes.cooldownWindowColor = "restlessBlades"
     self.adrenalineRush.isTalent = true
 
@@ -533,7 +530,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         settingKey = "rollTheBones",
         hasCooldown = true,
         cooldown = 45,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         rangeCheck = false,
         category = "utility"
@@ -572,15 +568,13 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         isTalent = true,
         resource = 25,
         duration = 5,
-        cooldown = 45,
-        restlessBlades = true
+        cooldown = 45
     })
     self.keepItRolling = TRB.Classes.SpellBase:New({
         id = 381989,
         isTalent = true,
         duration = 30,
-        cooldown = 60 * 7,
-        restlessBlades = true
+        cooldown = 60 * 7
     })
     self.killingSpree = TRB.Classes.SpellComboPointThreshold:New({
         id = 51690,
@@ -590,7 +584,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         hasCooldown = true,
         isTalent = true,
         cooldown = 90,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         rangeCheck = false,
         category = "offensive"
@@ -599,7 +592,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         id = 354897,
         isTalent = true
     })
-    self.feint.attributes.restlessBlades = true
     self.feint.attributes.cooldownWindowColor = "restlessBlades"
     self.feint.attributes.floatLikeAButterfly = true
 

@@ -118,7 +118,6 @@ function TRB.Functions.Class:InitializeTarget(guid, selfInitializeAllowed, isFri
 	end
 
 	if guid ~= nil and guid ~= "" then
-		local currentTime = GetTime()
 		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
 		local targets = targetData.targets
 		
@@ -128,7 +127,6 @@ function TRB.Functions.Class:InitializeTarget(guid, selfInitializeAllowed, isFri
 		if isFriend then
 			targets[guid].isFriend = true
 		end
-		targets[guid].lastUpdate = currentTime
 		return true
 	end
 	return false

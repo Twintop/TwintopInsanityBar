@@ -431,7 +431,7 @@ function hooks.afterEvents(ctx)
 		for key, isMet in pairs(met) do
 			conditionMap[key] = isMet
 		end
-		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap, nil, nil)
+		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap)
 	end
 	TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
 	Pass()

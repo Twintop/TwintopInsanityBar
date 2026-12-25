@@ -1440,9 +1440,7 @@ local passRecord = {
 	derived = false,
 	-- barKey, element, value triples written into the caller's color map, in order, for ApplyIndicatorColors to write again.
 	writes = {}, writeCount = 0,
-	-- barKey, element pairs flagged in the caller's overrides.
-	flags = {}, flagCount = 0,
-	-- barKey, whether the caller's color map held it (nil when no row asked), whether its overrides did.
+	-- barKey, whether the caller's color map held it, for each bar of the caller's own a row asked for.
 	callerKeys = {}, callerKeyCount = 0,
 }
 local passCallerKeysSeen = {}
@@ -1578,7 +1576,6 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 	record.barColorMap, record.overrides = barColorMap, overrides
 	record.compositeKey, record.specSettings = character.compositeKey, specSettings
 	local writes, writeCount = record.writes, 0
-	local flags, flagCount = record.flags, 0
 	local callerKeys, callerKeyCount = record.callerKeys, 0
 	wipe(passCallerKeysSeen)
 
@@ -1741,12 +1738,11 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 				end
 				local targetFlags = overrides and overrides[barKey]
 				-- Only a bar of the caller's own can come and go between passes.
-				if passCallerKeysSeen[barKey] == nil and (inMap ~= nil or targetFlags ~= nil) then
+				if inMap ~= nil and passCallerKeysSeen[barKey] == nil then
 					callerKeys[callerKeyCount + 1] = barKey
 					callerKeys[callerKeyCount + 2] = inMap
-					callerKeys[callerKeyCount + 3] = targetFlags ~= nil
 					passCallerKeysSeen[barKey] = true
-					callerKeyCount = callerKeyCount + 3
+					callerKeyCount = callerKeyCount + 2
 				end
 				if targetColors then
 					for elemKey, isTargeted in pairs(elements) do
@@ -1761,9 +1757,6 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 							end
 							if targetFlags then
 								targetFlags[elemKey] = true
-								flags[flagCount + 1] = barKey
-								flags[flagCount + 2] = elemKey
-								flagCount = flagCount + 2
 							end
 						end
 					end
@@ -1826,47 +1819,37 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 	if changed then
 		resolved.version = resolved.version + 1
 	end
-	record.writeCount, record.flagCount, record.callerKeyCount = writeCount, flagCount, callerKeyCount
+	record.writeCount, record.callerKeyCount = writeCount, callerKeyCount
 	record.valid = true
 end
 
----One whole pass, for a spec that seeds its color map on every tick because it changes the map afterward. While no row turns
----on or off, it only writes the spec's own bar colors and flags again.
+---One whole pass, for a spec that seeds its color map on every tick because the seed reads more than settings. While no row
+---turns on or off, it only writes the spec's own bar colors again.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # See IsIndicatorPassCurrent
 ---@param barColorMap table<string, table>? # See ResolveIndicatorPass
----@param overrides table<string, table<string, boolean>>? # See ResolveIndicatorPass
 ---@param unavailable table<string, boolean>? # See IsIndicatorPassCurrent
-function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, overrides, unavailable)
-	local unchanged = self:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, overrides, unavailable)
+function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
+	local unchanged = self:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable)
 	local record = passRecord
 	if unchanged then
-		-- The caller seeds its color map and overrides the same way on every pass.
 		local callerKeys = record.callerKeys
-		for k = 1, record.callerKeyCount, 3 do
-			local barKey = callerKeys[k]
-			local inMap = callerKeys[k + 1]
-			if (inMap ~= nil and (barColorMap ~= nil and barColorMap[barKey] ~= nil) ~= inMap)
-				or ((overrides ~= nil and overrides[barKey] ~= nil) ~= callerKeys[k + 2]) then
+		for k = 1, record.callerKeyCount, 2 do
+			if (barColorMap ~= nil and barColorMap[callerKeys[k]] ~= nil) ~= callerKeys[k + 1] then
 				unchanged = false
 				break
 			end
 		end
 	end
 	if not unchanged then
-		self:ResolveIndicatorPass(sharedColors, barColorMap, overrides)
+		self:ResolveIndicatorPass(sharedColors, barColorMap)
 		return
 	end
-	-- A recorded write or flag means the caller passed that table.
+	-- A recorded write means the caller passed a map.
 	---@cast barColorMap table
-	---@cast overrides table
 	local writes = record.writes
 	for w = 1, record.writeCount, 3 do
 		barColorMap[writes[w]][writes[w + 1]] = writes[w + 2]
-	end
-	local flags = record.flags
-	for f = 1, record.flagCount, 2 do
-		overrides[flags[f]][flags[f + 1]] = true
 	end
 end
 

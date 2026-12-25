@@ -885,42 +885,8 @@ function TRB.Functions.Class:DisableEvents()
 	equipmentFrame:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED")
 end
 
-local function UpdateSnapshot()
-	local currentTime = GetTime()
-	
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells|TRB.Classes.Mainline.Warrior.FurySpells|TRB.Classes.Mainline.Warrior.ProtectionSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	--[[snapshots[spells.impendingVictory.id].cooldown:Refresh()]]
-	--[[snapshots[spells.thunderClap.id].cooldown:Refresh()
-	snapshots[spells.suddenDeath.id].buff:GetRemainingTime(currentTime)]]
-end
-
-local function UpdateSnapshot_DPS()
-	UpdateSnapshot()
-	
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells|TRB.Classes.Mainline.Warrior.FurySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	--snapshots[spells.thunderClap.id].cooldown:Refresh()
-end
-
-local function UpdateSnapshot_Arms()
-	UpdateSnapshot_DPS()
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	--[[snapshots[spells.mortalStrike.id].cooldown:Refresh()
-	snapshots[spells.cleave.id].cooldown:Refresh()
-	snapshots[spells.ignorePain.id].cooldown:Refresh()]]
-end
-
 local function UpdateSnapshot_Fury()
 	local currentTime = GetTime()
-	UpdateSnapshot_DPS()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.FurySpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -974,7 +940,6 @@ end
 
 local function UpdateSnapshot_Protection()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ProtectionSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -1250,7 +1215,6 @@ local function UpdateResourceBar()
 	local classSettings = TRB.Data.settings.warrior
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
-	local target = snapshotData.targetData.targets[snapshotData.targetData.currentTargetGuid]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
 	-- Always call HideResourceBar first to ensure visibility is correctly determined
@@ -1277,7 +1241,6 @@ local function UpdateResourceBar()
 	if TRB.Data.character.specId == 1 then
 		local specSettings = classSettings.arms
 		local specCacheSettings = TRB.Data.specCache.warrior_arms.settings
-		UpdateSnapshot_Arms()
 
 		if snapshotData.attributes.isTracking then
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have

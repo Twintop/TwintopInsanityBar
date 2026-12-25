@@ -2806,9 +2806,6 @@ function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
 	local lookup = TRB.Data.lookup
 	for _, u in ipairs(targetCastbarLookupUnits) do
 		local model = TRB.Data[u.modelKey]
-		local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
-		local remFmt = GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1)
-		local durFmt = GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1)
 		local nameVar = u.nameVar
 		local timeVar = u.timeVar
 		local remVar = u.remVar
@@ -2821,17 +2818,18 @@ function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
 		lookup[timeVar] = ""
 		lookup[iconVar] = ""
 		if model ~= nil and model:IsActive() then
+			local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
 			local name = model.spellName
 			if name ~= nil then
 				lookup[nameVar] = name
 			end
 			local rem = model:GetRemainingSeconds()
 			if rem ~= nil then
-				lookup[remVar] = string.format(remFmt, rem)
+				lookup[remVar] = string.format(GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1), rem)
 			end
 			local total = model:GetTotalSeconds()
 			if total ~= nil then
-				lookup[timeVar] = string.format(durFmt, total)
+				lookup[timeVar] = string.format(GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1), total)
 			end
 			-- Inline icon texture; icon id may be secret (%d works on secret numbers, %s may not).
 			local iconId = model.spellIconId
@@ -2849,7 +2847,6 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	local data = TRB.Data
 	local snapshotData = data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local lookup, lookupLogic = data.lookup, data.lookupLogic
-	data.prevLookupState = data.prevLookupState or {}
 
 	-- Read each stat bucket that hasn't been read since it was last invalidated (or ever).
 	local character = TRB.Functions.Character
