@@ -56,6 +56,13 @@ function Forms:OnEvent(callback)
 	Listen()
 end
 
+---Takes the default form until the next read, which counts as a change whatever it finds.
+function Forms:Reset()
+	-- The client never reports form 0; no form is nil.
+	TRB.Data.character.currentShapeshiftFormId = 0
+	TRB.Data.character.currentShapeshiftForm = defaultName
+end
+
 ---Reads the form outside its event. A character table that has no name yet counts as a change, since a new spec's cache starts without one.
 function Forms:Refresh()
 	local character = TRB.Data.character

@@ -31,6 +31,13 @@ function hooks.afterEvents(ctx)
 	end
 
 	TRB.Functions.Bar.UpdateHealthBar = function() end
+	-- The client can report the form before the bars, or even the spell set, exist.
+	local early = stubs.fireEventWith(EVENT)
+	world.formId = 1
+	early = early + stubs.fireEventWith(EVENT)
+	world.formId = nil
+	early = early + stubs.fireEventWith(EVENT)
+	check("A form event before the setup is harmless", early == 0)
 	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
 	for i = 1, 20 do
 		local _, timerFailures = stubs.fireEvents("TRB_DRAIN_" .. i, ctx.addonName)
@@ -112,6 +119,14 @@ function hooks.afterEvents(ctx)
 	check("A read without its event runs only the change subscribers", text == "first:one<none second:one", text)
 	Forms:Refresh()
 	check("And none of them when nothing changed", Calls() == "")
+	world.formId = nil
+	Forms:Refresh()
+	Calls()
+	Forms:Reset()
+	check("A reset takes the default form and runs nothing", data.character.currentShapeshiftForm == "none" and Calls() == "")
+	Forms:Refresh()
+	text = Calls()
+	check("The next read counts as a change, even with no form", text == "first:none<none second:none" and data.character.currentShapeshiftFormId == nil, text)
 
 	-- A specialization's cache brings its own character table, which may have no form yet or an old one.
 	world.formId = nil
@@ -135,7 +150,7 @@ function hooks.afterEvents(ctx)
 
 	-- The classes that follow the form. Only the Skyriding bars listen for it themselves.
 	local followers = {
-		mainline = {},
+		mainline = { [11] = true },
 		forever = { [1] = true, [5] = true, [11] = true },
 		classic = { [1] = true, [5] = true, [11] = true },
 		tbc = { [1] = true, [5] = true, [11] = true },
@@ -149,22 +164,43 @@ function hooks.afterEvents(ctx)
 			[29] = "humanoid", [30] = "humanoid", [31] = "moonkin", [35] = "moonkin", [36] = "humanoid" },
 		tbc = { [1] = "cat", [2] = "humanoid", [3] = "travel", [4] = "aquatic", [5] = "bear", [8] = "bear", [27] = "swiftFlight",
 			[29] = "flight", [30] = "humanoid", [31] = "moonkin", [35] = "moonkin", [36] = "humanoid" },
+		mainline = { [1] = "cat", [2] = "treeOfLife", [3] = "travel", [4] = "aquatic", [5] = "bear", [8] = "humanoid", [27] = "swiftFlight",
+			[29] = "flight", [30] = "humanoid", [31] = "moonkin", [35] = "moonkin", [36] = "treant" },
 	}
 	druidForms.classic = druidForms.forever
 	local expected = ctx.classId == 11 and druidForms[TRB.Flavor.id] or nil
 	if expected ~= nil then
-		local steps = {}
-		---Records a call to a method, which still runs.
+		local isMainline = TRB.Flavor.id == "mainline"
+		local steps, depth = {}, 0
+		---Records a call to a method, which still runs. What it calls in turn isn't recorded.
 		local function Watch(owner, method, label)
 			local inner = owner[method]
 			owner[method] = function(...)
-				steps[#steps + 1] = label
-				return inner(...)
+				if depth == 0 then
+					steps[#steps + 1] = label
+				end
+				depth = depth + 1
+				local results = { inner(...) }
+				depth = depth - 1
+				return unpack(results)
 			end
 		end
 		Watch(TRB.Functions.BarVisibility, "MarkDirty", "dirty")
 		Watch(TRB.Functions.Castbar, "SyncEnabledState", "castbar")
-		TRB.Functions.Class.TriggerResourceBarUpdates = function() steps[#steps + 1] = "redraw" end
+		if isMainline then
+			Watch(TRB.Functions.Bar, "ApplyBarGroupsLayout", "layout")
+			Watch(TRB.Functions.Class, "CheckCharacter", "check")
+			Watch(TRB.Functions.Character, "ResetColorCaches", "colors")
+			Watch(TRB.Functions.BarText, "CreateBarTextFrames", "frames")
+			Watch(TRB.Functions.BarText, "InvalidateLookupMemoization", "text")
+			Watch(TRB.Functions.Bar, "RefreshWrapperPositioning", "wrapper")
+			Watch(TRB.Functions.Skyriding, "SyncEnabledState", "skyriding")
+		end
+		TRB.Functions.Class.TriggerResourceBarUpdates = function()
+			if depth == 0 then
+				steps[#steps + 1] = "redraw"
+			end
+		end
 		local function Shift(formId)
 			world.formId = formId
 			wipe(steps)
@@ -179,14 +215,25 @@ function hooks.afterEvents(ctx)
 			Shift(nil)
 		end
 		text = Shift(1)
-		check("A new form marks visibility dirty, redraws, and syncs the cast bar, once each", text == "dirty redraw castbar", text)
+		if isMainline then
+			local redraw = "dirty check colors frames text redraw wrapper castbar skyriding"
+			check("A form that borrows another specialization's settings lays the bars out, then redraws in order", text == "layout " .. redraw, text)
+			Shift(3)
+			text = Shift(nil)
+			check("One that keeps the same settings only redraws", text == redraw, text)
+			Shift(1)
+		else
+			check("A new form marks visibility dirty, redraws, and syncs the cast bar, once each", text == "dirty redraw castbar", text)
+		end
 		text = Shift(1)
 		check("The same form again does none of them", text == "", text)
-		local constructedFor = TRB.Data.barConstructedForSpec
-		TRB.Data.barConstructedForSpec = nil
-		text = Shift(5)
-		check("Before the bars exist a new form only marks visibility dirty", text == "dirty" and character.currentShapeshiftForm == "bear", text)
-		TRB.Data.barConstructedForSpec = constructedFor
+		if not isMainline then
+			local constructedFor = TRB.Data.barConstructedForSpec
+			TRB.Data.barConstructedForSpec = nil
+			text = Shift(5)
+			check("Before the bars exist a new form only marks visibility dirty", text == "dirty" and character.currentShapeshiftForm == "bear", text)
+			TRB.Data.barConstructedForSpec = constructedFor
+		end
 		world.formId = 3
 		stubs.fireEvents("PLAYER_ENTERING_WORLD", ctx.addonName)
 		check("A loading screen reads the form again", character.currentShapeshiftFormId == 3 and character.currentShapeshiftForm == "travel", character.currentShapeshiftForm)
