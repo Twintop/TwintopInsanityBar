@@ -1589,7 +1589,8 @@ end
 ---Ensures the idle Always Show / inactive-alpha display is running when no cast is active. Cheap and
 ---safe to call every tick (ProcessBars does); starts the per-frame updater when the resting alpha is
 ---non-zero so the idle bar renders and self-heals.
-function CastbarRenderer:EnsureIdleState()
+---@param settings table? # The composed active display settings, read here unless passed in
+function CastbarRenderer:EnsureIdleState(settings)
 	if self.isRunning then
 		return
 	end
@@ -1597,7 +1598,7 @@ function CastbarRenderer:EnsureIdleState()
 	if model ~= nil and model:IsActive() then
 		return
 	end
-	local visibility = self:GetVisibilitySettings(nil)
+	local visibility = self:GetVisibilitySettings(settings)
 	if self:GetIdleAlpha(visibility) > 0 then
 		-- The cached conditions may be from long ago; re-read them on the first frame.
 		self.visibilitySinceLastUpdate = VISIBILITY_THROTTLE

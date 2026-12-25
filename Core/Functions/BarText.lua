@@ -3800,6 +3800,7 @@ end
 ---@field public records TRB.Classes.BarTextDisplayRecord[]
 ---@field public state integer? # The ANCHOR_STATE_ it was last found in
 ---@field public level string? # The strata its entries' frames were last raised to
+---@field public framesShown boolean? # Whether Show last left its entries' frames shown
 
 ---The entries on one anchor that are limited to a share of the width of the frame they are bound to.
 ---@class TRB.Classes.BarTextWidthLimit
@@ -3821,6 +3822,8 @@ end
 ---@field public barGroups table? # What the last full walk ran against, with strata and visibilityVersion; nil walks again
 ---@field public strata string?
 ---@field public visibilityVersion integer?
+---@field public framesVersion integer? # The visibility version Show last placed every frame at, with framesGroups; nil has it go through every entry
+---@field public framesGroups table?
 ---@field public isWatching boolean # Whether the three lists below still match what shows
 ---@field public watchesScreenOnly boolean
 ---@field public pending TRB.Classes.BarTextDisplayRecord[] # Shown entries to draw whether or not a value changes
@@ -3885,6 +3888,7 @@ end
 local function ForgetSettings(list)
 	-- A class can read them to resolve an anchor.
 	list.visibilityVersion = nil
+	list.framesVersion = nil
 	for a = 1, #list.anchors do
 		local records = list.anchors[a].records
 		for r = 1, #records do
@@ -4779,6 +4783,9 @@ end
 ---at full opacity, independent of bar state.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:Hide(settings)
+	if displayList ~= nil then
+		displayList.framesVersion = nil
+	end
 	local textFrames = TRB.Frames.textFrames
 	if settings ~= nil and settings.displayText ~= nil then
 		local barText = settings.displayText.barText
@@ -4806,67 +4813,155 @@ function TRB.Functions.BarText:Hide(settings)
 	end
 end
 
+---Shows or hides a bar text frame and its font, which always go together.
+---@param textFrame TRB.Classes.BarTextFrame
+---@param isShown boolean
+---@return boolean # Whether it was hidden until now
+local function SetTextFrameShown(textFrame, isShown)
+	if textFrame:IsShown() then
+		if not isShown then
+			textFrame:Hide()
+			textFrame.font:Hide()
+		end
+		return false
+	end
+	if isShown then
+		textFrame:Show()
+		textFrame.font:Show()
+	end
+	return isShown
+end
+
+---Shows the text on every anchor whose bar shows and hides the rest, going through every entry.
+---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
+---@param isTransition boolean
+---@return boolean # Whether any text was hidden until now
+local function ShowEveryEntry(barTextList, isTransition)
+	local textFrames = TRB.Frames.textFrames
+	local anyBecameVisible = false
+	-- Per-call cache: entries sharing the same relativeToFrame skip redundant GetBarTextFrame calls
+	wipe(anchorsShown)
+	for i = 1, #barTextList do
+		local e = barTextList[i]
+		local key = e.position.relativeToFrame
+		-- A disabled entry hides whatever its anchor, so only enabled entries resolve one.
+		local anchorShown = false
+		if e.enabled then
+			anchorShown = anchorsShown[key]
+			if anchorShown == nil then
+				anchorShown = IsAnchorShown(anchorPlans[key] or GetAnchorPlan(key), key)
+				anchorsShown[key] = anchorShown
+			end
+		end
+
+		local textFrame = textFrames[i]
+		if textFrame ~= nil then
+			local isShown = anchorShown and not isTransition
+			if SetTextFrameShown(textFrame, isShown) then
+				anyBecameVisible = true
+			end
+			-- Screen-bound text is independent of the bar; always fully opaque
+			if isShown and key == "UIParent" then
+				textFrame:SetAlpha(1.0)
+			end
+		end
+	end
+	return anyBecameVisible
+end
+
+---@param list TRB.Classes.BarTextDisplayList
+---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
+---@return boolean # Whether a list still holds each enabled entry on its own anchor, and nothing else
+local function HoldsEnabledEntries(list, barTextList)
+	local enabled = 0
+	for i = 1, #barTextList do
+		if barTextList[i].enabled then
+			enabled = enabled + 1
+		end
+	end
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		local records = anchor.records
+		for r = 1, #records do
+			local entry = barTextList[records[r].index]
+			if not entry.enabled or entry.position.relativeToFrame ~= anchor.name then
+				return false
+			end
+		end
+		enabled = enabled - #records
+	end
+	return enabled == 0
+end
+
+---Shows and hides the text on the anchors whose bars showed or hid since the last pass over a list's frames.
+---@param list TRB.Classes.BarTextDisplayList
+---@param barsChanged boolean # The visibility version moved, so an anchor that isn't polled can have changed too
+---@return boolean # Whether any text was hidden until now
+local function ShowChangedAnchors(list, barsChanged)
+	local textFrames = TRB.Frames.textFrames
+	local anyBecameVisible = false
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		if barsChanged or anchor.isPolled then
+			local isShown = IsAnchorShown(anchor.plan, anchor.name)
+			if anchor.framesShown ~= isShown then
+				anchor.framesShown = isShown
+				local records = anchor.records
+				for r = 1, #records do
+					local textFrame = textFrames[records[r].index]
+					if textFrame ~= nil and SetTextFrameShown(textFrame, isShown) then
+						anyBecameVisible = true
+					end
+				end
+			end
+		end
+	end
+	return anyBecameVisible
+end
+
 ---Shows all enabled bar text
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:Show(settings)
-	local displayText = settings.displayText --[[@as TRB.Classes.Settings.DisplayText]]
-	---@type TRB.Classes.BarTextFrame[]
-	local textFrames = TRB.Frames.textFrames
-	local entries = #displayText.barText
-	if entries > 0 then
-		-- Per-call cache: entries sharing the same relativeToFrame skip redundant GetBarTextFrame calls
-		wipe(anchorsShown)
+	local barTextList = settings.displayText.barText
+	local entries = #barTextList
+	if entries == 0 then
+		return
+	end
+	local barGroups, visibilityVersion = TRB.Frames.barGroups, TRB.Classes.BarGroup.visibilityVersion
+	local isTransition = TRB.Functions.Bar:IsRenderTransitionActive()
+	local list = displayList
+	if list ~= nil and (isTransition or list.source ~= barTextList or list.count ~= entries
+		or list.epoch ~= (TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch())) then
+		list.framesVersion = nil
+		list = nil
+	end
 
-		local anyBecameVisible = false
-		local isTransition = TRB.Functions.Bar:IsRenderTransitionActive()
-		for i = 1, entries do
-			local e = displayText.barText[i]
-			local key = e.position.relativeToFrame
-			-- A disabled entry hides whatever its anchor, so only enabled entries resolve one.
-			local anchorShown = false
-			if e.enabled then
-				anchorShown = anchorsShown[key]
-				if anchorShown == nil then
-					anchorShown = IsAnchorShown(anchorPlans[key] or GetAnchorPlan(key), key)
-					anchorsShown[key] = anchorShown
-				end
-			end
-
-			-- The frame and its font always show and hide together, so a frame already as it should be has nothing to do.
-			local textFrame = textFrames[i]
-			if textFrame ~= nil then
-				if anchorShown and not isTransition then
-					-- Detect bar text frame transitioning from hidden to shown.
-					-- This catches cases where the bar was already "tracking"
-					-- (isTracking=true) but individual nodes were not yet visible
-					-- — e.g., after a layout rebuild from the options panel.
-					-- When such a frame becomes visible for the first time, its
-					-- text content is empty because UpdateResourceBarText skipped
-					-- it while isVisible was false.
-					if not textFrame:IsShown() then
-						anyBecameVisible = true
-						textFrame:Show()
-						textFrame.font:Show()
-					end
-					-- Screen-bound text is independent of the bar; always fully opaque
-					if key == "UIParent" then
-						textFrame:SetAlpha(1.0)
-					end
-				elseif textFrame:IsShown() then
-					textFrame:Hide()
-					textFrame.font:Hide()
-				end
+	local anyBecameVisible
+	if list ~= nil and list.framesVersion ~= nil then
+		anyBecameVisible = ShowChangedAnchors(list, list.framesVersion ~= visibilityVersion or list.framesGroups ~= barGroups)
+	else
+		anyBecameVisible = ShowEveryEntry(barTextList, isTransition)
+		-- The options window turns entries on and off, and moves them, in place.
+		if list ~= nil and not HoldsEnabledEntries(list, barTextList) then
+			list = nil
+		end
+		if list ~= nil then
+			local anchors = list.anchors
+			for a = 1, #anchors do
+				anchors[a].framesShown = anchorsShown[anchors[a].name]
 			end
 		end
+	end
+	if list ~= nil then
+		list.framesVersion, list.framesGroups = visibilityVersion, barGroups
+	end
 
-		-- If any text frame just became visible (was hidden, now shown), force a
-		-- full bar text refresh so that UpdateResourceBarText populates content
-		-- into the newly-visible frames. Without this, the text stays empty
-		-- because the early-out / per-entry skip wrote frameCache.written = false when
-		-- the frame was hidden, and no flag was set to reprocess it.
-		if anyBecameVisible and not isTransition then
-			self:InvalidateLookupMemoization()
-			TRB.Data.barTextVisibilityRefreshNeeded = true
-		end
+	-- Text that was hidden holds what it last showed, or nothing after a rebuild, so a pass that draws every entry has
+	-- to follow. This catches a bar coming back while others were already tracking.
+	if anyBecameVisible then
+		self:InvalidateLookupMemoization()
+		TRB.Data.barTextVisibilityRefreshNeeded = true
 	end
 end

@@ -276,6 +276,53 @@ local function GetTargetAlpha(visibility)
 	return (visibility.inactiveAlpha or 0) / 100
 end
 
+-- The show conditions that hold only while the game lets you glide.
+local GLIDING_CONDITIONS = { isSkyriding = true, isSkyridingFlying = true }
+
+---Whether GetTargetAlpha could ever be above 0 for a bar, and whether that takes gliding.
+---@param visibility table?
+---@return boolean couldShow, boolean needsGliding
+local function CouldShow(visibility)
+	if visibility == nil or not IsEnabled(visibility) then
+		return false, false
+	end
+	if visibility.alwaysShow or (visibility.inactiveAlpha or 0) > 0 then
+		return true, false
+	end
+	local couldShow = false
+	for condition, ticked in pairs(visibility.conditions or {}) do
+		if ticked then
+			if not GLIDING_CONDITIONS[condition] then
+				return true, false
+			end
+			couldShow = true
+		end
+	end
+	return couldShow, couldShow
+end
+
+-- The bars CouldShow holds for, whether every one of them needs gliding, and the composed visibility settings and edit
+-- epoch that was found with.
+local showableBars = { keys = {}, needGliding = false, displayBar = nil, epoch = nil }
+
+---@param displayBar table
+---@return string[] barKeys, boolean needGliding
+local function GetShowableBars(displayBar)
+	local epoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	if showableBars.displayBar ~= displayBar or showableBars.epoch ~= epoch then
+		local keys, needGliding = wipe(showableBars.keys), true
+		for _, barKey in ipairs(BAR_KEYS) do
+			local couldShow, needsGliding = CouldShow(displayBar[barKey])
+			if couldShow then
+				keys[#keys + 1] = barKey
+				needGliding = needGliding and needsGliding
+			end
+		end
+		showableBars.needGliding, showableBars.displayBar, showableBars.epoch = needGliding, displayBar, epoch
+	end
+	return showableBars.keys, showableBars.needGliding
+end
+
 ---Steps a bar toward its target alpha: up at once, down after the fade delay and across the fade duration.
 ---@param barKey string
 ---@param target number
@@ -788,31 +835,48 @@ local function RenderBar(barKey, group, colors, settings, visibility, now)
 end
 
 ---Whether any Skyriding bar should be on screen, or still is. Edit Mode previews them through ProcessBars instead.
+---@param settings table? # The composed active display settings, read here unless passed in
 ---@return boolean
-local function NeedsUpdater()
-	if TRB.Functions.EditMode:IsShowingAllBars() then
+local function NeedsUpdater(settings)
+	local barGroups = TRB.Frames.barGroups
+	if barGroups == nil or TRB.Functions.EditMode:IsShowingAllBars() then
 		return false
 	end
-	local barGroups = TRB.Frames.barGroups
 	for _, barKey in ipairs(BAR_KEYS) do
-		local group = barGroups and barGroups[barKey]
-		if group ~= nil then
-			if group.isVisible or fadeStart[barKey] ~= nil then
-				return true
-			end
-			local _, _, visibility = GetBarConfig(barKey)
-			if GetTargetAlpha(visibility) > 0 then
-				return true
-			end
+		local group = barGroups[barKey]
+		if group ~= nil and (group.isVisible or fadeStart[barKey] ~= nil) then
+			return true
+		end
+	end
+	settings = settings or GetActiveSettings()
+	local displayBar = settings and settings.displayBar
+	if displayBar == nil then
+		return false
+	end
+	local barKeys, needGliding = GetShowableBars(displayBar)
+	if #barKeys == 0 then
+		return false
+	end
+	if needGliding then
+		-- Read live, as GetContext does, which this mostly spares filling.
+		local _, glide = C_PlayerInfo.GetGlidingInfo()
+		if glide ~= true then
+			return false
+		end
+	end
+	for _, barKey in ipairs(barKeys) do
+		if barGroups[barKey] ~= nil and GetTargetAlpha(displayBar[barKey]) > 0 then
+			return true
 		end
 	end
 	return false
 end
 
-local function SyncUpdater()
+---@param settings table? # The composed active display settings, read here unless passed in
+local function SyncUpdater(settings)
 	-- An event can change what the context holds after something already read it this frame.
 	contextTime = nil
-	if NeedsUpdater() then
+	if NeedsUpdater(settings) then
 		InvalidateRender()
 		updaterFrame:Show()
 	end
@@ -1044,11 +1108,12 @@ end
 
 ---Wakes the parked updater when a bar should now show: a show condition changing only marks visibility dirty,
 ---so ProcessBars calls this.
-function TRB.Functions.Skyriding:EnsureIdleState()
+---@param settings table? # The composed active display settings, read here unless passed in
+function TRB.Functions.Skyriding:EnsureIdleState(settings)
 	if SKYRIDING == nil or updaterFrame:IsShown() then
 		return
 	end
-	SyncUpdater()
+	SyncUpdater(settings)
 end
 
 -- Whether any Skyriding bar was on screen, and the bars and visibility version that was found with.

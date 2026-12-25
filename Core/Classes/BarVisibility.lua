@@ -1411,10 +1411,11 @@ local function FinishPass(anyShowing, snapshotData, barTextSettings)
 	-- Kick the castbar's idle display (Always Show / non-zero inactive alpha) when no cast is active:
 	-- its self-driven updater stops while idle-hidden, so this is what restarts it after settings
 	-- changes, spec swaps, or reconstructions.
-	TRB.Functions.Castbar:EnsureIdleState()
-	TRB.Functions.PetCastbar:EnsureIdleState()
-	TRB.Functions.OtherBars:EnsureIdleState()
-	TRB.Functions.Skyriding:EnsureIdleState()
+	local displaySettings = TRB.Functions.Class:GetActiveDisplaySettings()
+	TRB.Functions.Castbar:EnsureIdleState(displaySettings)
+	TRB.Functions.PetCastbar:EnsureIdleState(displaySettings)
+	TRB.Functions.OtherBars:EnsureIdleState(displaySettings)
+	TRB.Functions.Skyriding:EnsureIdleState(displaySettings)
 
 	-- Detect hidden→visible transition: when the bar was not tracking but is now
 	-- showing, fully invalidate the lookup memoization cache so that every

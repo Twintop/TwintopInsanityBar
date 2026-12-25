@@ -293,6 +293,47 @@ local function GetRestingAlpha(visibility)
 	return ((visibility.inactiveAlpha) or 0) / 100
 end
 
+-- The show conditions about a bar's own timer, which the shared check of the environment ones never reads.
+local TIMER_CONDITIONS = { whenActive = true, heldByMovement = true }
+
+---Whether a bar could ever rest on screen: GetRestingAlpha is 0 without Always Show, an inactive alpha, or a ticked
+---environment condition.
+---@param visibility table?
+---@return boolean
+local function CouldRest(visibility)
+	if visibility == nil or not IsEnabled(visibility) then
+		return false
+	end
+	if visibility.alwaysShow or (visibility.inactiveAlpha or 0) > 0 then
+		return true
+	end
+	for condition, ticked in pairs(visibility.conditions or {}) do
+		if ticked and not TIMER_CONDITIONS[condition] then
+			return true
+		end
+	end
+	return false
+end
+
+-- The BARS entries CouldRest holds for, and the composed visibility settings and edit epoch that was found with.
+local restingBars = { entries = {}, displayBar = nil, epoch = nil }
+
+---@param displayBar table
+---@return table[]
+local function GetRestingBars(displayBar)
+	local epoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	if restingBars.displayBar ~= displayBar or restingBars.epoch ~= epoch then
+		restingBars.displayBar, restingBars.epoch = displayBar, epoch
+		local entries = wipe(restingBars.entries)
+		for _, entry in ipairs(BARS) do
+			if CouldRest(displayBar[entry.key]) then
+				entries[#entries + 1] = entry
+			end
+		end
+	end
+	return restingBars.entries
+end
+
 ---Seconds until the ranged shot can fire: the swing's remaining time or the stand-still time, whichever is longer.
 ---@param now number
 ---@return number
@@ -625,21 +666,23 @@ end
 ---Whether any bar still needs the per-frame updater. Deliberately asks GetRestingAlpha rather than
 ---GetIdleAlpha: a bar that rests visible but is currently force-hidden must keep the updater alive, or
 ---mounting would shut it down and dismounting would never bring the bar back.
+---@param settings table? # The composed active display settings, read here unless passed in
 ---@return boolean
-local function NeedsUpdater()
+local function NeedsUpdater(settings)
 	-- Edit Mode and Preview Mode show these bars through ProcessBars; a live tick would hide the idle ones.
 	if TRB.Functions.EditMode:IsShowingAllBars() then
 		return false
 	end
-	if fsrExpiry ~= nil then
+	if fsrExpiry ~= nil or next(active) ~= nil or next(fadeStart) ~= nil then
 		return true
 	end
-	for _, entry in ipairs(BARS) do
-		if active[entry.key] or fadeStart[entry.key] ~= nil then
-			return true
-		end
-		local _, _, visibility = GetBarConfig(entry.key)
-		if IsAvailable(entry.key) and GetRestingAlpha(visibility) > 0 then
+	settings = settings or GetActiveSettings()
+	local displayBar = settings and settings.displayBar
+	if displayBar == nil then
+		return false
+	end
+	for _, entry in ipairs(GetRestingBars(displayBar)) do
+		if IsAvailable(entry.key) and GetRestingAlpha(displayBar[entry.key]) > 0 then
 			return true
 		end
 	end
@@ -1911,11 +1954,9 @@ end
 
 ---Wakes the parked updater when a bar should now rest visible: a show condition changing only marks
 ---visibility dirty, so ProcessBars calls this. Edit Mode previews these bars as ProcessBars entries.
-function TRB.Functions.OtherBars:EnsureIdleState()
-	if updaterFrame:IsShown() or TRB.Functions.EditMode:IsShowingAllBars() then
-		return
-	end
-	if NeedsUpdater() then
+---@param settings table? # The composed active display settings, read here unless passed in
+function TRB.Functions.OtherBars:EnsureIdleState(settings)
+	if not updaterFrame:IsShown() and NeedsUpdater(settings) then
 		ForceThrottleTick()
 		updaterFrame:Show()
 	end
