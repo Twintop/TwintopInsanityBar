@@ -3375,22 +3375,17 @@ function TRB.Functions.BarText:RefreshSkyridingLookupData()
 	lookupLogic["$staticChargeTime"] = staticChargeRemaining or 0
 end
 
--- Static set of always-valid base variables (O(1) lookup instead of if/elseif chain)
+-- Base variables that always have a value, so a bare check on one always passes.
 local validBaseVars = {
-	["$crit"] = true, ["$critPercent"] = true,
-	["$mastery"] = true, ["$masteryPercent"] = true,
-	["$haste"] = true, ["$hastePercent"] = true,
 	["$gcd"] = true,
-	["$vers"] = true, ["$versatility"] = true, ["$oVers"] = true, ["$versPercent"] = true, ["$versatilityPercent"] = true, ["$oVersPercent"] = true,
-	["$dVers"] = true, ["$dversPercent"] = true,
-	["$critRating"] = true, ["$masteryRating"] = true, ["$hasteRating"] = true,
-	["$versRating"] = true, ["$versatilityRating"] = true,
-	["$dVersRating"] = true,
-	["$int"] = true, ["$intellect"] = true,
-	["$agi"] = true, ["$agility"] = true,
-	["$str"] = true, ["$strength"] = true,
-	["$stam"] = true, ["$stamina"] = true,
+	["$health"] = true, ["$healthMax"] = true, ["$healthPercent"] = true,
+	["$absorb"] = true, ["$incomingHeal"] = true, ["$healAbsorb"] = true,
 }
+for _, stat in ipairs(TRB.Flavor.stats) do
+	for _, var in ipairs(stat.variables) do
+		validBaseVars[var] = true
+	end
+end
 for var in pairs(swingLocaleVars) do
 	validBaseVars[var] = true
 end

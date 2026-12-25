@@ -307,6 +307,7 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		if spec.stealth and (not activeVars or activeVars["$inStealth"]) then
+			lookup["$inStealth"] = ""
 			lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
 		end
 
@@ -738,7 +739,7 @@ function TRB.Templates.Runtime:Install(className)
 			return castingFn() or false
 		end
 		if spec.stealth and var == "$inStealth" then
-			return true
+			return TRB.Data.character.isStealthed == true
 		end
 		if spec.secondary ~= nil and spec.secondary.variable ~= nil then
 			local secondaryVariable = "$" .. spec.secondary.variable

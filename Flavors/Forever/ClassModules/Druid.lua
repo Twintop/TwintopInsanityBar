@@ -351,6 +351,7 @@ local function RefreshLookupData()
 	end
 
 	if not activeVars or activeVars["$inStealth"] then
+		lookup["$inStealth"] = ""
 		lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
 	end
 
@@ -806,8 +807,11 @@ function TRB.Functions.Class:IsValidVariableForSpec(var)
 	local valid = TRB.Functions.BarText:IsValidVariableBase(var)
 	if valid then return valid end
 	if var == "$resourceMax" or var == "$manaMax" or var == "$rageMax" or var == "$energyMax"
-		or var == "$comboPoints" or var == "$comboPointsMax" or var == "$inStealth" or var == "$eclipseStacksMax" then
+		or var == "$comboPoints" or var == "$comboPointsMax" or var == "$eclipseStacksMax" then
 		return true
+	end
+	if var == "$inStealth" then
+		return TRB.Data.character.isStealthed == true
 	end
 	if var == "$eclipseStacks" or var == "$eclipseTime" then
 		local eclipse = GetEclipse()

@@ -93,9 +93,71 @@ function hooks.afterEvents(ctx)
 	end
 
 	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
+
+	-- What each specialization's variable list promises: a picture for every icon, a yes to a bare check on what always
+	-- has a value, and stealth answering for itself.
+	local always = { "$gcd", "$health", "$healthMax", "$healthPercent", "$absorb", "$incomingHeal", "$healAbsorb" }
+	for _, stat in ipairs(TRB.Flavor.stats) do
+		for _, variable in ipairs(stat.variables) do
+			always[#always + 1] = variable
+		end
+	end
+	local BarText = TRB.Functions.BarText
+	local entries = {}
+	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
+		if entry.classId == ctx.classId then
+			entries[#entries + 1] = entry
+		end
+	end
+	local realGetSpecialization, realSpecInfo = G.GetSpecialization, G.C_SpecializationInfo.GetSpecialization
+	local function SwitchTo(getter, infoGetter)
+		G.GetSpecialization, G.C_SpecializationInfo.GetSpecialization = getter, infoGetter
+		stubs.fireEvents("PLAYER_SPECIALIZATION_CHANGED", ctx.addonName)
+		for i = 1, 20 do
+			local _, timerFailures = stubs.fireEvents("TRB_DRAIN_SPEC_" .. i, ctx.addonName)
+			if timerFailures == 0 then
+				break
+			end
+		end
+	end
+	for _, entry in ipairs(entries) do
+		local function specId() return entry.specId end
+		SwitchTo(specId, specId)
+		local label = entry.compositeKey
+		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == label)
+		TRB.Data.activeVariables = nil
+		---@diagnostic disable-next-line: redundant-parameter
+		BarText:RefreshLookupDataBase(TRB.Data.specCache[label].settings)
+		TRB.Functions.RefreshLookupData()
+		local blank, silent = {}, {}
+		for _, icon in ipairs(TRB.Data.barTextVariables.icons) do
+			if string.match(icon.variable, "^#%w+$") and TRB.Data.lookup[icon.variable] == nil then
+				blank[#blank + 1] = icon.variable
+			end
+		end
+		check(label .. ": every icon it lists has a picture", #blank == 0, table.concat(blank, " "))
+		for _, variable in ipairs(always) do
+			if TRB.Functions.Class:IsValidVariableForSpec(variable) ~= true then
+				silent[#silent + 1] = variable
+			end
+		end
+		check(label .. ": health and stats pass a bare check", #silent == 0, table.concat(silent, " "))
+		for _, value in ipairs(TRB.Data.barTextVariables.values) do
+			if value.variable == "$inStealth" then
+				local wasStealthed = TRB.Data.character.isStealthed
+				TRB.Data.character.isStealthed = false
+				local whileSeen = TRB.Functions.Class:IsValidVariableForSpec("$inStealth")
+				TRB.Data.character.isStealthed = true
+				local whileStealthed = TRB.Functions.Class:IsValidVariableForSpec("$inStealth")
+				TRB.Data.character.isStealthed = wasStealthed
+				check(label .. ": a bare check on $inStealth asks for stealth", whileStealthed == true and not whileSeen)
+			end
+		end
+	end
+	SwitchTo(realGetSpecialization, realSpecInfo)
+
 	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
 
-	local BarText = TRB.Functions.BarText
 	local RenderBarTextEntry = FindUpvalue(BarText.UpdateResourceBarText, "RenderBarTextEntry")
 	local GetReturnText = FindUpvalue(BarText.UpdateResourceBarText, "GetReturnText")
 	check("found RenderBarTextEntry and GetReturnText", RenderBarTextEntry ~= nil and GetReturnText ~= nil)
