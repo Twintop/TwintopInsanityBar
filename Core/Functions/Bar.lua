@@ -935,6 +935,7 @@ function TRB.Functions.Bar:ConstructBarGroups(settings, barGroups)
 	EnsureUserBarGroups(barGroups)
 
 	-- Clear color caches to ensure fresh application on bar construction
+	TRB.Functions.Color:MarkPaintStale()
 	wipe(TRB.Data.cache.colors.border)
 	wipe(TRB.Data.cache.colors.backdrop)
 
@@ -1581,6 +1582,7 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 	end
 
 	-- Clear color caches to ensure colors are re-applied after ApplyBackdrop resets frames
+	TRB.Functions.Color:MarkPaintStale()
 	wipe(TRB.Data.cache.colors.border)
 	wipe(TRB.Data.cache.colors.backdrop)
 
@@ -2201,6 +2203,49 @@ function TRB.Functions.Bar:UpdateHealthBarOverlays(healthNode, snapshotData, set
 	self:UpdateHealthBarHealAbsorbOverlay(healthNode, snapshotData, settings)
 end
 
+---Whether a shared bar's node still wears the colors, End Cap, and glows PaintSharedNode last gave it from this source.
+---@param node TRB.Classes.BarNode
+---@param source table # The spec cache colors its own colors come from
+---@return boolean
+function TRB.Functions.Bar:IsSharedPaintHeld(node, source)
+	local painted = node.painted
+	return painted.valid and painted.source == source and painted.pass == TRB.Data.resolvedIndicators.passVersion
+end
+
+---Paints a node of a bar whose indicator colors live in TRB.Data.resolvedIndicators: the health, pet, and Totems bars.
+---@param node TRB.Classes.BarNode
+---@param barKey string # A shared bar's key
+---@param source table # The spec cache colors its own colors come from
+---@param fill string|table|false # Its fill, any indicator on it already applied; false when something else paints it
+---@param border string? # Its own border color
+---@param background string? # Its own background color
+function TRB.Functions.Bar:PaintSharedNode(node, barKey, source, fill, border, background)
+	local Color = TRB.Functions.Color
+	local indicators = Color:GetResolvedIndicators(barKey)
+	local endCap = nil
+	if indicators ~= nil then
+		border = indicators.border or border
+		background = indicators.background or background
+		endCap = indicators.endCap
+	end
+	local gradients = Color:GetResolvedGradients(barKey)
+	local borderGradient = gradients ~= nil and gradients.border ~= nil
+	local backgroundGradient = gradients ~= nil and gradients.background ~= nil
+	-- A spec bar's flat End Cap is parked elsewhere, so ApplyNodeIndicators is handed this one.
+	self:PaintNode(node, barKey, fill, not borderGradient and border or false, not backgroundGradient and background or false,
+		"endCap", endCap)
+	if borderGradient then
+		Color:ApplyResolvedBorderOrBackground(node, barKey, "border", border)
+	end
+	if backgroundGradient then
+		Color:ApplyResolvedBorderOrBackground(node, barKey, "background", background)
+	end
+	-- A gradient row's color follows the resource, so its bar is painted on every pass.
+	if not borderGradient and not backgroundGradient then
+		node.painted.source = source
+	end
+end
+
 ---Renders the health bar for this frame: value, fill curve, border/background, and the overlays. The
 ---border and background honor any indicator targeting them (resolved by Color:ApplyIndicatorColors earlier
 ---in the same spec update): a flat indicator settles the color, and a gradient indicator can then turn it
@@ -2211,30 +2256,30 @@ end
 ---@param settings table # The spec cache settings (specCacheSettings)
 function TRB.Functions.Bar:UpdateHealthBar(barGroups, snapshotData, settings)
 	local healthNode = barGroups and barGroups.health and barGroups.health:GetNode(1)
-
-	if healthNode then
-		local Color = TRB.Functions.Color
-		local healthColors = settings.colors.healthBar
-		local indicators = Color:GetResolvedIndicators("healthBar")
-		-- Health changes only on a read, which bumps the version; any other write to the fill moves the node's stamps.
-		local version = TRB.Functions.Character.healthValuesVersion
-		if healthNode.appliedValuesVersion ~= version or healthNode.appliedValueEpoch ~= healthNode.valueEpoch
-			or healthNode.appliedFillWrites ~= healthNode.fillWrites then
-			healthNode:SetMinMax(0, snapshotData.attributes.healthMax or 1)
-			healthNode:SetValue(snapshotData.attributes.health or 0)
-			healthNode:SetColorCurve(snapshotData.attributes.healthColor)
-			healthNode.appliedValuesVersion = version
-			healthNode.appliedValueEpoch = healthNode.valueEpoch
-			healthNode.appliedFillWrites = healthNode.fillWrites
-		end
-		Color:ApplyResolvedBorderOrBackground(healthNode, "healthBar", "border",
-			(indicators and indicators.border) or healthColors.border.color)
-		Color:ApplyResolvedBorderOrBackground(healthNode, "healthBar", "background",
-			(indicators and indicators.background) or healthColors.background.color)
-		Color:ApplyResolvedEndCap(healthNode, "healthBar")
-		TRB.Functions.Glow:ApplyIndicatorGlow(healthNode, "healthBar")
+	if healthNode == nil then
+		return
 	end
-
+	-- Health changes only on a read, which bumps the version; any other write to the fill moves the node's stamps.
+	local version = TRB.Functions.Character.healthValuesVersion
+	local valuesHeld = healthNode.appliedValuesVersion == version and healthNode.appliedValueEpoch == healthNode.valueEpoch
+		and healthNode.appliedFillWrites == healthNode.fillWrites
+	local paintHeld = self:IsSharedPaintHeld(healthNode, settings.colors)
+	-- The overlays read nothing else: a new size or direction drops the paint too.
+	if valuesHeld and paintHeld then
+		return
+	end
+	if not valuesHeld then
+		healthNode:SetMinMax(0, snapshotData.attributes.healthMax or 1)
+		healthNode:SetValue(snapshotData.attributes.health or 0)
+		healthNode:SetColorCurve(snapshotData.attributes.healthColor)
+		healthNode.appliedValuesVersion = version
+		healthNode.appliedValueEpoch = healthNode.valueEpoch
+		healthNode.appliedFillWrites = healthNode.fillWrites
+	end
+	if not paintHeld then
+		local healthColors = settings.colors.healthBar
+		self:PaintSharedNode(healthNode, "healthBar", settings.colors, false, healthColors.border.color, healthColors.background.color)
+	end
 	self:UpdateHealthBarOverlays(healthNode, snapshotData, settings)
 end
 
@@ -2249,10 +2294,11 @@ local petPowerColors = {}
 ---@return boolean # Whether either pet bar rendered, so its bar text needs refreshing
 function TRB.Functions.Bar:UpdatePetBars(barGroups, snapshotData, settings)
 	local character = TRB.Data.character
-	if barGroups == nil or not TRB.Classes.BarTypeRegistry:SpecHasPet(character.classId, character.specId) then
+	-- The groups are built only for a pet specialization, but can outlive one.
+	if barGroups == nil or (barGroups.petHealth == nil and barGroups.petPower == nil)
+		or not TRB.Classes.BarTypeRegistry:SpecHasPet(character.classId, character.specId) then
 		return false
 	end
-	local Color = TRB.Functions.Color
 	local attributes = snapshotData.attributes
 	local rendered = false
 	-- Pet values change only on a read, which bumps the version; any other write to a fill moves its node's stamps.
@@ -2261,8 +2307,6 @@ function TRB.Functions.Bar:UpdatePetBars(barGroups, snapshotData, settings)
 	local healthNode = barGroups.petHealth and barGroups.petHealth:GetNode(1)
 	if healthNode ~= nil and not settings.displayBar.petHealth.neverShow then
 		rendered = true
-		local healthColors = settings.colors.bars.petHealth
-		local indicators = Color:GetResolvedIndicators("petHealthBar")
 		if healthNode.appliedValuesVersion ~= version or healthNode.appliedValueEpoch ~= healthNode.valueEpoch
 			or healthNode.appliedFillWrites ~= healthNode.fillWrites then
 			healthNode:SetMinMax(0, attributes.petHealthMax or 1)
@@ -2274,12 +2318,10 @@ function TRB.Functions.Bar:UpdatePetBars(barGroups, snapshotData, settings)
 			healthNode.appliedValueEpoch = healthNode.valueEpoch
 			healthNode.appliedFillWrites = healthNode.fillWrites
 		end
-		Color:ApplyResolvedBorderOrBackground(healthNode, "petHealthBar", "border",
-			(indicators and indicators.border) or healthColors.border.color)
-		Color:ApplyResolvedBorderOrBackground(healthNode, "petHealthBar", "background",
-			(indicators and indicators.background) or healthColors.background.color)
-		Color:ApplyResolvedEndCap(healthNode, "petHealthBar")
-		TRB.Functions.Glow:ApplyIndicatorGlow(healthNode, "petHealthBar")
+		if not self:IsSharedPaintHeld(healthNode, settings.colors) then
+			local healthColors = settings.colors.bars.petHealth
+			self:PaintSharedNode(healthNode, "petHealthBar", settings.colors, false, healthColors.border.color, healthColors.background.color)
+		end
 	end
 
 	local powerNode = barGroups.petPower and barGroups.petPower:GetNode(1)
@@ -2297,17 +2339,25 @@ function TRB.Functions.Bar:UpdatePetBars(barGroups, snapshotData, settings)
 			powerNode.appliedValuesVersion = version
 			powerNode.appliedValueEpoch = powerNode.valueEpoch
 		end
-		local configured = settings.colors.bars.petPower
-		local indicators = Color:GetResolvedIndicators("petPowerBar")
-		petPowerColors.bar = (indicators and indicators.bar) or configured.bar
-		petPowerColors.border = (indicators and indicators.border) or configured.border.color
-		petPowerColors.background = (indicators and indicators.background) or configured.background.color
-		local specSettings = TRB.Data.resolvedIndicators.specSettings
-		Color:ApplyNodeGradientColors(powerNode, petPowerColors, Color:GetResolvedGradients("petPowerBar"), TRB.Data.resource,
-			specSettings and specSettings.overcap)
-		-- ApplyNodeIndicators reads only a spec bar's flat end cap; a shared bar's lives with its other resolved colors.
-		Color:ApplyResolvedEndCap(powerNode, "petPowerBar")
-		TRB.Functions.Glow:ApplyIndicatorGlow(powerNode, "petPowerBar")
+		if not self:IsSharedPaintHeld(powerNode, settings.colors) then
+			local Color = TRB.Functions.Color
+			local configured = settings.colors.bars.petPower
+			local indicators = Color:GetResolvedIndicators("petPowerBar")
+			local gradients = Color:GetResolvedGradients("petPowerBar")
+			local fill = (indicators and indicators.bar) or configured.bar
+			if gradients == nil or next(gradients) == nil then
+				self:PaintSharedNode(powerNode, "petPowerBar", settings.colors, fill, configured.border.color, configured.background.color)
+			else
+				petPowerColors.bar = fill
+				petPowerColors.border = (indicators and indicators.border) or configured.border.color
+				petPowerColors.background = (indicators and indicators.background) or configured.background.color
+				local specSettings = TRB.Data.resolvedIndicators.specSettings
+				Color:ApplyNodeGradientColors(powerNode, nil, petPowerColors, gradients, TRB.Data.resource, specSettings and specSettings.overcap)
+				-- ApplyNodeIndicators reads only a spec bar's flat end cap; a shared bar's lives with its other resolved colors.
+				Color:ApplyResolvedEndCap(powerNode, "petPowerBar")
+				TRB.Functions.Glow:ApplyIndicatorGlow(powerNode, "petPowerBar")
+			end
+		end
 	end
 
 	return rendered
@@ -2319,10 +2369,7 @@ end
 ---@param settings table # The spec cache settings (specCacheSettings)
 ---@return boolean # Whether the Totems bar needs its bar text refreshed
 function TRB.Functions.Bar:UpdateTotemBars(barGroups, snapshotData, settings)
-	local character = TRB.Data.character
-	if barGroups == nil or not TRB.Classes.BarTypeRegistry:SpecHasTotems(character.classId, character.specId) then
-		return false
-	end
+	-- Render itself does nothing unless the active specialization's slots are tracked.
 	return TRB.Functions.Totems:Render(barGroups, settings)
 end
 
@@ -2370,6 +2417,60 @@ function TRB.Functions.Bar:ApplyNodeIndicators(node, barKey, endCapElement, endC
 	node:ApplyEndCapIndicator(barEndCaps and barEndCaps[barKey] or nil, nil)
 end
 
+---Whether a gradient row drives a node's glow or End Cap, which follow the resource and so draw on every pass.
+---@param node TRB.Classes.BarNode
+---@param barKey string?
+---@param endCapElement string?
+---@return boolean
+local function HasLiveIndicator(node, barKey, endCapElement)
+	local resolved = TRB.Data.resolvedIndicators
+	if barKey == nil or resolved.compositeKey ~= TRB.Data.character.compositeKey then
+		return false
+	end
+	local glows = resolved.gradientGlows[barKey]
+	if glows ~= nil and glows.count > 0 then
+		return true
+	end
+	local gradients = resolved.gradients[barKey]
+	return node.endCapConfig ~= nil and gradients ~= nil and gradients[endCapElement or "endCap"] ~= nil
+end
+
+---Paints a node's flat colors and its Color Indicator effects, and returns at once while it still wears the same ones.
+---Pass false for an element something else paints, such as a curve applied after this call.
+---@param node TRB.Classes.BarNode
+---@param barKey string? # The indicator target key for this bar; nil applies no indicator effects
+---@param fill string|table|false|nil # A color string, or a settings or indicator entry; never a table the caller reuses
+---@param border string|false|nil
+---@param background string|false|nil
+---@param endCapElement string? # As ApplyNodeIndicators takes it
+---@param endCapColor string? # As ApplyNodeIndicators takes it
+function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, endCapElement, endCapColor)
+	local painted = node.painted
+	local passVersion = TRB.Data.resolvedIndicators.passVersion
+	if painted.valid and painted.pass == passVersion and painted.barKey == barKey and painted.fill == fill
+		and painted.border == border and painted.background == background and painted.endCapElement == endCapElement
+		and painted.endCapColor == endCapColor then
+		return
+	end
+	if barKey ~= nil then
+		self:ApplyNodeIndicators(node, barKey, endCapElement, endCapColor)
+	end
+	if border ~= false then
+		node:SetBorderColor(border)
+	end
+	if fill ~= false then
+		TRB.Functions.Color:ApplyFillColor(node, fill)
+	end
+	if background ~= false then
+		node:SetBackgroundColorFromString(background)
+	end
+	painted.pass, painted.barKey = passVersion, barKey
+	painted.fill, painted.border, painted.background = fill, border, background
+	painted.endCapElement, painted.endCapColor = endCapElement, endCapColor
+	painted.source = nil
+	painted.valid = not HasLiveIndicator(node, barKey, endCapElement)
+end
+
 ---Updates the casting resource overlay on the primary resource bar node.
 ---Lazily creates the overlay, sets min/max/value, applies texture and color, and shows/hides.
 ---When castingAmount > 0, uses an appended overlay (resource gain, extends rightward)
@@ -2389,7 +2490,15 @@ end
 function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, settings, castingAmountOverride, maxResourceOverride, castingSettingsOverride, spendingSettingsOverride, castingTextureOverride)
 	if not node then return end
 
-	local castingSlot = node:GetOrCreateOverlaySlot("casting")
+	local castingAmount = castingAmountOverride
+	if castingAmount == nil then
+		castingAmount = (snapshotData.casting.resourceFinal or 0) * (TRB.Data.resourceFactor or 1)
+	end
+	local castingSlot = node.overlaySlots.casting
+	if castingAmount == 0 and (castingSlot == nil or castingSlot.drawnAmount == 0) then
+		return
+	end
+	castingSlot = castingSlot or node:GetOrCreateOverlaySlot("casting")
 
 	local castingSettings
 	local spendingSettings
@@ -2397,9 +2506,26 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		castingSettings = castingSettingsOverride
 		spendingSettings = spendingSettingsOverride
 	else
-		castingSettings = settings.colors and settings.colors.bar and settings.colors.bar.casting
-		spendingSettings = settings.colors and settings.colors.bar and settings.colors.bar.spending
+		local barColors = settings.colors and settings.colors.bar
+		castingSettings = barColors and barColors.casting
+		spendingSettings = barColors and barColors.spending
 	end
+	local maxResource = maxResourceOverride or TRB.Data.character.maxResource or 0
+	local castingTexture = castingTextureOverride or settings.textures.castingBar or settings.textures.resourceBar
+	local passVersion = TRB.Data.resolvedIndicators.passVersion
+	-- The same cast over the same settings: only the fill edge it hangs from can have moved.
+	if castingAmount ~= 0 and castingSlot.drawnAmount == castingAmount and castingSlot.drawnMax == maxResource
+		and castingSlot.drawnPass == passVersion and castingSlot.drawnCasting == castingSettings
+		and castingSlot.drawnSpending == spendingSettings and castingSlot.drawnTexture == castingTexture then
+		if castingAmount > 0 then
+			castingSlot:ReanchorAppendedOverlay()
+		else
+			castingSlot:ReanchorInsetOverlay()
+		end
+		return
+	end
+	castingSlot.drawnAmount = nil
+
 	local castingEnabled = castingSettings and castingSettings.enabled == true
 	local spendingEnabled
 	if spendingSettings ~= nil then
@@ -2407,41 +2533,14 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 	else
 		spendingEnabled = castingEnabled
 	end
-	if not castingEnabled and not spendingEnabled then
+	if castingAmount == 0 or maxResource <= 0 or (not castingEnabled and not spendingEnabled) then
 		-- Zero out any existing overlays but don't create them
 		castingSlot:SetAppendedOverlayValue(0)
 		castingSlot:SetInsetOverlayValue(0)
+		castingSlot.drawnAmount = 0
 		return
 	end
 
-	local castingAmount
-	if castingAmountOverride ~= nil then
-		castingAmount = castingAmountOverride
-	else
-		local resourceFactor = TRB.Data.resourceFactor or 1
-		castingAmount = (snapshotData.casting.resourceFinal or 0) * resourceFactor
-	end
-
-	if castingAmount == 0 then
-		castingSlot:SetAppendedOverlayValue(0)
-		castingSlot:SetInsetOverlayValue(0)
-		return
-	end
-
-	local maxResource
-	if maxResourceOverride ~= nil then
-		maxResource = maxResourceOverride
-	else
-		maxResource = TRB.Data.character.maxResource or 0
-	end
-
-	if maxResource <= 0 then
-		castingSlot:SetAppendedOverlayValue(0)
-		castingSlot:SetInsetOverlayValue(0)
-		return
-	end
-
-	local castingTexture = castingTextureOverride or settings.textures.castingBar or settings.textures.resourceBar
 	local castingColor = castingSettings
 
 	-- Resolve spending color: use spending if explicitly defined + enabled, otherwise fall back to casting
@@ -2463,6 +2562,7 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		if not castingEnabled then
 			castingSlot:SetAppendedOverlayValue(0)
 			castingSlot:SetInsetOverlayValue(0)
+			castingSlot.drawnAmount = 0
 			return
 		end
 		castingSlot:SetFullHeight(castingFullHeight)
@@ -2485,6 +2585,7 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		if not spendingEnabled then
 			castingSlot:SetAppendedOverlayValue(0)
 			castingSlot:SetInsetOverlayValue(0)
+			castingSlot.drawnAmount = 0
 			return
 		end
 		castingSlot:SetFullHeight(spendingFullHeight)
@@ -2503,6 +2604,10 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		TRB.Functions.Color:ApplyOverlayFillColor(castingSlot, spendingColor, "inset")
 		castingSlot:SetInsetOverlayValue(math.abs(castingAmount))
 	end
+	-- The ways out above that left an overlay unfinished keep drawnAmount nil, so the next pass draws in full.
+	castingSlot.drawnMax, castingSlot.drawnPass, castingSlot.drawnTexture = maxResource, passVersion, castingTexture
+	castingSlot.drawnCasting, castingSlot.drawnSpending = castingSettings, spendingSettings
+	castingSlot.drawnAmount = castingAmount
 end
 
 -- ============================================================================

@@ -262,6 +262,8 @@ function hooks.afterEvents(ctx)
 	---Which Slice and Dice colors the real update painted on a fill.
 	local function Draw()
 		wipe(drv.fills)
+		-- A node still wearing its colors paints nothing, so each draw starts over.
+		TRB.Functions.Color:MarkPaintStale()
 		try("power", function() TRB.Functions.Character:UpdateResourceValues() end)
 		try("draw", function() triggerUpdates() end)
 		return drv.fills[ACTIVE_COLOR] == true, drv.fills[ENDING_COLOR] == true

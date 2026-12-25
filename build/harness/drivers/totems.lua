@@ -5,8 +5,22 @@ local parity = desktop.require("drivers.parity")
 local hooks = {}
 -- Slot -> { spellId, duration } for the stubbed totem API; nil is an empty slot.
 local occupied = {}
+-- Slot -> the widget timing its totem's end.
+local endWidgets = {}
 
 function hooks.afterInstall(ctx)
+	local createFrame = desktop.CreateFrame
+	desktop.CreateFrame = function(frameType, ...)
+		local frame = createFrame(frameType, ...)
+		if frameType == "Cooldown" then
+			frame.SetCooldownFromDurationObject = function(self, object)
+				if object.slot ~= nil then
+					endWidgets[object.slot] = self
+				end
+			end
+		end
+		return frame
+	end
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
 	desktop.GetTotemInfo = function(slot)
 		local totem = occupied[slot]
@@ -260,6 +274,11 @@ function hooks.afterEvents(ctx)
 	local function Render()
 		TRB.Functions.Bar:UpdateTotemBars(barGroups, TRB.Data.snapshotData, settings)
 	end
+	-- A row flipping, or an edit with the options window open, reaches the bar through a full indicator pass.
+	local function RenderEdited()
+		TRB.Functions.Color:MarkPaintStale()
+		Render()
+	end
 	local function BindsOf(slot)
 		for i = 1, group.nodeCount do
 			if Totems:GetNodeSlot(i, settings.colors.bars.totems) == slot then
@@ -306,11 +325,52 @@ function hooks.afterEvents(ctx)
 		check("the bar shrinks back when the highest slot empties", group.nodeCount == 4 and Totems:GetActiveCount() == 2)
 
 		settings.bars.totems.showAllSlots = true
-		Render()
+		RenderEdited()
 		check("Show all totem slots shows every slot", group.nodeCount == Totems:GetSlotCount())
 		settings.bars.totems.showAllSlots = false
-		Render()
+		RenderEdited()
 	end
+
+	-- A totem that runs out says so through its end widget alone.
+	local clearCounts = {}
+	local clearTimer = BarNode.ClearTimerDuration
+	BarNode.ClearTimerDuration = function(node, ...)
+		clearCounts[node] = (clearCounts[node] or 0) + 1
+		return clearTimer(node, ...)
+	end
+	local firstNode = group.nodes[Totems:GetSlotNodeIndex(1)]
+	local secondNode = group.nodes[Totems:GetSlotNodeIndex(2)]
+	Render()
+	wipe(clearCounts)
+	endWidgets[1]:GetScript("OnCooldownDone")(endWidgets[1])
+	Render()
+	Render()
+	check("a totem running out empties its own node once", clearCounts[firstNode] == 1 and clearCounts[secondNode] == nil and Totems:GetActiveCount() == 1)
+	BarNode.ClearTimerDuration = clearTimer
+	-- A specialization without totems drops every slot, and one with them reads each again.
+	Totems:SetEnabled(false)
+	check("dropping the slots leaves none active", Totems:GetActiveCount() == 0)
+	wipe(bindCounts)
+	Totems:SetEnabled(true)
+	Render()
+	Render()
+	check("tracking them again binds each live slot once", BindsOf(1) == 1 and BindsOf(2) == 1 and Totems:GetActiveCount() == 2)
+
+	-- A settled bar is left alone, until something else writes to any one of its nodes.
+	local paintShared, painted = TRB.Functions.Bar.PaintSharedNode, 0
+	TRB.Functions.Bar.PaintSharedNode = function(...)
+		painted = painted + 1
+		return paintShared(...)
+	end
+	Render()
+	painted = 0
+	Render()
+	check("a settled bar isn't painted again", painted == 0)
+	group.nodes[group.nodeCount]:SetBorderColor("FF123123")
+	Render()
+	check("a color written over its last node has it painted again", painted == group.nodeCount
+		and TRB.Data.cache.colors.border[group.nodes[group.nodeCount].borderKey].source == settings.colors.bars.totems.border.color)
+	TRB.Functions.Bar.PaintSharedNode = paintShared
 
 	-- The icon option toggles through a layout pass, which wipes the color caches an icon's rebuilt backdrop reads.
 	local function IconStates()
@@ -371,10 +431,10 @@ function hooks.afterEvents(ctx)
 	resolved.compositeKey = character.compositeKey
 	resolved.totemsBar.border = "FFFF0000"
 	resolved.totemsBar.background = "FF00FF00"
-	Render()
+	RenderEdited()
 	check("an indicator recolors every node's border and background", NodeColors("border", "FFFF0000") and NodeColors("backdrop", "FF00FF00"))
 	wipe(resolved.totemsBar)
-	Render()
+	RenderEdited()
 	local barColors = settings.colors.bars.totems
 	check("the bar's own colors return when it ends", NodeColors("border", barColors.border.color) and NodeColors("backdrop", barColors.background.color))
 
@@ -409,7 +469,7 @@ function hooks.afterEvents(ctx)
 	local liveEntry = elements and barColors.nodeColors.earth or barColors.bar
 	local wasGradient = { color2 = liveEntry.color2, gradientDirection = liveEntry.gradientDirection }
 	liveEntry.color2, liveEntry.gradientDirection = "FF00FF00", "horizontal"
-	Render()
+	RenderEdited()
 	check("a gradient fills the node outside the Ending window, under a clear tint", GradientFill(1, liveEntry) and TintShown(1)
 		and TintOf(1).lastTint ~= nil and TintOf(1).lastTint[4] == 0)
 	occupied[liveSlot].remaining = 2
@@ -420,7 +480,7 @@ function hooks.afterEvents(ctx)
 		and tint[1] == er and tint[2] == eg and tint[3] == eb and tint[4] == ea)
 	check("a node with no totem shows no tint", not TintShown(group.nodeCount))
 	ending.enabled = false
-	Render()
+	RenderEdited()
 	local anyShown = false
 	for i = 1, group.nodeCount do
 		anyShown = anyShown or TintShown(i)
@@ -429,7 +489,7 @@ function hooks.afterEvents(ctx)
 	ending.enabled = true
 	occupied[liveSlot].remaining = nil
 	liveEntry.color2, liveEntry.gradientDirection = wasGradient.color2, wasGradient.gradientDirection
-	Render()
+	RenderEdited()
 	if elements then
 		local elementOfSlot = { "fire", "earth", "water", "air" }
 		local function ElementFills()
@@ -443,7 +503,7 @@ function hooks.afterEvents(ctx)
 		check("each node fills with its element's color", ElementFills())
 		-- A save from before the bar color went still holds one, which no node takes.
 		barColors.bar = { color = "FF123456", color2 = "FF123456", gradientDirection = "disabled" }
-		Render()
+		RenderEdited()
 		check("an element bar has no bar color, and a saved one fills no node", TRB.Functions.Settings:DefaultTotemBarColors().bar == nil
 			and ElementFills())
 	else

@@ -2269,6 +2269,32 @@ function hooks.afterEvents(ctx)
 			Render("render with nothing targeting them")
 			Render("and again")
 			check("then a bar no row targets isn't painted again", (glowed[paintedKey] or 0) + (glowed[countedKey] or 0) == settled)
+			wipe(borders)
+			-- A layout alone keeps each bar's running record, where a rebuilt settings table starts a new one.
+			try("lay the idle bars out again", function() TRB.Functions.Bar:ApplyBarGroupsLayout(CustomBars:GetDisplayedSettings(), barGroups) end)
+			Render("render after a layout")
+			check("until a layout, which has each painted once more", borders[paintedNode] == own.border.color and borders[firstCharge] == ownCounted.border.color)
+			wipe(borders)
+			Render("render after that")
+			check("and then left alone again", borders[paintedNode] == nil and borders[firstCharge] == nil)
+
+			-- A gradient row's color follows the resource, so its bar is painted on every tick while it is met.
+			local gradientShared = { nodeOrder = {}, gradientOrder = { "driverGradient" }, indicatorColors = { driverGradient = { color = ROW_COLOR,
+				enabled = true, isGradient = true, targets = { [paintedKey] = { border = true } } } } }
+			local setCurve, curves = BarNode.SetBorderColorCurve, 0
+			BarNode.SetBorderColorCurve = function(self, ...)
+				curves = curves + (self == paintedNode and 1 or 0)
+				return setCurve(self, ...)
+			end
+			TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
+			try("resolve a gradient row", function() Color:ApplyIndicatorColors(gradientShared, { driverGradient = true }, nil) end)
+			Render("render a met gradient row")
+			Render("and again")
+			BarNode.SetBorderColorCurve = setCurve
+			check("a met gradient row paints its bar on every tick", curves == 2)
+			Resolve(false)
+			Render("render after the gradient row ends")
+			check("and the bar's own border comes back after it", borders[paintedNode] == own.border.color)
 
 			row.targets[paintedKey] = { glows = { driverGlow = true } }
 			Resolve(true)

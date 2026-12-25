@@ -1128,6 +1128,8 @@ TRB.Data.resolvedIndicators = {
 	---@type string?
 	compositeKey = nil,
 	version = 0,
+	-- Moves on every pass that resolves and on anything else that changes what a node should wear; Bar:PaintNode compares it.
+	passVersion = 0,
 	---@type table<string, string>
 	healthBar = {},
 	---@type table<string, string|table>
@@ -1429,9 +1431,13 @@ local passRecord = {
 	-- The settings edit epoch it was made in; rows are edited in place.
 	---@type integer?
 	epoch = nil,
-	-- Per gradientOrder and nodeOrder index, whether that row was on.
-	gradientOn = {}, gradientCount = 0,
-	flatOn = {}, flatCount = 0,
+	-- The lengths of gradientOrder and nodeOrder.
+	gradientCount = 0, flatCount = 0,
+	-- The rows of each list that can be on at all, read once per list or settings change, and whether each was on.
+	gradientRowKeys = {}, gradientBuiltIns = {}, gradientRows = {}, gradientOn = {}, gradientRowCount = 0,
+	flatKeys = {}, flatBuiltIns = {}, flatRows = {}, flatOn = {}, flatRowCount = 0,
+	-- Whether a flat row is a copy or has conditions of its own, which are written into the condition map first.
+	derived = false,
 	-- barKey, element, value triples written into the caller's color map, in order.
 	writes = {}, writeCount = 0,
 	-- barKey, element pairs flagged in the caller's overrides.
@@ -1440,6 +1446,43 @@ local passRecord = {
 	callerKeys = {}, callerKeyCount = 0,
 }
 local passCallerKeysSeen = {}
+
+---Reads which rows of a spec's two lists can be on at all, for every pass until a list or a setting changes.
+---@param record table # passRecord, holding this pass's list lengths
+---@param indicatorColors table?
+---@param nodeOrder string[]?
+---@param gradientOrder string[]?
+local function BuildPassRows(record, indicatorColors, nodeOrder, gradientOrder)
+	-- A count above zero means the tables it came from exist.
+	---@cast indicatorColors table
+	---@cast nodeOrder table
+	---@cast gradientOrder table
+	local count = 0
+	for i = 1, record.gradientCount do
+		local key = gradientOrder[i]
+		local indicator = indicatorColors[key]
+		if indicator and indicator.enabled and indicator.isGradient and indicator.targets then
+			count = count + 1
+			record.gradientRowKeys[count], record.gradientBuiltIns[count], record.gradientRows[count] = key, indicator.copyOf or key, indicator
+		end
+	end
+	record.gradientRowCount = count
+	count = 0
+	local derived = false
+	for i = 1, record.flatCount do
+		local key = nodeOrder[i]
+		local indicator = indicatorColors[key]
+		if indicator then
+			derived = derived or indicator.copyOf ~= nil or (indicator.custom and indicator.custom.conditions) ~= nil
+			if indicator.enabled and indicator.targets then
+				count = count + 1
+				record.flatKeys[count], record.flatBuiltIns[count], record.flatRows[count] = key, indicator.copyOf or key, indicator
+			end
+		end
+	end
+	record.flatRowCount = count
+	record.derived = derived
+end
 
 ---Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
 ---TRB.Data.resolvedIndicators; earlier nodeOrder entries win. A pass where no row turned on or off resolves nothing again.
@@ -1458,8 +1501,6 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	local nodeOrder = sharedColors and sharedColors.nodeOrder
 	local gradientOrder = sharedColors and sharedColors.gradientOrder
 
-	self:ApplyCustomIndicatorConditions(sharedColors, conditionMap)
-
 	-- Which rows are on decides everything resolved below, so a pass where none flipped has nothing to resolve.
 	local record = passRecord
 	local editEpoch = TRB.Functions.Settings:GetEditEpoch()
@@ -1467,34 +1508,38 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		and record.gradientOrder == gradientOrder and record.barColorMap == barColorMap and record.overrides == overrides
 		and record.compositeKey == character.compositeKey and record.specSettings == specSettings
 	local gradientCount = (indicatorColors and gradientOrder) and #gradientOrder or 0
-	local gradientOn = record.gradientOn
-	-- A count above zero means the tables it came from exist.
-	---@cast indicatorColors table
-	---@cast gradientOrder table
-	---@cast nodeOrder table
-	if record.gradientCount ~= gradientCount then
-		record.gradientCount = gradientCount
+	local flatCount = (indicatorColors and nodeOrder) and #nodeOrder or 0
+	if record.gradientCount ~= gradientCount or record.flatCount ~= flatCount then
+		record.gradientCount, record.flatCount = gradientCount, flatCount
 		unchanged = false
 	end
-	for i = 1, gradientCount do
-		local key = gradientOrder[i]
-		local indicator = indicatorColors[key]
-		local on = (indicator and indicator.enabled and indicator.isGradient and indicator.targets and IsGradientMet(conditionMap, indicator.copyOf or key, indicator)) and true or false
+	if not unchanged then
+		-- Invalid until the pass ends, so one that errors reads its rows again.
+		record.valid = false
+		BuildPassRows(record, indicatorColors, nodeOrder, gradientOrder)
+	end
+	if record.derived then
+		self:ApplyCustomIndicatorConditions(sharedColors, conditionMap)
+	end
+	local gradientBuiltIns, gradientRows, gradientOn = record.gradientBuiltIns, record.gradientRows, record.gradientOn
+	for i = 1, record.gradientRowCount do
+		local on = IsGradientMet(conditionMap, gradientBuiltIns[i], gradientRows[i]) and true or false
 		if gradientOn[i] ~= on then
 			gradientOn[i] = on
 			unchanged = false
 		end
 	end
-	local flatCount = (indicatorColors and nodeOrder) and #nodeOrder or 0
-	local flatOn = record.flatOn
-	if record.flatCount ~= flatCount then
-		record.flatCount = flatCount
-		unchanged = false
-	end
-	for i = 1, flatCount do
-		local key = nodeOrder[i]
-		local indicator = indicatorColors[key]
-		local on = (indicator and indicator.enabled and indicator.targets and IsIndicatorMet(conditionMap, key, indicator, unavailable)) and true or false
+	local flatKeys, flatBuiltIns, flatRows, flatOn = record.flatKeys, record.flatBuiltIns, record.flatRows, record.flatOn
+	for i = 1, record.flatRowCount do
+		local on = false
+		if unavailable == nil or not unavailable[flatBuiltIns[i]] then
+			-- A row with no modifiers is its condition alone.
+			if flatRows[i].modifiers == nil then
+				on = conditionMap[flatKeys[i]] and true or false
+			else
+				on = IsIndicatorMet(conditionMap, flatKeys[i], flatRows[i], unavailable) and true or false
+			end
+		end
 		if flatOn[i] ~= on then
 			flatOn[i] = on
 			unchanged = false
@@ -1525,12 +1570,6 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		for f = 1, record.flagCount, 2 do
 			overrides[flags[f]][flags[f + 1]] = true
 		end
-		if barColorMap ~= nil then
-			local barEndCaps = resolved.barEndCaps
-			for barKey, colors in pairs(barColorMap) do
-				barEndCaps[barKey] = colors.endCap
-			end
-		end
 		-- A gradient's text color follows the resource, so bar text repaints on every pass while one is met.
 		if textGradientActive then
 			TRB.Functions.BarText:MarkLookupDirty()
@@ -1538,6 +1577,7 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		return
 	end
 	record.valid = false
+	resolved.passVersion = resolved.passVersion + 1
 	record.epoch = editEpoch
 	record.indicatorColors, record.nodeOrder, record.gradientOrder = indicatorColors, nodeOrder, gradientOrder
 	record.barColorMap, record.overrides = barColorMap, overrides
@@ -1595,43 +1635,40 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		end
 		gradientGlowsWritten = false
 	end
-	if indicatorColors and gradientOrder then
-		for i = 1, gradientCount do
-			if gradientOn[i] then
-				local key = gradientOrder[i]
-				local indicator = indicatorColors[key]
-				gradientKeys[indicator] = indicator.copyOf or key
-				gradientsWritten = true
-				for barKey, elements in pairs(indicator.targets) do
-					-- Unlike flat rows, every met gradient row's glows run: each fades in at its own step.
-					if elements.glows ~= nil and next(elements.glows) ~= nil then
-						local glowList = gradientGlows[barKey]
-						if glowList == nil then
-							glowList = { count = 0 }
-							gradientGlows[barKey] = glowList
-						end
-						local count = glowList.count + 1
-						local glowEntry = glowList[count]
-						if glowEntry == nil then
-							glowEntry = {}
-							glowList[count] = glowEntry
-						end
-						glowEntry.key = key
-						glowEntry.glows = elements.glows
-						glowEntry.indicator = indicator
-						glowList.count = count
-						gradientGlowsWritten = true
+	for i = 1, record.gradientRowCount do
+		if gradientOn[i] then
+			local indicator = gradientRows[i]
+			gradientKeys[indicator] = gradientBuiltIns[i]
+			gradientsWritten = true
+			for barKey, elements in pairs(indicator.targets) do
+				-- Unlike flat rows, every met gradient row's glows run: each fades in at its own step.
+				if elements.glows ~= nil and next(elements.glows) ~= nil then
+					local glowList = gradientGlows[barKey]
+					if glowList == nil then
+						glowList = { count = 0 }
+						gradientGlows[barKey] = glowList
 					end
+					local count = glowList.count + 1
+					local glowEntry = glowList[count]
+					if glowEntry == nil then
+						glowEntry = {}
+						glowList[count] = glowEntry
+					end
+					glowEntry.key = record.gradientRowKeys[i]
+					glowEntry.glows = elements.glows
+					glowEntry.indicator = indicator
+					glowList.count = count
+					gradientGlowsWritten = true
+				end
 
-					local barGradients = gradients[barKey]
-					if barGradients == nil then
-						barGradients = {}
-						gradients[barKey] = barGradients
-					end
-					for elemKey, isTargeted in pairs(elements) do
-						if isTargeted and barGradients[elemKey] == nil and not nonColorElements[elemKey] then
-							barGradients[elemKey] = indicator
-						end
+				local barGradients = gradients[barKey]
+				if barGradients == nil then
+					barGradients = {}
+					gradients[barKey] = barGradients
+				end
+				for elemKey, isTargeted in pairs(elements) do
+					if isTargeted and barGradients[elemKey] == nil and not nonColorElements[elemKey] then
+						barGradients[elemKey] = indicator
 					end
 				end
 			end
@@ -1673,66 +1710,65 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		glowsWritten = false
 	end
 
-	if indicatorColors and nodeOrder then
-		for i = flatCount, 1, -1 do
-			if flatOn[i] then
-				local indicator = indicatorColors[nodeOrder[i]]
-				for barKey, elements in pairs(indicator.targets) do
-					-- Glows resolve for every bar, not just the ones in this caller's color map: the nodes
-					-- they land on are found from the bar's own render path, well after this runs.
-					if elements.glows ~= nil and next(elements.glows) ~= nil then
-						local glowEntry = barGlows[barKey]
-						if glowEntry == nil then
-							glowEntry = {}
-							barGlows[barKey] = glowEntry
-						end
-						glowEntry.glows = elements.glows
-						glowEntry.color = indicator.color
-						glowsWritten = true
+	for i = record.flatRowCount, 1, -1 do
+		if flatOn[i] then
+			local indicator = flatRows[i]
+			for barKey, elements in pairs(indicator.targets) do
+				-- Glows resolve for every bar, not just the ones in this caller's color map: the nodes
+				-- they land on are found from the bar's own render path, well after this runs.
+				if elements.glows ~= nil and next(elements.glows) ~= nil then
+					local glowEntry = barGlows[barKey]
+					if glowEntry == nil then
+						glowEntry = {}
+						barGlows[barKey] = glowEntry
 					end
+					glowEntry.glows = elements.glows
+					glowEntry.color = indicator.color
+					glowsWritten = true
+				end
 
-					local targetColors
-					local isText = barKey == TEXT_TARGET_KEY
-					---@type boolean?
-					local inMap = nil
-					if isText then
-						targetColors = text
-						textWritten = true
-					elseif sharedIndicatorBars[barKey] then
-						targetColors = resolved[barKey]
-						sharedBarsWritten = true
-					elseif userBars[barKey] ~= nil then
-						targetColors = userBars[barKey]
-						userBarsWritten = true
-					else
-						targetColors = barColorMap and barColorMap[barKey]
-						inMap = targetColors ~= nil
-					end
-					local targetFlags = overrides and overrides[barKey]
-					if passCallerKeysSeen[barKey] == nil then
-						callerKeys[callerKeyCount + 1] = barKey
-						callerKeys[callerKeyCount + 2] = inMap
-						callerKeys[callerKeyCount + 3] = targetFlags ~= nil
-						passCallerKeysSeen[barKey] = true
-						callerKeyCount = callerKeyCount + 3
-					end
-					if targetColors then
-						for elemKey, isTargeted in pairs(elements) do
-							if isTargeted and not nonColorElements[elemKey] then
-								local value = (not isText and fillElements[elemKey]) and indicator or indicator.color
-								targetColors[elemKey] = value
-								if inMap then
-									writes[writeCount + 1] = barKey
-									writes[writeCount + 2] = elemKey
-									writes[writeCount + 3] = value
-									writeCount = writeCount + 3
-								end
-								if targetFlags then
-									targetFlags[elemKey] = true
-									flags[flagCount + 1] = barKey
-									flags[flagCount + 2] = elemKey
-									flagCount = flagCount + 2
-								end
+				local targetColors
+				local isText = barKey == TEXT_TARGET_KEY
+				---@type boolean?
+				local inMap = nil
+				if isText then
+					targetColors = text
+					textWritten = true
+				elseif sharedIndicatorBars[barKey] then
+					targetColors = resolved[barKey]
+					sharedBarsWritten = true
+				elseif userBars[barKey] ~= nil then
+					targetColors = userBars[barKey]
+					userBarsWritten = true
+				else
+					targetColors = barColorMap and barColorMap[barKey]
+					inMap = targetColors ~= nil
+				end
+				local targetFlags = overrides and overrides[barKey]
+				-- Only a bar of the caller's own can come and go between passes.
+				if passCallerKeysSeen[barKey] == nil and (inMap ~= nil or targetFlags ~= nil) then
+					callerKeys[callerKeyCount + 1] = barKey
+					callerKeys[callerKeyCount + 2] = inMap
+					callerKeys[callerKeyCount + 3] = targetFlags ~= nil
+					passCallerKeysSeen[barKey] = true
+					callerKeyCount = callerKeyCount + 3
+				end
+				if targetColors then
+					for elemKey, isTargeted in pairs(elements) do
+						if isTargeted and not nonColorElements[elemKey] then
+							local value = (not isText and fillElements[elemKey]) and indicator or indicator.color
+							targetColors[elemKey] = value
+							if inMap then
+								writes[writeCount + 1] = barKey
+								writes[writeCount + 2] = elemKey
+								writes[writeCount + 3] = value
+								writeCount = writeCount + 3
+							end
+							if targetFlags then
+								targetFlags[elemKey] = true
+								flags[flagCount + 1] = barKey
+								flags[flagCount + 2] = elemKey
+								flagCount = flagCount + 2
 							end
 						end
 					end
@@ -1852,6 +1888,9 @@ end
 ---@param underKey string? # The text color this one takes over from; with no row on this one, that one's rows carry over
 ---@return string|colorRGBA # A color string, or a curve's color under a gradient row
 function TRB.Functions.Color:GetResolvedTextColor(key, color, underKey)
+	if not textWritten and not textGradientActive then
+		return color
+	end
 	local resolved = TRB.Data.resolvedIndicators
 	if resolved.compositeKey ~= TRB.Data.character.compositeKey then
 		return color
@@ -1988,7 +2027,18 @@ end
 function TRB.Functions.Color:SetResolvedEndCap(barKey, color)
 	local resolved = TRB.Data.resolvedIndicators
 	resolved.barEndCaps = resolved.barEndCaps or {}
-	resolved.barEndCaps[barKey] = color
+	if resolved.barEndCaps[barKey] ~= color then
+		resolved.barEndCaps[barKey] = color
+		-- Nodes paint again, and the next pass writes the caps of its own bars again.
+		self:MarkPaintStale()
+	end
+end
+
+---Makes the next pass resolve again and every node paint again, after a wipe of the color caches.
+function TRB.Functions.Color:MarkPaintStale()
+	local resolved = TRB.Data.resolvedIndicators
+	resolved.passVersion = resolved.passVersion + 1
+	passRecord.valid = false
 end
 
 ---Returns the resolved indicator colors for a shared bar (such as "healthBar" or "gcd"), or nil when the active spec
@@ -2198,45 +2248,39 @@ end
 -- Read-only stand-in for a bar no gradient targets; never written to.
 local noGradientTargets = {}
 
----Colors a spec bar node's fill, border, and background as given, with no gradient: for a flavor whose
----resources are plain numbers, where an overcap indicator is an ordinary flat one.
+---Paints a spec bar node's fill, border, and background as given, with its glows and End Cap but no gradient: for a
+---flavor whose resources are plain numbers, where an overcap indicator is an ordinary flat one.
 ---@param node TRB.Classes.BarNode
+---@param barKey string # The indicator target key for this bar
 ---@param colors table # { bar = color entry, border = color string, background = color string }
-function TRB.Functions.Color:ApplyNodeColors(node, colors)
-	node:SetBorderColor(colors.border)
-	self:ApplyFillColor(node, colors.bar)
-	node:SetBackgroundColorFromString(colors.background)
+function TRB.Functions.Color:ApplyNodeColors(node, barKey, colors)
+	TRB.Functions.Bar:PaintNode(node, barKey, colors.bar, colors.border, colors.background)
 end
 
----Colors a spec bar node's fill, border, and background, letting a gradient indicator step any element it
----targets from that color up to its own at the overcap threshold of the resource the curve tracks.
+---Paints a spec bar node's fill, border, and background with its glows and End Cap, letting a gradient indicator step any
+---element it targets from that color up to its own at the overcap threshold of the resource the curve tracks.
 ---@param node TRB.Classes.BarNode
+---@param barKey string # The indicator target key for this bar
 ---@param colors table # { bar = color entry, border = color string, background = color string }
 ---@param gradients table<string, table>? # The gradient indicator in effect on each element of this bar, or nil
 ---@param powerType Enum.PowerType # The resource the overcap threshold is measured against
 ---@param overcap table? # That resource's overcap settings
 ---@param maxResource number? # That resource's unmodified maximum, when it isn't the primary resource
-function TRB.Functions.Color:ApplyNodeGradientColors(node, colors, gradients, powerType, overcap, maxResource)
+function TRB.Functions.Color:ApplyNodeGradientColors(node, barKey, colors, gradients, powerType, overcap, maxResource)
 	local targets = gradients or noGradientTargets
+	local borderCurve = targets.border and self:BuildResourceThresholdCurve(nil, colors.border, targets.border.color, overcap, maxResource) or nil
+	local fillCurve = targets.bar and self:BuildResourceThresholdCurve(nil, colors.bar, targets.bar.color, overcap, maxResource) or nil
+	local backgroundCurve = targets.background and self:BuildResourceThresholdCurve(nil, colors.background, targets.background.color, overcap, maxResource) or nil
 
-	local curve = targets.border and self:BuildResourceThresholdCurve(nil, colors.border, targets.border.color, overcap, maxResource) or nil
-	if curve ~= nil then
-		node:SetBorderColorCurve(UnitPowerPercent("player", powerType, true, curve), self:EvaluateEndCapCurve(node, curve, powerType))
-	else
-		node:SetBorderColor(colors.border)
+	TRB.Functions.Bar:PaintNode(node, barKey, fillCurve == nil and colors.bar, borderCurve == nil and colors.border,
+		backgroundCurve == nil and colors.background)
+	if borderCurve ~= nil then
+		node:SetBorderColorCurve(UnitPowerPercent("player", powerType, true, borderCurve), self:EvaluateEndCapCurve(node, borderCurve, powerType))
 	end
-
-	curve = targets.bar and self:BuildResourceThresholdCurve(nil, colors.bar, targets.bar.color, overcap, maxResource) or nil
-	if curve ~= nil then
-		node:SetColorCurve(UnitPowerPercent("player", powerType, true, curve))
-	else
-		self:ApplyFillColor(node, colors.bar)
+	if fillCurve ~= nil then
+		node:SetColorCurve(UnitPowerPercent("player", powerType, true, fillCurve))
 	end
-
-	curve = targets.background and self:BuildResourceThresholdCurve(nil, colors.background, targets.background.color, overcap, maxResource) or nil
-	if curve ~= nil then
-		node:SetBackgroundColorCurve(UnitPowerPercent("player", powerType, true, curve))
-	else
-		node:SetBackgroundColorFromString(colors.background)
+	if backgroundCurve ~= nil then
+		node:SetBackgroundColorCurve(UnitPowerPercent("player", powerType, true, backgroundCurve))
 	end
 end

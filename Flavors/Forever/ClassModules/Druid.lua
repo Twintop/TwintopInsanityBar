@@ -468,10 +468,7 @@ local function UpdateResourceBar()
 		if not specSettings.displayBar.primary.neverShow then
 			refreshText = true
 			Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resourceModified)
-			Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-			primaryNode:SetBorderColor(barColors.border)
-			Color:ApplyFillColor(primaryNode, barColors.bar)
-			primaryNode:SetBackgroundColorFromString(barColors.background)
+			Bar:PaintNode(primaryNode, "resourceBar", barColors.bar, barColors.border, barColors.background)
 			Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 		end
 
@@ -496,11 +493,10 @@ local function UpdateResourceBar()
 					node:SetMinMax(0, barMax)
 				end
 				Bar:SetBarNodeValue(specCacheSettings, formBar.key, node, power.current, barMax)
-				Bar:ApplyNodeIndicators(node, formBar.indicator)
 				-- A secret maximum leaves no threshold to step the gradient at.
 				local gradients = not issecretvalue(maxPower) and ActiveFormBarGradients(formBar, sharedColors, isStealthed) or nil
 				local overcap = specSettings.bars[formBar.key].overcap
-				Color:ApplyNodeGradientColors(node, barColorMap[formBar.indicator], gradients, formBar.powerType, overcap, maxPower)
+				Color:ApplyNodeGradientColors(node, formBar.indicator, barColorMap[formBar.indicator], gradients, formBar.powerType, overcap, maxPower)
 				local endCapGradient = gradients and gradients.endCap
 				if endCapGradient ~= nil and node.endCapConfig ~= nil then
 					local curve = Color:BuildResourceThresholdCurve(nil, node.endCapConfig.color, endCapGradient.color, overcap, maxPower)
@@ -542,10 +538,7 @@ local function UpdateResourceBar()
 					else
 						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 					end
-					Bar:ApplyNodeIndicators(node, "comboPointsBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(comboPointColors.border)
-					node:SetBackgroundColorFromString(comboPointColors.background)
+					Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 				end
 			end
 		end
@@ -563,10 +556,7 @@ local function UpdateResourceBar()
 						fillColor = eclipseSettings.nodeColors[nodeKeys.charge[(eclipseSettings.sameColor and stored >= x) and stored or x]]
 					end
 					Bar:SetBarNodeValue(specCacheSettings, nodeKeys.eclipse[x], node, stored >= x and 1 or 0, 1)
-					Bar:ApplyNodeIndicators(node, "eclipseBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(eclipseColors.border)
-					node:SetBackgroundColorFromString(eclipseColors.background)
+					Bar:PaintNode(node, "eclipseBar", fillColor, eclipseColors.border, eclipseColors.background)
 				end
 			end
 		end

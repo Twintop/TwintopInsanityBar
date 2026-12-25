@@ -437,8 +437,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				refreshText = true
 				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-				Color:ApplyNodeColors(primaryNode, barColors)
+				Color:ApplyNodeColors(primaryNode, "resourceBar", barColors)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				local thresholdMax = TRB.Data.character.maxResourceUnmodified
 				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
@@ -479,8 +478,7 @@ function TRB.TBC.Templates.Runtime:Install(className)
 						else
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 						end
-						Bar:ApplyNodeIndicators(node, "comboPointsBar")
-						Color:ApplyNodeColors(node, nodeColors)
+						Color:ApplyNodeColors(node, "comboPointsBar", nodeColors)
 					end
 				end
 			end

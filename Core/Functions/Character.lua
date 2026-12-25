@@ -1555,6 +1555,7 @@ end
 
 ---Clears all cached color data (border, bar, backdrop, health curve, absorb border curve, color curves) and resets the RGBA parse memoization.
 function TRB.Functions.Character:ResetColorCaches()
+	TRB.Functions.Color:MarkPaintStale()
 	wipe(TRB.Data.cache.colors.border)
 	wipe(TRB.Data.cache.colors.bar)
 	wipe(TRB.Data.cache.colors.backdrop)
