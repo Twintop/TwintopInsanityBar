@@ -326,7 +326,7 @@ TRB.Data.barTextVariablesRegistry["druid_general"] = TRB.Classes.Forever.Druid.G
 
 TRB.Data.castbarTickProfilesRegistry = TRB.Data.castbarTickProfilesRegistry or {}
 TRB.Data.castbarTickProfilesRegistry["druid_general"] = function()
-	return TRB.Forever.Templates.Classes:CastbarTickProfilesFromSpells(TRB.Classes.Forever.Druid.GeneralSpells:New())
+	return TRB.Templates.Classes:CastbarTickProfilesFromSpells(TRB.Classes.Forever.Druid.GeneralSpells:New())
 end
 
 TRB.Classes.Forever.Druid.BarGroupsFactory = {}
@@ -408,7 +408,7 @@ end
 
 TRB.Functions.AudioCues:Register("druid_general", {
 	counters = {
-		TRB.Forever.Templates.Classes:ComboPointAudioCueSource(),
+		TRB.Templates.Archetypes.energyComboPoints.secondary.audioCueSource,
 		{
 			id = "eclipse",
 			label = L["ForeverDruidAudioCueSourceEclipse"],

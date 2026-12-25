@@ -96,7 +96,7 @@ local function BarTextValues()
 	}
 end
 
-TRB.Forever.Templates.Classes:DefineClass("priest", {
+TRB.Templates.Classes:DefineClass("priest", {
 	general = {
 		archetype = "mana",
 		spells = FillSpells,

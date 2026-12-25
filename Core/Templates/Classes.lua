@@ -1,23 +1,10 @@
 local _, TRB = ...
 local L = TRB.Localization
 
-TRB.Classes = TRB.Classes or {}
-TRB.TBC = TRB.TBC or {}
-TRB.TBC.Templates = TRB.TBC.Templates or {}
+-- Class template, part 1 of 3 (the Classes stage): what a class file gets from declaring its specs. A flavor fills
+-- the archetypes; Runtime.lua and Options.lua build the rest. Of TRB.Functions only AudioCues may be called at load time.
 
--- The Burning Crusade Classic class template, part 1 of 3 (the Classes stage).
---
--- TBC's class design has 27 talent trees but only three resource archetypes, so each
--- class file declares its specs as archetype names and the templates generate everything Core expects
--- from a class module: the spell-set classes with their bar text variables, the BarGroupsFactory, the
--- spec descriptors, the runtime (Runtime.lua) and the options panels (Options.lua). A class that later
--- needs real ability tracking overrides or extends the generated pieces in its own files; the template
--- is the starting point, not a ceiling.
---
--- This file loads in the flavor's Classes stage, before Core's Stage 2 Functions, so of TRB.Functions only the
--- Stage 1 registries (AudioCues) may be called at load time.
-
----@class TRB.TBC.Archetype
+---@class TRB.Templates.Archetype
 ---@field public key string # archetype name
 ---@field public powerType integer # Enum.PowerType of the primary resource
 ---@field public powerToken string # UNIT_POWER_UPDATE token of the primary resource
@@ -27,12 +14,14 @@ TRB.TBC.Templates = TRB.TBC.Templates or {}
 ---@field public defaultMax integer # maxResource before the client reports one
 ---@field public resourceFactor integer? # raw UnitPower units per displayed unit; nil means 1
 ---@field public defaultText "resource"|"mana" # GlobalLoadDefaultBarTextSettings resource type
----@field public colors TRB.TBC.ArchetypeColors
----@field public secondary TRB.TBC.ArchetypeSecondary?
----@field public overcap TRB.TBC.ArchetypeOvercap? # a resource that can overcap: its Overcap indicator and text colors
+---@field public colors TRB.Templates.ArchetypeColors
+---@field public secondary TRB.Templates.ArchetypeSecondary?
+---@field public overcap TRB.Templates.ArchetypeOvercap? # a resource that can overcap: its Overcap indicator and text colors
+---@field public descriptor TRB.Classes.SpecDescriptor? # descriptor fields every spec of the archetype gets
+---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes? # the threshold line rules the resource brings along
 
 ---The default Overcap indicator color and the localized labels of a resource's overcap and over-threshold options.
----@class TRB.TBC.ArchetypeOvercap
+---@class TRB.Templates.ArchetypeOvercap
 ---@field public color string
 ---@field public barName string
 ---@field public indicatorLabel string
@@ -43,7 +32,7 @@ TRB.TBC.Templates = TRB.TBC.Templates or {}
 ---@field public textOvercap string
 ---@field public textOvercapTooltip string
 
----@class TRB.TBC.ArchetypeColors
+---@class TRB.Templates.ArchetypeColors
 ---@field public textCurrent string
 ---@field public textCasting string
 ---@field public textPassive string
@@ -52,7 +41,7 @@ TRB.TBC.Templates = TRB.TBC.Templates or {}
 ---@field public barBackground string
 
 ---Localized text of a secondary bar's color section.
----@class TRB.TBC.SecondaryColorLabels
+---@class TRB.Templates.SecondaryColorLabels
 ---@field public header string
 ---@field public penultimate string
 ---@field public final string
@@ -62,142 +51,43 @@ TRB.TBC.Templates = TRB.TBC.Templates or {}
 ---@field public background string
 
 ---A secondary bar's nodes, filled by an archetype's power or by the stacks of a buff the spec tracks.
----@class TRB.TBC.ArchetypeSecondary
+---@class TRB.Templates.ArchetypeSecondary
 ---@field public resourceType string
 ---@field public name string # localized bar name
----@field public colorLabels TRB.TBC.SecondaryColorLabels
+---@field public colorLabels TRB.Templates.SecondaryColorLabels
 ---@field public nodeLabels string[] # localized bar text anchor label per node
 ---@field public maxNodes integer
 ---@field public powerType integer? # the power filling the nodes; nil when a buff's stacks do
 ---@field public variable string? # bar text variable stem for a power, e.g. "comboPoints"; a buff's come from its class module
 ---@field public buff string? # spell field name of the spec buff whose stacks fill the nodes; its spell gates the bar
 ---@field public colors table? # default colors.comboPoints; nil derives them from the archetype
----@field public audioCueSource TRB.Classes.AudioCueCounterSource? # counter the node count feeds; nil means Combo Points
-
----Shared secondary definition for the Energy + Combo Points archetype.
----@type TRB.TBC.ArchetypeSecondary
-local comboPointsSecondary = {
-	powerType = Enum.PowerType.ComboPoints,
-	resourceType = "ComboPoints",
-	name = L["ResourceComboPoints"],
-	colorLabels = {
-		header = L["ComboPointColorsHeader"],
-		penultimate = L["ComboPointColorPickerPenultimate"],
-		final = L["ComboPointColorPickerFinal"],
-		sameColor = L["ComboPointCheckboxUseHighestForAll"],
-		sameColorTooltip = L["ComboPointCheckboxUseHighestForAllTooltip"],
-		border = L["ComboPointColorPickerBorder"],
-		background = L["ComboPointColorPickerBackground"],
-	},
-	nodeLabels ={ L["ComboPoint1"], L["ComboPoint2"], L["ComboPoint3"], L["ComboPoint4"], L["ComboPoint5"] },
-	variable = "comboPoints",
-	maxNodes = 5,
-}
-
----@type TRB.TBC.ArchetypeOvercap
-local rageOvercap = {
-	color = "FF800000",
-	barName = L["BarNameRageBar"],
-	indicatorLabel = L["ClassicIndicatorOvercap"],
-	indicatorTooltip = L["ClassicIndicatorRageOvercapTooltip"],
-	indicatorColorLabel = L["WarriorIndicatorOvercapColor"],
-	textOverThreshold = L["WarriorColorPickerThresholdOver"],
-	textOverThresholdTooltip = L["WarriorCheckboxThresholdOverTooltip"],
-	textOvercap = L["WarriorColorPickerOvercap"],
-	textOvercapTooltip = L["WarriorCheckboxThresholdOvercapTooltip"],
-}
-
----@type TRB.TBC.ArchetypeOvercap
-local energyOvercap = {
-	color = "FFFF0000",
-	barName = L["BarNameEnergyBar"],
-	indicatorLabel = L["ClassicIndicatorOvercap"],
-	indicatorTooltip = L["ClassicIndicatorEnergyOvercapTooltip"],
-	indicatorColorLabel = L["RogueIndicatorOvercapColor"],
-	textOverThreshold = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"],
-	textOverThresholdTooltip = L["CheckboxThresholdOverTooltip"],
-	textOvercap = L["RogueColorPickerOvercap"],
-	textOvercapTooltip = L["RogueCheckboxThresholdOvercapTooltip"],
-}
-
----@type table<string, TRB.TBC.Archetype>
-TRB.TBC.Archetypes = {
-	mana = {
-		key = "mana",
-		powerType = Enum.PowerType.Mana,
-		powerToken = "MANA",
-		resourceType = "Mana",
-		resourceName = L["ResourceMana"],
-		variable = "mana",
-		defaultMax = 100,
-		defaultText = "mana",
-		colors = { textCurrent = "FF4D4DFF", textCasting = "FFFFFFFF", textPassive = "FF8080FF", barBase = "FF0000FF", barBorder = "FF000099", barBackground = "66000000" },
-	},
-	rage = {
-		key = "rage",
-		powerType = Enum.PowerType.Rage,
-		powerToken = "RAGE",
-		resourceType = "Rage",
-		resourceName = L["ResourceRage"],
-		variable = "rage",
-		defaultMax = 100,
-		resourceFactor = 10,
-		defaultText = "resource",
-		colors = { textCurrent = "FFFF0000", textCasting = "FFFFFFFF", textPassive = "FFFF8080", barBase = "FFFF0000", barBorder = "FF990000", barBackground = "66000000" },
-		overcap = rageOvercap,
-	},
-	energy = {
-		key = "energy",
-		powerType = Enum.PowerType.Energy,
-		powerToken = "ENERGY",
-		resourceType = "Energy",
-		resourceName = L["ResourceEnergy"],
-		variable = "energy",
-		defaultMax = 100,
-		defaultText = "resource",
-		colors = { textCurrent = "FFFFFF00", textCasting = "FFFFFFFF", textPassive = "FFD59900", barBase = "FFFFFF00", barBorder = "FFFFD300", barBackground = "66000000" },
-		overcap = energyOvercap,
-	},
-	energyComboPoints = {
-		key = "energyComboPoints",
-		powerType = Enum.PowerType.Energy,
-		powerToken = "ENERGY",
-		resourceType = "Energy",
-		resourceName = L["ResourceEnergy"],
-		variable = "energy",
-		defaultMax = 100,
-		defaultText = "resource",
-		colors = { textCurrent = "FFFFFF00", textCasting = "FFFFFFFF", textPassive = "FFD59900", barBase = "FFFFFF00", barBorder = "FFFFD300", barBackground = "66000000" },
-		overcap = energyOvercap,
-		secondary = comboPointsSecondary,
-	},
-}
+---@field public audioCueSource TRB.Classes.AudioCueCounterSource? # counter the node count feeds
 
 ---Per-class template definitions, keyed by lowercase class name. Filled by DefineClass.
----@class TRB.TBC.ClassDefinition
+---@class TRB.Templates.ClassDefinition
 ---@field public className string
 ---@field public classModuleName string
 ---@field public classId integer
----@field public specs table<string, TRB.TBC.SpecDefinition> # keyed by specName
----@field public specsById table<integer, TRB.TBC.SpecDefinition>
----@field public specOrder TRB.TBC.SpecDefinition[]
+---@field public specs table<string, TRB.Templates.SpecDefinition> # keyed by specName
+---@field public specsById table<integer, TRB.Templates.SpecDefinition>
+---@field public specOrder TRB.Templates.SpecDefinition[]
 
----@class TRB.TBC.SpecDefinition
+---@class TRB.Templates.SpecDefinition
 ---@field public entry TRB.Data.SpecRegistryEntry
----@field public archetype TRB.TBC.Archetype
----@field public spellsClass table # TRB.Classes.TBC.<Class>.<Spec>Spells
+---@field public archetype TRB.Templates.Archetype
+---@field public spellsClass table # TRB.Classes.<Flavor>.<Class>.<Spec>Spells
 ---@field public specPascal string # e.g. "BeastMastery"
 ---@field public fillSpells fun(spells: TRB.Classes.SpecializationSpellsBase)? # adds the spec's abilities to a new spell set
 ---@field public icons string[]? # spell field names offered as #icon bar text variables
 ---@field public stealth boolean? # spec cares about stealth: $inStealth and stealth-gated thresholds
 ---@field public buffs string[]? # spell field names the class module tracks as buff snapshots
 ---@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's
----@field public indicators TRB.TBC.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
----@field public secondary TRB.TBC.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
+---@field public indicators TRB.Templates.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
+---@field public secondary TRB.Templates.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds
 
 ---A built-in Color Indicator that is on while one of the spec's tracked buffs is active, or only while it is ending.
----@class TRB.TBC.SpecIndicator
+---@class TRB.Templates.SpecIndicator
 ---@field public key string # indicatorColors and nodeOrder key
 ---@field public buff string # spell field name, one of the spec's buffs
 ---@field public color string # default color
@@ -206,19 +96,19 @@ TRB.TBC.Archetypes = {
 ---@field public label string # the row's localized name in the Add Built-in and Change Source menus
 ---@field public tooltip string
 ---@field public colorLabel string # the row's localized label
----@field public endOf TRB.TBC.SpecIndicatorEndOf? # makes the row an ending one, with its own configuration section
+---@field public endOf TRB.Templates.SpecIndicatorEndOf? # makes the row an ending one, with its own configuration section
 ---@field public startsRemoved boolean? # left out of the list until added from the Add Built-in menu
----@field public copies TRB.TBC.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
+---@field public copies TRB.Templates.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
 
 ---A default row that follows a built-in under a key of its own, such as its Not Active counterpart.
----@class TRB.TBC.SpecIndicatorCopy
+---@class TRB.Templates.SpecIndicatorCopy
 ---@field public key string # indicatorColors and nodeOrder key
 ---@field public color string # default color
 ---@field public targets table<string, table<string, boolean>>? # default targets; none when nil
 ---@field public modifiers TRB.IndicatorModifiers? # default modifiers
 
 ---How an ending indicator's window is set: within some GCDs or seconds of the buff ending.
----@class TRB.TBC.SpecIndicatorEndOf
+---@class TRB.Templates.SpecIndicatorEndOf
 ---@field public key string # endOf settings key
 ---@field public mode string # default mode, "gcd" or "time"
 ---@field public gcdsMax number # default GCD count
@@ -231,62 +121,31 @@ TRB.TBC.Archetypes = {
 
 ---How one spec is declared to DefineClass: an archetype key on its own, or a table when the spec
 ---brings abilities, icons, stealth, buffs, bar text values, indicators, or a secondary bar along with it.
----@class TRB.TBC.SpecDeclaration
+---@class TRB.Templates.SpecDeclaration
 ---@field public archetype string
 ---@field public spells fun(spells: TRB.Classes.SpecializationSpellsBase)?
 ---@field public icons string[]?
 ---@field public stealth boolean?
 ---@field public buffs string[]?
 ---@field public barTextValues (fun(): table[])?
----@field public indicators TRB.TBC.SpecIndicator[]?
----@field public secondary TRB.TBC.ArchetypeSecondary? # a buff-stack secondary bar, for an archetype without one
+---@field public indicators TRB.Templates.SpecIndicator[]?
+---@field public secondary TRB.Templates.ArchetypeSecondary? # a buff-stack secondary bar, for an archetype without one
 
----@type table<string, TRB.TBC.ClassDefinition>
-TRB.TBC.Classes = TRB.TBC.Classes or {}
-
-TRB.TBC.Templates.Classes = {}
-
----The Combo Points counter for a combo point spec's audio cues, seeded with cues at 3 and 5, both off.
----@return TRB.Classes.AudioCueCounterSource
-function TRB.TBC.Templates.Classes:ComboPointAudioCueSource()
-	return {
-		id = "comboPoints",
-		label = L["RogueAudioCueSourceComboPoints"],
-		description = L["RogueAudioCueSourceComboPointsDescription"],
-		sliderLabel = L["RogueComboPointThresholdSliderTitle"],
-		defaultName = L["RogueAudioCueComboPointDefaultName"],
-		min = 0,
-		max = comboPointsSecondary.maxNodes,
-		step = 1,
-		decimals = 0,
-		compare = "atLeast",
-		requiresCombat = true,
-		defaultCues = {
-			{
-				id = "comboPointThreshold1",
-				name = L["RogueAudioComboPointThreshold1"],
-				enabled = false,
-				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
-				soundName = L["LSMSoundBoxingArenaGong"],
-				thresholdValue = 3,
-			},
-			{
-				id = "comboPointThreshold2",
-				name = L["RogueAudioComboPointThreshold2"],
-				enabled = false,
-				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
-				soundName = L["LSMSoundBoxingArenaGong"],
-				thresholdValue = 5,
-			},
-		},
-	}
-end
+TRB.Templates = {
+	---The flavor's resource archetypes, by name.
+	---@type table<string, TRB.Templates.Archetype>
+	Archetypes = {},
+	---Every declared class, by lowercase class name.
+	---@type table<string, TRB.Templates.ClassDefinition>
+	ClassDefinitions = {},
+	Classes = {},
+}
 
 ---Channel tick profiles for a spell set, keyed by every rank's spell ID. A spell opts in with a `tickProfile`
 ---for all ranks, or a `rankTickProfiles` list in `rankIds` order for ranks that tick differently.
 ---@param spells TRB.Classes.SpecializationSpellsBase
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.TBC.Templates.Classes:CastbarTickProfilesFromSpells(spells)
+function TRB.Templates.Classes:CastbarTickProfilesFromSpells(spells)
 	local profiles = {}
 	for _, spell in pairs(spells) do
 		local profile = spell.attributes.tickProfile
@@ -302,8 +161,8 @@ end
 
 ---Builds the spell-set class for one spec: a SpecializationSpellsBase derivative the spec's own
 ---spell builder fills, plus the FillBarTextVariables filler the options panel and cross-class views use.
----@param classModule table # TRB.Classes.TBC.<Class>
----@param spec TRB.TBC.SpecDefinition
+---@param classModule table # TRB.Classes.<Flavor>.<Class>
+---@param spec TRB.Templates.SpecDefinition
 local function DefineSpellsClass(classModule, spec)
 	local base = TRB.Classes.SpecializationSpellsBase
 	local spellsClass = setmetatable({}, { __index = base })
@@ -336,6 +195,7 @@ local function DefineSpellsClass(classModule, spec)
 		local spells = specCacheEntry.spellsData.spells
 
 		local varCategory = TRB.Functions.BarText.VariableCategory
+		local secret = TRB.Flavor.secretValues
 		local iconVariables = {}
 		for _, key in ipairs(icons or {}) do
 			local spell = spells[key]
@@ -343,20 +203,20 @@ local function DefineSpellsClass(classModule, spec)
 		end
 		specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons(iconVariables)
 		local values = {
-			{ variable = "$" .. variable, description = string.format(L["ForeverBarTextVariable_resource"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
-			{ variable = "$resource", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-			{ variable = "$" .. variable .. "Percent", description = string.format(L["ForeverBarTextVariable_resourcePercent"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
-			{ variable = "$resourcePercent", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-			{ variable = "$" .. variable .. "Max", description = string.format(L["ForeverBarTextVariable_resourceMax"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
+			{ variable = "$" .. variable, description = string.format(L["TemplateBarTextVariable_resource"], resourceName), printInSettings = true, color = false, secret = secret, category = varCategory.RESOURCES },
+			{ variable = "$resource", description = "", printInSettings = false, color = false, secret = secret, category = varCategory.RESOURCES },
+			{ variable = "$" .. variable .. "Percent", description = string.format(L["TemplateBarTextVariable_resourcePercent"], resourceName), printInSettings = true, color = false, secret = secret, category = varCategory.RESOURCES },
+			{ variable = "$resourcePercent", description = "", printInSettings = false, color = false, secret = secret, category = varCategory.RESOURCES },
+			{ variable = "$" .. variable .. "Max", description = string.format(L["TemplateBarTextVariable_resourceMax"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
 			{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-			{ variable = "$casting", description = string.format(L["ForeverBarTextVariable_casting"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
+			{ variable = "$casting", description = string.format(L["TemplateBarTextVariable_casting"], resourceName), printInSettings = true, color = false, category = varCategory.RESOURCES },
 		}
 		local secondary = spec.secondary
 		if secondary ~= nil and secondary.variable ~= nil then
 			local secondaryName = secondary.name
 			local secondaryVariable = secondary.variable
-			values[#values + 1] = { variable = "$" .. secondaryVariable, description = string.format(L["ForeverBarTextVariable_secondary"], secondaryName), printInSettings = true, color = false, category = varCategory.RESOURCES }
-			values[#values + 1] = { variable = "$" .. secondaryVariable .. "Max", description = string.format(L["ForeverBarTextVariable_secondaryMax"], secondaryName), printInSettings = true, color = false, category = varCategory.RESOURCES }
+			values[#values + 1] = { variable = "$" .. secondaryVariable, description = string.format(L["TemplateBarTextVariable_secondary"], secondaryName), printInSettings = true, color = false, category = varCategory.RESOURCES }
+			values[#values + 1] = { variable = "$" .. secondaryVariable .. "Max", description = string.format(L["TemplateBarTextVariable_secondaryMax"], secondaryName), printInSettings = true, color = false, category = varCategory.RESOURCES }
 		end
 		if stealth then
 			values[#values + 1] = { variable = "$inStealth", description = L["BarTextVariableInStealth"], printInSettings = true, color = false }
@@ -369,18 +229,15 @@ local function DefineSpellsClass(classModule, spec)
 		specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues(values)
 	end
 
-	---@type TRB.Classes.ThresholdSnowflakes
-	spellsClass.thresholdSnowflakes = {
-		finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
-	}
+	spellsClass.thresholdSnowflakes = archetype.thresholdSnowflakes
 
 	classModule[spec.specPascal .. "Spells"] = spellsClass
 	spec.spellsClass = spellsClass
 end
 
----Builds the BarGroupsFactory Core expects on TRB.Classes.TBC.<Class>.
+---Builds the BarGroupsFactory Core expects on the class module.
 ---@param classModule table
----@param classDef TRB.TBC.ClassDefinition
+---@param classDef TRB.Templates.ClassDefinition
 local function DefineBarGroupsFactory(classModule, classDef)
 	local factory = {}
 	factory.__index = factory
@@ -425,19 +282,20 @@ local function DefineBarGroupsFactory(classModule, classDef)
 	classModule.BarGroupsFactory = factory
 end
 
----Declares a class: one archetype per spec. Generates TRB.Classes.TBC.<Class> (spell sets, BarGroupsFactory),
+---Declares a class: one archetype per spec. Generates TRB.Classes.<Flavor>.<Class> (spell sets, BarGroupsFactory),
 ---registers the bar text variable fillers and declares the spec descriptors.
 ---@param className string # lowercase class key, e.g. "priest"
----@param specDeclarations table<string, string|TRB.TBC.SpecDeclaration> # specName -> archetype key or declaration
----@return TRB.TBC.ClassDefinition
-function TRB.TBC.Templates.Classes:DefineClass(className, specDeclarations)
+---@param specDeclarations table<string, string|TRB.Templates.SpecDeclaration> # specName -> archetype key or declaration
+---@return TRB.Templates.ClassDefinition
+function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 	local classEntry = TRB.Data.classRegistry[className]
-	assert(classEntry ~= nil, "TwintopInsanityBar: TBC DefineClass for unknown class '" .. tostring(className) .. "'")
+	assert(classEntry ~= nil, "TwintopInsanityBar: DefineClass for unknown class '" .. tostring(className) .. "'")
 
-	local classModule = TRB.Classes.TBC[classEntry.classModuleName] or {}
-	TRB.Classes.TBC[classEntry.classModuleName] = classModule
+	local classModules = TRB.Classes[TRB.Flavor.classNamespace]
+	local classModule = classModules[classEntry.classModuleName] or {}
+	classModules[classEntry.classModuleName] = classModule
 
-	---@type TRB.TBC.ClassDefinition
+	---@type TRB.Templates.ClassDefinition
 	local classDef = {
 		className = className,
 		classModuleName = classEntry.classModuleName,
@@ -452,10 +310,10 @@ function TRB.TBC.Templates.Classes:DefineClass(className, specDeclarations)
 		if type(declaration) == "string" then
 			declaration = { archetype = declaration }
 		end
-		local archetype = declaration ~= nil and TRB.TBC.Archetypes[declaration.archetype] or nil
-		assert(archetype ~= nil, "TwintopInsanityBar: TBC DefineClass '" .. className .. "' has no archetype for spec '" .. entry.specName .. "'")
+		local archetype = declaration ~= nil and TRB.Templates.Archetypes[declaration.archetype] or nil
+		assert(archetype ~= nil, "TwintopInsanityBar: DefineClass '" .. className .. "' has no archetype for spec '" .. entry.specName .. "'")
 
-		---@class TRB.TBC.SpecDefinition
+		---@class TRB.Templates.SpecDefinition
 		local spec = {
 			entry = entry,
 			archetype = archetype,
@@ -475,7 +333,7 @@ function TRB.TBC.Templates.Classes:DefineClass(className, specDeclarations)
 			for _, buffKey in ipairs(spec.buffs or {}) do
 				tracked = tracked or buffKey == secondaryBuff
 			end
-			assert(tracked, "TwintopInsanityBar: TBC DefineClass '" .. className .. "' spec '" .. entry.specName .. "' fills its secondary bar from '" .. secondaryBuff .. "', which its buffs don't list")
+			assert(tracked, "TwintopInsanityBar: DefineClass '" .. className .. "' spec '" .. entry.specName .. "' fills its secondary bar from '" .. secondaryBuff .. "', which its buffs don't list")
 		end
 		DefineSpellsClass(classModule, spec)
 		classDef.specs[entry.specName] = spec
@@ -491,12 +349,9 @@ function TRB.TBC.Templates.Classes:DefineClass(className, specDeclarations)
 			return self:CastbarTickProfilesFromSpells(spellsClass:New())
 		end
 
-		-- Descriptor: every TBC spec shows mana precision when mana is its resource; a spec with a
-		-- secondary bar exports it, offers its nodes as bar text anchors, and gets its counter's audio cues.
-		local descriptor = { manaBar = archetype.key == "mana" }
-		-- Mana specs get the Five Second Rule bar.
-		if archetype.key == "mana" and TRB.Flavor.fiveSecondRule ~= nil then
-			descriptor.otherBars = { "fiveSecondRule" }
+		local descriptor = {}
+		for key, value in pairs(archetype.descriptor or {}) do
+			descriptor[key] = value
 		end
 		local secondary = spec.secondary
 		if secondary ~= nil then
@@ -509,14 +364,16 @@ function TRB.TBC.Templates.Classes:DefineClass(className, specDeclarations)
 			if secondary.buff ~= nil then
 				descriptor.talentGatedBars = { secondary = secondary.buff }
 			end
-			local counter = secondary.audioCueSource or self:ComboPointAudioCueSource()
-			spec.secondaryCounterId = counter.id
-			TRB.Functions.AudioCues:Register(entry.compositeKey, { counters = { counter } })
+			local counter = secondary.audioCueSource
+			if counter ~= nil then
+				spec.secondaryCounterId = counter.id
+				TRB.Functions.AudioCues:Register(entry.compositeKey, { counters = { counter } })
+			end
 		end
 		TRB.Classes.SpecDescriptor:Declare(entry.compositeKey, descriptor)
 	end
 
 	DefineBarGroupsFactory(classModule, classDef)
-	TRB.TBC.Classes[className] = classDef
+	TRB.Templates.ClassDefinitions[className] = classDef
 	return classDef
 end

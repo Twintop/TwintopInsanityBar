@@ -294,7 +294,7 @@ local function BarTextValues()
 	}
 end
 
-TRB.TBC.Templates.Classes:DefineClass("rogue", {
+TRB.Templates.Classes:DefineClass("rogue", {
 	general = {
 		archetype = "energyComboPoints",
 		stealth = true,

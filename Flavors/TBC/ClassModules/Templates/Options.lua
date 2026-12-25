@@ -14,8 +14,8 @@ TRB.TBC.Templates.Options = {}
 -- options panel can show all of them.
 
 ---Default settings for one spec.
----@param classDef TRB.TBC.ClassDefinition
----@param spec TRB.TBC.SpecDefinition
+---@param classDef TRB.Templates.ClassDefinition
+---@param spec TRB.Templates.SpecDefinition
 ---@param loadDefaultBarText fun(classic: boolean?): table
 ---@param loadThresholdDictionary (fun(): table)?
 ---@param includeBarText boolean?
@@ -156,8 +156,8 @@ local function LoadDefaultSpecSettings(classDef, spec, loadDefaultBarText, loadT
 end
 
 ---Builds the reset-defaults tab for one spec.
----@param classDef TRB.TBC.ClassDefinition
----@param spec TRB.TBC.SpecDefinition
+---@param classDef TRB.Templates.ClassDefinition
+---@param spec TRB.Templates.SpecDefinition
 ---@param loadDefaultSettings fun(includeBarText: boolean?, classic: boolean?): table
 ---@param loadDefaultBarText fun(classic: boolean?): table
 ---@return fun(parent: Frame)
@@ -241,14 +241,14 @@ local function BuildResetDefaultsPanel(classDef, spec, loadDefaultSettings, load
 end
 
 ---Builds the combo point tab for a spec with a secondary bar.
----@param classDef TRB.TBC.ClassDefinition
----@param spec TRB.TBC.SpecDefinition
+---@param classDef TRB.Templates.ClassDefinition
+---@param spec TRB.Templates.SpecDefinition
 ---@return fun(parent: Frame)
 local function BuildComboPointsPanel(classDef, spec)
 	local classId, specId = classDef.classId, spec.entry.specId
 	local compositeKey = spec.entry.compositeKey
 	local resourceName = spec.archetype.resourceName
-	local secondary = spec.secondary --[[@as TRB.TBC.ArchetypeSecondary]]
+	local secondary = spec.secondary --[[@as TRB.Templates.ArchetypeSecondary]]
 	local secondaryName = secondary.name
 	local labels = secondary.colorLabels
 	local namePrefix = classDef.classModuleName .. "_" .. spec.specPascal
@@ -312,7 +312,7 @@ end
 ---@param className string
 ---@param specThresholds table<string, fun(): table>? # specName -> builder returning that spec's default threshold dictionary
 function TRB.TBC.Templates.Options:Install(className, specThresholds)
-	local classDef = TRB.TBC.Classes[className]
+	local classDef = TRB.Templates.ClassDefinitions[className]
 	assert(classDef ~= nil, "TwintopInsanityBar: TBC options install for undefined class '" .. tostring(className) .. "'")
 	local moduleName = classDef.classModuleName
 	local classId = classDef.classId
@@ -329,8 +329,8 @@ function TRB.TBC.Templates.Options:Install(className, specThresholds)
 		local archetype = spec.archetype
 		local resourceName = archetype.resourceName
 		-- The text colors' names, shared by the Font & Text pickers and the Color Indicator targets.
-		local currentTextLabel = string.format(L["ForeverColorPickerCurrentResource"], resourceName)
-		local castingTextLabel = string.format(L["ForeverColorPickerCastingResource"], resourceName)
+		local currentTextLabel = string.format(L["TemplateColorPickerCurrentResource"], resourceName)
+		local castingTextLabel = string.format(L["TemplateColorPickerCastingResource"], resourceName)
 		local maxResource = spec.entry.resources[archetype.variable] or archetype.defaultMax
 		local secondaryName = spec.secondary ~= nil and spec.secondary.name or nil
 		local hasSecondary = secondaryName ~= nil
@@ -420,7 +420,7 @@ function TRB.TBC.Templates.Options:Install(className, specThresholds)
 			local yCoord = 5
 			yCoord = TRB.Functions.OptionsUi.Text:GenerateDefaultFontOptions(parent, controls, specSettings, classId, specId, yCoord)
 			yCoord = yCoord - 40
-			controls.textDisplaySection = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(parent, L["ForeverTextColorsHeader"], oUi.xCoord, yCoord)
+			controls.textDisplaySection = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(parent, L["TemplateTextColorsHeader"], oUi.xCoord, yCoord)
 			yCoord = TRB.Functions.OptionsUi.Text:GenerateUseDefaultTextColors(parent, controls, specSettings, classId, specId, yCoord)
 
 			yCoord = yCoord - 30

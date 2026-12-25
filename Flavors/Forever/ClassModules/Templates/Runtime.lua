@@ -24,7 +24,7 @@ local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local Threshold = TRB.Functions.Threshold
 
 ---@class TRB.Forever.Runtime
----@field public classDef TRB.Forever.ClassDefinition
+---@field public classDef TRB.Templates.ClassDefinition
 ---@field public specCache table<string, TRB.Classes.SpecCache>
 ---@field public talents TRB.Classes.Talents?
 ---@field public stance string? # stance the class module last read, matched against a threshold's `stances` set
@@ -43,7 +43,7 @@ local Threshold = TRB.Functions.Threshold
 ---@param className string
 ---@return TRB.Forever.Runtime
 function TRB.Forever.Templates.Runtime:Install(className)
-	local classDef = TRB.Forever.Classes[className]
+	local classDef = TRB.Templates.ClassDefinitions[className]
 	assert(classDef ~= nil, "TwintopInsanityBar: Forever runtime install for undefined class '" .. tostring(className) .. "'")
 	TRB.Functions.Class = TRB.Functions.Class or {}
 
@@ -58,7 +58,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 	Global_TwintopResourceBar = {}
 
 	---The active spec's template definition, or nil while the character has no spec yet.
-	---@return TRB.Forever.SpecDefinition?
+	---@return TRB.Templates.SpecDefinition?
 	local function ActiveSpec()
 		return classDef.specsById[TRB.Data.character.specId]
 	end
@@ -93,7 +93,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 		end
 	end
 
-	---@param spec TRB.Forever.SpecDefinition
+	---@param spec TRB.Templates.SpecDefinition
 	local function Setup(spec)
 		Character:FillSpecializationCacheSettings(className, spec.entry.specName)
 		-- Only destroy and recreate bar groups when switching to this spec
@@ -113,7 +113,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 	end
 
 	---The secondary bar's filled node count: its buff's stacks, or its power.
-	---@param spec TRB.Forever.SpecDefinition
+	---@param spec TRB.Templates.SpecDefinition
 	---@param snapshotData TRB.Classes.SnapshotData
 	---@return integer
 	local function GetSecondaryCount(spec, snapshotData)
@@ -138,7 +138,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 	end
 
 	---Lays the bars out again when a buff secondary's talent gate opens or closes.
-	---@param spec TRB.Forever.SpecDefinition
+	---@param spec TRB.Templates.SpecDefinition
 	local function RefreshSecondaryGate(spec)
 		local hidden = Bar:IsBarTalentGatedHidden("secondary")
 		if hidden == secondaryGateHidden then

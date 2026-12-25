@@ -3562,16 +3562,6 @@ if locale == "zhCN" then
 	L["ProfileImportErrorFlavorMismatch"] = "导入字符串由 |cFFFFFFFF%s|r 版本的 Twintop's Resource Bar 创建，无法导入到 |cFFFFFFFF%s|r 版本。"
 	L["FlavorGateMismatchPopupText"] = "|cFFFF0000Twintop's Resource Bar 未能加载。|r\n\n这是适用于 |cFFFFFFFF%s|r 的 |cFFFFFFFF%s|r 版本，但你当前游玩的是另一个魔兽世界客户端。\n\n请安装与当前游戏客户端匹配的 Twintop's Resource Bar。"
 	L["FlavorGateMismatchChatMessage"] = "|cFFFF0000Twintop's Resource Bar 未能加载：|r 当前为适用于 %s 的 %s 版本，但你游玩的是另一个魔兽世界客户端。请安装匹配当前客户端的版本。"
-	-- World of Warcraft: Forever class templates (resource name is substituted at runtime)
-	L["ForeverBarTextVariable_resource"] = "当前%s"
-	L["ForeverBarTextVariable_resourcePercent"] = "当前%s，占最大值百分比"
-	L["ForeverBarTextVariable_resourceMax"] = "%s最大值"
-	L["ForeverBarTextVariable_casting"] = "当前施放法术消耗的%s"
-	L["ForeverBarTextVariable_secondary"] = "当前%s"
-	L["ForeverBarTextVariable_secondaryMax"] = "%s最大值"
-	L["ForeverTextColorsHeader"] = "资源文本颜色"
-	L["ForeverColorPickerCurrentResource"] = "当前%s"
-	L["ForeverColorPickerCastingResource"] = "当前施法消耗的%s"
 	L["BarTextVariableSpirit"] = "当前精神"
 	L["BarTextVariableAttackPower"] = "当前近战攻击强度"
 	L["BarTextVariableRangedAttackPower"] = "当前远程攻击强度"
@@ -4542,4 +4532,15 @@ if locale == "zhCN" then
 	L["ForeverPriestIndicatorShadowformColor"] = "暗影形态中"
 	L["IndicatorTargetText"] = "文本"
 	L["MonkBrewmasterIndicatorTargetStaggerText"] = "酒池文本"
+
+	-- Class templates (resource name is substituted at runtime)
+	L["TemplateBarTextVariable_resource"] = "当前%s"
+	L["TemplateBarTextVariable_resourcePercent"] = "当前%s，占最大值百分比"
+	L["TemplateBarTextVariable_resourceMax"] = "%s最大值"
+	L["TemplateBarTextVariable_casting"] = "当前施放法术消耗的%s"
+	L["TemplateBarTextVariable_secondary"] = "当前%s"
+	L["TemplateBarTextVariable_secondaryMax"] = "%s最大值"
+	L["TemplateTextColorsHeader"] = "资源文本颜色"
+	L["TemplateColorPickerCurrentResource"] = "当前%s"
+	L["TemplateColorPickerCastingResource"] = "当前施法消耗的%s"
 end
