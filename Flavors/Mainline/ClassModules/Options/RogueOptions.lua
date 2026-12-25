@@ -447,14 +447,6 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 					color = "FF000000",
 					enabled = true
 				},
-				borderRtbBad = {
-					color = "FFFF8888",
-					enabled = true
-				},
-				borderRtbGood = {
-					color = "FF00FF00",
-					enabled = true
-				},
 				background = {
 					color = "66000000"
 				},
@@ -536,7 +528,12 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 			healthBar = TRB.Functions.Settings:DefaultHealthBarColors(),
 				shared = {
 					nodeOrder = {
-						"borderStealth"
+						"borderStealth",
+						"rollTheBonesEnd",
+						"jackpot",
+						"tripleThreat",
+						"doubleTrouble",
+						"oneOfAKind"
 					},
 					gradientOrder = {
 						"borderOvercap"
@@ -544,6 +541,56 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 					indicatorColors = {
 						borderStealth = {
 							color = "FF000000",
+							enabled = true,
+							targets = {
+								energyBar = { bar = false, border = true, background = false },
+								comboPointsBar = { bar = false, border = false, background = false }
+							}
+						},
+						rollTheBonesEnd = {
+							color = "FFFF0000",
+							color2 = "FFFF0000",
+							gradientDirection = "disabled",
+							enabled = false,
+							targets = {
+								energyBar = { bar = false, border = false, background = false },
+								comboPointsBar = { bar = false, border = false, background = false }
+							}
+						},
+						jackpot = {
+							color = "FF00FF00",
+							color2 = "FF00FF00",
+							gradientDirection = "disabled",
+							enabled = true,
+							targets = {
+								energyBar = { bar = false, border = true, background = false },
+								comboPointsBar = { bar = false, border = false, background = false }
+							}
+						},
+						tripleThreat = {
+							color = "FF00FF00",
+							color2 = "FF00FF00",
+							gradientDirection = "disabled",
+							enabled = true,
+							targets = {
+								energyBar = { bar = false, border = true, background = false },
+								comboPointsBar = { bar = false, border = false, background = false }
+							}
+						},
+						doubleTrouble = {
+							color = "FFFFFF00",
+							color2 = "FFFFFF00",
+							gradientDirection = "disabled",
+							enabled = false,
+							targets = {
+								energyBar = { bar = false, border = false, background = false },
+								comboPointsBar = { bar = false, border = false, background = false }
+							}
+						},
+						oneOfAKind = {
+							color = "FFFF8888",
+							color2 = "FFFF8888",
+							gradientDirection = "disabled",
 							enabled = true,
 							targets = {
 								energyBar = { bar = false, border = true, background = false },
@@ -580,6 +627,9 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 				},
 			},
 			barText = {}
+		},
+		endOf = {
+			rollTheBones = TRB.Functions.Settings:DefaultEndOfSettings("gcd", 2, 3.0)
 		},
 		audio = {
 		},
@@ -1595,21 +1645,6 @@ local function OutlawConstructEnergyBarPanel(parent)
 	yCoord = yCoord - 40
 	yCoord = TRB.Functions.OptionsUi.Colors:GenerateBaseColorsOptions(parent, controls, spec, 4, 2, yCoord, L["ResourceEnergy"])
 
-	--[[
-	yCoord = yCoord - 30
-	controls.colors.borderRtbGood = TRB.Functions.OptionsUi.ColorPickers:BuildColorPicker(parent, L["RogueOutlawColorPickerRollTheBonesHold"], spec.colors.bar.borderRtbGood, oUi.colorPickerTextWidth, oUi.colorPickerFrameSize, oUi.xCoord2, yCoord)
-	f = controls.colors.borderRtbGood
-	f:SetScript("OnMouseDown", function(self, button, ...)
-		TRB.Functions.OptionsUi.ColorPickers:ColorOnMouseDown(button, spec.colors.bar, controls.colors, "borderRtbGood")
-	end)
-
-	yCoord = yCoord - 30
-	controls.colors.borderRtbBad = TRB.Functions.OptionsUi.ColorPickers:BuildColorPicker(parent, L["RogueOutlawColorPickerRollTheBonesUse"], spec.colors.bar.borderRtbBad, oUi.colorPickerTextWidth, oUi.colorPickerFrameSize, oUi.xCoord2, yCoord)
-	f = controls.colors.borderRtbBad
-	f:SetScript("OnMouseDown", function(self, button, ...)
-		TRB.Functions.OptionsUi.ColorPickers:ColorOnMouseDown(button, spec.colors.bar, controls.colors, "borderRtbBad")
-	end)]]
-
 	yCoord = yCoord - 40
 	yCoord = TRB.Functions.OptionsUi.Colors:GenerateMaxResourceOptions(parent, controls, spec, 4, 2, yCoord, L["ResourceEnergy"], 1, OUTLAW_MAX_ENERGY)
 end
@@ -1977,6 +2012,11 @@ local function OutlawConstructIndicatorColorsPanel(parent)
 	yCoord = TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, spec, classId, specId, yCoord, {
 		indicatorDefs = {
 			{ key = "borderStealth", label = L["RogueCheckboxStealth"], tooltip = L["RogueIndicatorStealthTooltip"], colorLabel = L["RogueIndicatorStealthColor"] },
+			{ key = "rollTheBonesEnd", label = L["RogueOutlawIndicatorRollTheBonesEnd"], tooltip = L["RogueOutlawIndicatorRollTheBonesEndTooltip"], colorLabel = L["RogueOutlawIndicatorRollTheBonesEndColor"] },
+			{ key = "jackpot", label = L["RogueOutlawIndicatorJackpot"], tooltip = L["RogueOutlawIndicatorJackpotTooltip"], colorLabel = L["RogueOutlawIndicatorJackpotColor"] },
+			{ key = "tripleThreat", label = L["RogueOutlawIndicatorTripleThreat"], tooltip = L["RogueOutlawIndicatorTripleThreatTooltip"], colorLabel = L["RogueOutlawIndicatorTripleThreatColor"] },
+			{ key = "doubleTrouble", label = L["RogueOutlawIndicatorDoubleTrouble"], tooltip = L["RogueOutlawIndicatorDoubleTroubleTooltip"], colorLabel = L["RogueOutlawIndicatorDoubleTroubleColor"] },
+			{ key = "oneOfAKind", label = L["RogueOutlawIndicatorOneOfAKind"], tooltip = L["RogueOutlawIndicatorOneOfAKindTooltip"], colorLabel = L["RogueOutlawIndicatorOneOfAKindColor"] },
 		},
 		gradientDefs = {
 			{ key = "borderOvercap", label = L["RogueIndicatorBorderOvercap"], tooltip = L["RogueIndicatorOvercapTooltip"], colorLabel = L["RogueIndicatorOvercapColor"] },
@@ -1989,6 +2029,16 @@ local function OutlawConstructIndicatorColorsPanel(parent)
 				{ key = "overThreshold", label = L["ColorPickerHaveEnoughEnergyToUseAbilityThreshold"] },
 				{ key = "overcap", label = L["RogueColorPickerOvercap"] },
 			}),
+		},
+		endOfConfigs = {
+			{
+				endOfKey = "rollTheBones",
+				sectionHeader = L["RogueOutlawHeaderEndOfRollTheBonesConfiguration"],
+				gcdRadioLabel = L["RogueOutlawCheckboxRollTheBonesGcds"],
+				gcdSliderLabel = L["RogueOutlawRollTheBonesGcds"],
+				timeRadioLabel = L["RogueOutlawCheckboxRollTheBonesTime"],
+				timeSliderLabel = L["RogueOutlawRollTheBonesTime"],
+			},
 		},
 		ddNamePrefix = "TwintopResourceBar_Rogue_Outlaw",
 		overcapConfig = {

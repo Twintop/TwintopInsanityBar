@@ -3931,12 +3931,6 @@ function TRB.Flavor.PortForwardSettings(settings)
 		if type(bar.borderStealth) == "string" then
 			bar.borderStealth = { color = bar.borderStealth }
 		end
-		if type(bar.borderRtbBad) == "string" then
-			bar.borderRtbBad = { color = bar.borderRtbBad }
-		end
-		if type(bar.borderRtbGood) == "string" then
-			bar.borderRtbGood = { color = bar.borderRtbGood }
-		end
 	end
 
 	-- Rogue Outlaw colors.comboPoints migration from flat string to table format

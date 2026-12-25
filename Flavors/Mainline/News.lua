@@ -8,6 +8,15 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 12.1.7.2-release (2026-12-24)
+## Rogue
+### Outlaw
+
+- [#910](#910) Add One of a Kind, Double Trouble, Triple Threat, Jackpot, and Roll the Bones Ending Color Indicators. One of a Kind, Triple Threat, and Jackpot color the Energy bar border by default.
+- [#910](#910) Remove the unused Roll the Bones border colors.
+
+---
+
 # 12.1.7.1-release (2026-12-02)
 ## General
 ### Totems
