@@ -1123,8 +1123,47 @@ do
 		}
 	end
 
+	local rollTheBonesOrHigher = {
+		key = "orHigher",
+		control = "checkbox",
+		label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
+		tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
+		default = false,
+	}
+	-- Roll the Bones' outcomes, each played by its own roll.
+	local rollTheBonesCues = {
+		{
+			id = "oneOfAKind",
+			label = L["RogueOutlawAudioOneOfAKind"],
+			trigger = L["RogueOutlawAudioTriggerOneOfAKind"],
+			tooltip = L["RogueOutlawAudioCheckboxOneOfAKindTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "doubleTrouble",
+			label = L["RogueOutlawAudioDoubleTrouble"],
+			trigger = L["RogueOutlawAudioTriggerDoubleTrouble"],
+			tooltip = L["RogueOutlawAudioCheckboxDoubleTroubleTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "tripleThreat",
+			label = L["RogueOutlawAudioTripleThreat"],
+			trigger = L["RogueOutlawAudioTriggerTripleThreat"],
+			tooltip = L["RogueOutlawAudioCheckboxTripleThreatTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "jackpot",
+			label = L["RogueOutlawAudioJackpot"],
+			trigger = L["RogueOutlawAudioTriggerJackpot"],
+			tooltip = L["RogueOutlawAudioCheckboxJackpotTooltip"],
+		},
+	}
+
 	for _, specName in ipairs({ "assassination", "outlaw", "subtlety" }) do
 		TRB.Functions.AudioCues:Register("rogue_" .. specName, {
+			builtIns = specName == "outlaw" and rollTheBonesCues or nil,
 			counters = { ComboPointSource() },
 		})
 	end

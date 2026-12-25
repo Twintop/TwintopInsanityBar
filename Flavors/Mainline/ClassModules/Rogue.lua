@@ -757,6 +757,39 @@ local function SetRollTheBonesAttributes(outcome)
 	TRB.Data.lookupDirty = true
 end
 
+-- One entry per outcome's audio cue, lowest outcome first; reused by PlayRollTheBonesCue.
+local rollTheBonesCueEntries = {
+	{ id = "oneOfAKind", condition = false },
+	{ id = "doubleTrouble", condition = false },
+	{ id = "tripleThreat", condition = false },
+	{ id = "jackpot", condition = false },
+}
+-- The cast a cue was last evaluated for, so a repeat of the outcome's event in that frame stays silent.
+local rollTheBonesCueTime = nil
+
+---Plays the highest outcome's cue that matches a roll; a cue set to "or higher" also matches every outcome above its own.
+---@param outcome TRB.Classes.SpellBase
+local function PlayRollTheBonesCue(outcome)
+	local spells = specCache.rogue_outlaw.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
+	local specSettings = TRB.Data.settings.rogue.outlaw
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local currentTime = GetTime()
+	if rollTheBonesCueTime == currentTime then
+		return
+	end
+	rollTheBonesCueTime = currentTime
+	local level = outcome.attributes.outcomeLevel
+	for _, entry in ipairs(rollTheBonesCueEntries) do
+		local cue = specSettings.audio[entry.id]
+		local cueLevel = spells[entry.id].attributes.outcomeLevel
+		entry.condition = level == cueLevel
+			or (level > cueLevel and cue ~= nil and cue.configuration ~= nil and cue.configuration.orHigher == true)
+		-- Every roll is its own crossing, a reroll onto the same outcome included.
+		TRB.Functions.AudioCues:ResetLatch(snapshotData, entry.id)
+	end
+	TRB.Functions.AudioCues:FireGroup(specSettings, snapshotData, rollTheBonesCueEntries)
+end
+
 ---Starts the rolled outcome's timer and clears the others; nil clears every outcome.
 ---@param outcome TRB.Classes.SpellBase?
 local function ApplyRollTheBonesOutcome(outcome)
@@ -770,6 +803,9 @@ local function ApplyRollTheBonesOutcome(outcome)
 		end
 	end
 	SetRollTheBonesAttributes(outcome)
+	if outcome ~= nil then
+		PlayRollTheBonesCue(outcome)
+	end
 end
 
 local function ExtendRollTheBonesOutcome()

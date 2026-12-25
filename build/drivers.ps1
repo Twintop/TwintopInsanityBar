@@ -61,7 +61,7 @@
 	and corrections, Epiphany's glow, refresh, and free cast, bar text, the audio cue, the Color Indicator, which starts
 	deleted, and /trb mending; it runs once per class.
 	roll-the-bones checks the Live Outlaw Rogue's Roll the Bones Color Indicators: a row per outcome, the Ending row, and
-	their defaults; it runs once per class.
+	their defaults, and the audio cue each roll plays; it runs once per class.
 	indicator-text checks Color Indicator text targets: resolution in list order, Not Active, the bar text repaint, every
 	specialization's runtime painting them, and the target menu's Text section; it runs once per class.
 	indicator-timer-bars checks the Timer Bars as Color Indicator targets: which bars a class's rows list and under which

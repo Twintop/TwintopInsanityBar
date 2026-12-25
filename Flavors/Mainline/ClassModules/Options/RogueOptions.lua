@@ -632,6 +632,39 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 			rollTheBones = TRB.Functions.Settings:DefaultEndOfSettings("gcd", 2, 3.0)
 		},
 		audio = {
+			oneOfAKind = {
+				name = L["RogueOutlawAudioOneOfAKind"],
+				enabled = false,
+				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+				soundName = L["LSMSoundBoxingArenaGong"],
+				configuration = {
+					orHigher = false
+				}
+			},
+			doubleTrouble = {
+				name = L["RogueOutlawAudioDoubleTrouble"],
+				enabled = false,
+				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+				soundName = L["LSMSoundBoxingArenaGong"],
+				configuration = {
+					orHigher = false
+				}
+			},
+			tripleThreat = {
+				name = L["RogueOutlawAudioTripleThreat"],
+				enabled = false,
+				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+				soundName = L["LSMSoundBoxingArenaGong"],
+				configuration = {
+					orHigher = false
+				}
+			},
+			jackpot = {
+				name = L["RogueOutlawAudioJackpot"],
+				enabled = false,
+				sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+				soundName = L["LSMSoundBoxingArenaGong"]
+			},
 		},
 		textures = TRB.Functions.Settings:DefaultTextures(true),
 	}
