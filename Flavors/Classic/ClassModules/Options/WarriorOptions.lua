@@ -38,6 +38,6 @@ local function LoadDefaultThresholdDictionary()
 	}
 end
 
-TRB.Classic.Templates.Options:Install("warrior", {
+TRB.Templates.Options:Install("warrior", {
 	general = LoadDefaultThresholdDictionary,
 })

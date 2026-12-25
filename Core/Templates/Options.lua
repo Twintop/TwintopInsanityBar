@@ -1,17 +1,13 @@
 local _, TRB = ...
 local L = TRB.Localization
 local oUi = TRB.Data.constants.optionsUi
+-- With secret values, the Overcap indicator is a gradient drawn from a curve; without them it is one more priority row.
+local secretValues = TRB.Flavor.secretValues
 
-TRB.Classic = TRB.Classic or {}
-TRB.Classic.Templates = TRB.Classic.Templates or {}
-TRB.Classic.Templates.Options = {}
+-- Class template, part 3 of 3: the options of a declared class. Install fills TRB.Options.<Class> with each spec's
+-- default settings and bar text and with the options panel. Every class installs, since the panel shows them all.
 
--- World of Warcraft Classic class template, part 3 of 3 (the Options stage).
---
--- Installs TRB.Options.<Class> for a class from its DefineClass definition: the per-spec default
--- settings and default bar text factories the bootstrap, profiles and reset buttons call, and the
--- options panel, whose tabs follow what the archetype offers. Loads for every class so the cross-class
--- options panel can show all of them.
+TRB.Templates.Options = {}
 
 ---Default settings for one spec.
 ---@param classDef TRB.Templates.ClassDefinition
@@ -129,14 +125,15 @@ local function LoadDefaultSpecSettings(classDef, spec, loadDefaultBarText, loadT
 		end
 	end
 	if archetype.overcap ~= nil then
-		shared.nodeOrder[#shared.nodeOrder + 1] = "borderOvercap"
-		shared.indicatorColors.borderOvercap = { color = archetype.overcap.color, enabled = true, modifiers = { onlyInCombat = true }, targets = { resourceBar = { bar = false, border = true, background = false } } }
+		local order = secretValues and shared.gradientOrder or shared.nodeOrder
+		order[#order + 1] = "borderOvercap"
+		shared.indicatorColors.borderOvercap = { color = archetype.overcap.color, enabled = true, modifiers = { onlyInCombat = true }, isGradient = secretValues or nil, targets = { resourceBar = { bar = false, border = true, background = false } } }
 	end
 
 	if secondary ~= nil and secondary.colors ~= nil then
 		settings.comboPoints = TRB.Functions.Settings:DefaultComboPointsDimensions(classic)
 		settings.colors.comboPoints = TRB.Functions.Table:DeepCopy(secondary.colors)
-	elseif hasSecondary then
+	elseif secondary ~= nil then
 		settings.comboPoints = TRB.Functions.Settings:DefaultComboPointsDimensions(classic)
 		settings.colors.comboPoints = {
 			border = { color = colors.barBorder },
@@ -146,6 +143,10 @@ local function LoadDefaultSpecSettings(classDef, spec, loadDefaultBarText, loadT
 			final = { color = "FFFF0000", color2 = "FFFF0000", gradientDirection = "disabled" },
 			sameColor = false,
 		}
+		local charged = secondary.chargedColor
+		if charged ~= nil then
+			settings.colors.comboPoints[charged.key] = { color = charged.color, color2 = charged.color, gradientDirection = "disabled" }
+		end
 	end
 
 	if includeBarText then
@@ -292,6 +293,11 @@ local function BuildComboPointsPanel(classDef, spec)
 			specSettings.comboPoints.sameColor = self:GetChecked()
 		end)
 
+		local charged = secondary.chargedColor
+		if charged ~= nil then
+			gradientPicker(charged.key, charged.label)
+		end
+
 		yCoord = yCoord - 30
 		controls.colors.comboPoints.border = TRB.Functions.OptionsUi.ColorPickers:BuildColorPicker(parent, labels.border, specSettings.colors.comboPoints.border.color, oUi.colorPickerTextWidth, oUi.colorPickerFrameSize, oUi.xCoord2, yCoord)
 		controls.colors.comboPoints.border:SetScript("OnMouseDown", function(_, button)
@@ -311,9 +317,9 @@ end
 ---Installs TRB.Options.<Class> for one class.
 ---@param className string
 ---@param specThresholds table<string, fun(): table>? # specName -> builder returning that spec's default threshold dictionary
-function TRB.Classic.Templates.Options:Install(className, specThresholds)
+function TRB.Templates.Options:Install(className, specThresholds)
 	local classDef = TRB.Templates.ClassDefinitions[className]
-	assert(classDef ~= nil, "TwintopInsanityBar: Classic options install for undefined class '" .. tostring(className) .. "'")
+	assert(classDef ~= nil, "TwintopInsanityBar: options install for undefined class '" .. tostring(className) .. "'")
 	local moduleName = classDef.classModuleName
 	local classId = classDef.classId
 
@@ -350,7 +356,7 @@ function TRB.Classic.Templates.Options:Install(className, specThresholds)
 			for _, entry in ipairs(globalTextSettings) do
 				textSettings[#textSettings + 1] = entry
 			end
-			-- Only Shaman has the Totems bar here, so its text is the spec's own rather than the global list's.
+			-- Totems text is the spec's own unless the global list already has it for every spec.
 			if TRB.Classes.BarTypeRegistry:SpecHasTotems(spec.entry.classId, specId) and not TRB.Classes.BarTypeRegistry:HasGlobalTotems() then
 				TRB.Functions.Settings:AppendTotemBarText(textSettings)
 			end
@@ -448,12 +454,11 @@ function TRB.Classic.Templates.Options:Install(className, specThresholds)
 			TRB.Functions.OptionsUi.Text:GenerateUseDefaultDecimalPrecision(parent, controls, specSettings, classId, specId, yCoord)
 		end)
 
-		-- Every archetype gets the tab for custom indicators; only a resource that can overcap adds its Overcap indicator.
-		-- The spec's own built-ins follow Stealth.
+		-- Every archetype gets the tab, for custom indicators. The spec's own built-ins follow Stealth.
 		local indicatorColorsPanel = withSpec(function(parent, specSettings, controls)
 			local indicatorDefs = {}
 			if spec.stealth then
-				indicatorDefs[#indicatorDefs + 1] = { key = "borderStealth", label = L["RogueCheckboxStealth"], tooltip = L["RogueIndicatorStealthTooltip"], colorLabel = L["RogueIndicatorStealthColor"] }
+				indicatorDefs[1] = { key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] }
 			end
 			local endOfConfigs = {}
 			for _, indicator in ipairs(spec.indicators or {}) do
@@ -471,8 +476,9 @@ function TRB.Classic.Templates.Options:Install(className, specThresholds)
 				end
 			end
 			local overcap = archetype.overcap
-			if overcap ~= nil then
-				indicatorDefs[#indicatorDefs + 1] = { key = "borderOvercap", label = overcap.indicatorLabel, tooltip = overcap.indicatorTooltip, colorLabel = overcap.indicatorColorLabel }
+			local overcapDef = overcap ~= nil and { key = "borderOvercap", label = overcap.indicatorLabel, tooltip = overcap.indicatorTooltip, colorLabel = overcap.indicatorColorLabel } or nil
+			if not secretValues then
+				indicatorDefs[#indicatorDefs + 1] = overcapDef
 			end
 			local barTargetDefs = { { key = "resourceBar", label = overcap ~= nil and overcap.barName or resourceName } }
 			if hasSecondary then
@@ -489,6 +495,7 @@ function TRB.Classic.Templates.Options:Install(className, specThresholds)
 			barTargetDefs[#barTargetDefs + 1] = TRB.Functions.OptionsUi.Indicators:BuildTextTargetDef(textElements)
 			TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, specSettings, classId, specId, 5, {
 				indicatorDefs = indicatorDefs,
+				gradientDefs = secretValues and overcapDef ~= nil and { overcapDef } or nil,
 				barTargetDefs = barTargetDefs,
 				ddNamePrefix = "TwintopResourceBar_" .. namePrefix,
 				endOfConfigs = #endOfConfigs > 0 and endOfConfigs or nil,

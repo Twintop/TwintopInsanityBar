@@ -1430,7 +1430,6 @@ if locale == "zhCN" then
     L["PriestShadowCheckboxVoidform"] = "虚空形态"
     L["ShamanElementalCheckboxAscendance"] = "升腾"
     L["ShamanManaCheckboxAscendance"] = "升腾"
-    L["RogueCheckboxStealth"] = "潜行"
     L["PriestShadowCheckboxShadowWordMadnessUsable"] = "暗言术：癫可用"
     L["DemonHunterHavocCheckboxMetamorphosis"] = "魔化"
     L["DemonHunterVengeanceCheckboxMetamorphosis"] = "魔化"
@@ -2239,10 +2238,6 @@ if locale == "zhCN" then
 	-- Paladin Holy Indicator Colors (bar-agnostic tooltips and color picker labels)
     L["PaladinHolyIndicatorInfusionOfLightTooltip"] = "圣光灌注激活时（圣光闪现瞬发）变为该颜色。"
     L["PaladinHolyIndicatorInfusionOfLightColor"] = "圣光灌注已激活"
-
-	-- Rogue Indicator Colors (bar-agnostic tooltips and color picker labels)
-    L["RogueIndicatorStealthTooltip"] = "潜行时变为该颜色。"
-    L["RogueIndicatorStealthColor"] = "已潜行"
 
 	-- Shaman Elemental Indicator Colors (bar-agnostic tooltips and color picker labels)
     L["ShamanElementalIndicatorEarthShockTooltip"] = "大地震击 / 元素冲击可用时变为该颜色。"
@@ -4543,4 +4538,7 @@ if locale == "zhCN" then
 	L["TemplateTextColorsHeader"] = "资源文本颜色"
 	L["TemplateColorPickerCurrentResource"] = "当前%s"
 	L["TemplateColorPickerCastingResource"] = "当前施法消耗的%s"
+	L["TemplateIndicatorStealth"] = "潜行"
+	L["TemplateIndicatorStealthTooltip"] = "潜行时变为该颜色。"
+	L["TemplateIndicatorStealthColor"] = "已潜行"
 end

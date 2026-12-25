@@ -32,6 +32,6 @@ local function LoadDefaultThresholdDictionary()
 	}
 end
 
-TRB.Forever.Templates.Options:Install("rogue", {
+TRB.Templates.Options:Install("rogue", {
 	general = LoadDefaultThresholdDictionary,
 })

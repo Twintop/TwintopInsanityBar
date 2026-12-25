@@ -1470,7 +1470,7 @@ local function AssassinationConstructIndicatorColorsPanel(parent)
 
 	yCoord = TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, spec, classId, specId, yCoord, {
 		indicatorDefs = {
-			{ key = "borderStealth", label = L["RogueCheckboxStealth"], tooltip = L["RogueIndicatorStealthTooltip"], colorLabel = L["RogueIndicatorStealthColor"] },
+			{ key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] },
 		},
 		gradientDefs = {
 			{ key = "borderOvercap", label = L["RogueIndicatorBorderOvercap"], tooltip = L["RogueIndicatorOvercapTooltip"], colorLabel = L["RogueIndicatorOvercapColor"] },
@@ -2044,7 +2044,7 @@ local function OutlawConstructIndicatorColorsPanel(parent)
 
 	yCoord = TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, spec, classId, specId, yCoord, {
 		indicatorDefs = {
-			{ key = "borderStealth", label = L["RogueCheckboxStealth"], tooltip = L["RogueIndicatorStealthTooltip"], colorLabel = L["RogueIndicatorStealthColor"] },
+			{ key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] },
 			{ key = "rollTheBonesEnd", label = L["RogueOutlawIndicatorRollTheBonesEnd"], tooltip = L["RogueOutlawIndicatorRollTheBonesEndTooltip"], colorLabel = L["RogueOutlawIndicatorRollTheBonesEndColor"] },
 			{ key = "jackpot", label = L["RogueOutlawIndicatorJackpot"], tooltip = L["RogueOutlawIndicatorJackpotTooltip"], colorLabel = L["RogueOutlawIndicatorJackpotColor"] },
 			{ key = "tripleThreat", label = L["RogueOutlawIndicatorTripleThreat"], tooltip = L["RogueOutlawIndicatorTripleThreatTooltip"], colorLabel = L["RogueOutlawIndicatorTripleThreatColor"] },
@@ -2627,7 +2627,7 @@ local function SubtletyConstructIndicatorColorsPanel(parent)
 
 	yCoord = TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, spec, classId, specId, yCoord, {
 		indicatorDefs = {
-			{ key = "borderStealth", label = L["RogueCheckboxStealth"], tooltip = L["RogueIndicatorStealthTooltip"], colorLabel = L["RogueIndicatorStealthColor"] },
+			{ key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] },
 		},
 		gradientDefs = {
 			{ key = "borderOvercap", label = L["RogueIndicatorBorderOvercap"], tooltip = L["RogueIndicatorOvercapTooltip"], colorLabel = L["RogueIndicatorOvercapColor"] },

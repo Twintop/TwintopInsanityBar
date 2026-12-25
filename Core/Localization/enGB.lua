@@ -258,7 +258,6 @@ if locale == "enGB" then
     L["MonkWindwalkerIndicatorHeartOfTheJadeSerpentTooltip"] = "Changes to this colour when Heart of the Jade Serpent is active."
     L["MonkWindwalkerIndicatorDanceOfChiJiTooltip"] = "Changes to this colour when Dance of Chi-Ji is active."
     L["PaladinHolyIndicatorInfusionOfLightTooltip"] = "Changes to this colour when Infusion of Light is active (Flash of Light becomes instant cast)."
-    L["RogueIndicatorStealthTooltip"] = "Changes to this colour when you are stealthed."
     L["ShamanElementalIndicatorEarthShockTooltip"] = "Changes to this colour when Earth Shock or Elemental Blast is usable."
     L["ShamanElementalIndicatorEarthquakeTooltip"] = "Changes to this colour when Earthquake is usable."
     L["ShamanElementalIndicatorAscendanceTooltip"] = "Changes to this colour when Ascendance is active."
@@ -588,4 +587,5 @@ if locale == "enGB" then
 	L["RogueOutlawIndicatorTripleThreatTooltip"] = "Changes to this colour while Roll the Bones' Triple Threat is active."
 	L["RogueOutlawIndicatorDoubleTroubleTooltip"] = "Changes to this colour while Roll the Bones' Double Trouble is active."
 	L["RogueOutlawIndicatorOneOfAKindTooltip"] = "Changes to this colour while Roll the Bones' One of a Kind is active."
+	L["TemplateIndicatorStealthTooltip"] = "Changes to this colour when you are stealthed."
 end

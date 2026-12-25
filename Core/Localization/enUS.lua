@@ -1447,7 +1447,6 @@ L["PriestHolyCheckboxApotheosis"] = "Apotheosis"
 L["PriestShadowCheckboxVoidform"] = "Voidform"
 L["ShamanElementalCheckboxAscendance"] = "Ascendance"
 L["ShamanManaCheckboxAscendance"] = "Ascendance"
-L["RogueCheckboxStealth"] = "Stealth"
 L["PriestShadowCheckboxShadowWordMadnessUsable"] = "Shadow Word: Madness usable"
 L["DemonHunterHavocCheckboxMetamorphosis"] = "Metamorphosis"
 L["DemonHunterVengeanceCheckboxMetamorphosis"] = "Metamorphosis"
@@ -2260,10 +2259,6 @@ L["MonkWindwalkerIndicatorDanceOfChiJiColor"] = "Dance of Chi-Ji is active"
 -- Paladin Holy Indicator Colors (bar-agnostic tooltips and color picker labels)
 L["PaladinHolyIndicatorInfusionOfLightTooltip"] = "Changes to this color when Infusion of Light is active (Flash of Light becomes instant cast)."
 L["PaladinHolyIndicatorInfusionOfLightColor"] = "Infusion of Light is active"
-
--- Rogue Indicator Colors (bar-agnostic tooltips and color picker labels)
-L["RogueIndicatorStealthTooltip"] = "Changes to this color when you are stealthed."
-L["RogueIndicatorStealthColor"] = "Stealthed"
 
 -- Shaman Elemental Indicator Colors (bar-agnostic tooltips and color picker labels)
 L["ShamanElementalIndicatorEarthShockTooltip"] = "Changes to this color when Earth Shock or Elemental Blast is usable."
@@ -4601,3 +4596,6 @@ L["TemplateBarTextVariable_secondaryMax"] = "Maximum %s"
 L["TemplateTextColorsHeader"] = "Resource Text Colors"
 L["TemplateColorPickerCurrentResource"] = "Current %s"
 L["TemplateColorPickerCastingResource"] = "%s spent by the current cast"
+L["TemplateIndicatorStealth"] = "Stealth"
+L["TemplateIndicatorStealthTooltip"] = "Changes to this color when you are stealthed."
+L["TemplateIndicatorStealthColor"] = "Stealthed"
