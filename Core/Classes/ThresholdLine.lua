@@ -93,7 +93,13 @@ end
 ---@field public steadySpells table<string, fun(line: TRB.Classes.ThresholdLine)>? # The same, for a rule that reads only its line's cost, usability, tracked cooldown, and bar, settings, and talents. It runs again only once one of them changes
 ---@field public before table<string, fun(line: TRB.Classes.ThresholdLine): boolean>? # By spell attribute: runs first on a spell that has it; true skips the gates, the snowflake, and the generic rules
 ---@field public finisher fun(line: TRB.Classes.ThresholdLine)? # Runs on every combo point finisher after the max check, before drawing
----@field public whileOnCooldown table<string, fun(line: TRB.Classes.ThresholdLine): boolean>? # By spell attribute: runs last on a spell that has it, while its tracked cooldown runs; true when it read the time left and has to run again on the next pass
+---@field public cooldownColor TRB.Classes.ThresholdCooldownColor? # Colors a line toward the end of its cooldown
+
+
+---A color a line takes once its cooldown has few enough seconds left. A spell names it in its cooldownWindowColor attribute.
+---@class TRB.Classes.ThresholdCooldownColor
+---@field public applies fun(line: TRB.Classes.ThresholdLine): boolean # Whether the line takes it, from settings and talents alone
+---@field public getSeconds fun(state: TRB.Classes.ThresholdState): number
 
 
 ---The curves that color a line by cost, and what they were last applied with.
@@ -127,7 +133,7 @@ end
 ---@field public before (fun(line: TRB.Classes.ThresholdLine): boolean)? # The spec's rules that apply to its spell
 ---@field public handler fun(line: TRB.Classes.ThresholdLine)? # The snowflake that replaces the generic rules
 ---@field public finisher fun(line: TRB.Classes.ThresholdLine)?
----@field public whileOnCooldown (fun(line: TRB.Classes.ThresholdLine): boolean)?
+---@field public cooldownColor string? # Key under `colors.threshold` of the color it takes toward the end of its cooldown
 ---@field public isSteady boolean # Whether its rules read nothing but what the held* fields record
 ---@field public isUntaken boolean?
 ---@field public isGated boolean? # Whether stealth, a stance, a talent, or an unlearned rank can hide the line
@@ -135,12 +141,15 @@ end
 ---@field public costKey string # The key its cost is cached by
 ---@field public checksRange boolean
 ---@field public rangeId integer? # The id its range is cached by, when it has no ranks
----@field public hidesOnCooldown boolean # Whether it hides until a window of its cooldown, which follows the time left
+---@field public hideWindow TRB.Classes.Settings.ThresholdCooldownWindow? # The window of its cooldown it shows again in, when it hides on cooldown
 ---@field public resourceAmount number
 ---@field public usable boolean? # Its spell's usability once a rule has asked, since the rules last ran; rules read it through IsUsable()
 ---@field public cooldownUnusable boolean? # The same for IsCooldownUnusable()
 ---@field public costCurve TRB.Classes.ThresholdLine.CostCurve?
 ---@field public hasCostCurve boolean? # Whether a rule colored it by cost this pass; false when there was no curve to apply
+---@field public hasTimeCurve boolean? # The same for a curve over its cooldown's time left
+---@field public timeCurve LuaColorCurveObject? # That curve, while the line's color is its own and not one drawn in its place
+---@field public timeCurveLevel integer? # The level it was painted at
 ---@field public show boolean
 ---@field public color string? # nil when a color curve owns the line's color
 ---@field public frameLevel integer
@@ -154,6 +163,10 @@ end
 ---@field public heldRange any # nil when nothing it drew read the range
 ---@field public heldShown boolean?
 ---@field public heldDrawn boolean?
+---@field public heldTiming integer? # The list's timing it was held at; nil while it doesn't follow its cooldown's time left
+---@field public heldSide integer? # Which side of the two below that time was on, when it isn't secret
+---@field public hideSeconds number? # The seconds left it hides until; nil while it doesn't hide
+---@field public colorSeconds number? # The seconds left it takes its cooldown color at; nil while it doesn't take one
 ---@field public isDrawn boolean? # Whether its last draw left it on screen; the drawn* fields hold what that draw read
 ---@field public drawnScale integer? # nil when no draw stands, such as while it hides until a window of its cooldown
 ---@field public drawnShown boolean?
@@ -254,15 +267,36 @@ function TRB.Classes.ThresholdLine:ColorByCooldown()
 	end
 end
 
+---Colors the line while its cooldown has `seconds` or less left.
+---@param seconds number
+function TRB.Classes.ThresholdLine:ColorInCooldownWindow(seconds)
+	local endsAt = self.cooldown.endsAt
+	if endsAt == nil then
+		if seconds > 0 then
+			self:ColorByRemainingCooldown(seconds, self.cooldownColor)
+		end
+		return
+	end
+	-- Read from the tracked end: GetRemainingTime would mark the cooldown off behind the tracker's back.
+	local remaining = endsAt - self.state.currentTime
+	if remaining > 0 and remaining <= seconds then
+		self:SetColor(self.cooldownColor, TRB.Data.constants.frameLevels.thresholdUnder)
+	end
+end
+
 ---Colors the line from a curve over its cooldown's remaining time, which a secret value can't be compared against
 ---directly: the color key at or under `seconds`, the line's current color past it.
 ---@param seconds number
 ---@param colorKey string # Key under `colors.threshold`
 function TRB.Classes.ThresholdLine:ColorByRemainingCooldown(seconds, colorKey)
-	local durationObject = self.snapshot ~= nil and self.snapshot.cooldown:GetDurationObject() or nil
 	local colors = self.dictEntry ~= nil and self.dictEntry.colors or nil
 	-- A Static line's own color always wins, so the curve would be wasted.
-	if durationObject == nil or self.color == nil or (colors ~= nil and colors.colorMode == "static") then
+	if self.color == nil or (colors ~= nil and colors.colorMode == "static") then
+		return
+	end
+	self.hasTimeCurve = false
+	local durationObject = self.cooldown:GetDurationObject()
+	if durationObject == nil then
 		return
 	end
 	local beyondColor = self.color
@@ -272,8 +306,10 @@ function TRB.Classes.ThresholdLine:ColorByRemainingCooldown(seconds, colorKey)
 	end
 	local settings = self.state.settings
 	local curve = TRB.Functions.Color:BuildRemainingTimeCurve(seconds, settings.colors.threshold[colorKey].color, beyondColor)
-	if TRB.Functions.Threshold:ApplyThresholdCurveColor(self.spell, self.frame, curve, nil, settings, nil, self.frameLevel, self.pairOffset, false, durationObject, self.cache) then
-		self.color = nil
+	local isApplied, isCurveColor = TRB.Functions.Threshold:ApplyThresholdCurveColor(self.spell, self.frame, curve, nil, settings, nil, self.frameLevel, self.pairOffset, false, durationObject, self.cache)
+	if isApplied then
+		self.color, self.hasTimeCurve = nil, true
+		self.timeCurve = isCurveColor and curve or nil
 	end
 end
 

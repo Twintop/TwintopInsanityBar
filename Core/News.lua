@@ -26,6 +26,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1095](#1095) Improve overall update performance, primarily while nothing is changing.
 - [#1096](#1096) Improve bar update performance, primarily for bars of points, charges, stacks, or runes that aren't changing.
 - [#1097](#1097) Improve threshold line update performance, primarily for lines whose ability is on cooldown.
+- [#1098](#1098) Improve threshold line update performance, primarily with Hide while on cooldown enabled.
 
 ## Edit Mode
 

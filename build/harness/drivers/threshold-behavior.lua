@@ -1013,16 +1013,16 @@ function hooks.afterEvents(ctx)
 		Drawn()
 		readings[id] = Reading(false, nil)
 		Fire(id)
-		check(key .. ": its alpha comes back once the cooldown ends", Drawn() and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+		check(key .. ": its alpha comes back once the cooldown ends", Drawn() and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		secretRemaining = 20
 		StartCooldown(false)
 		local gatedBeforeReset = Drawn() and frame.trbDriverAlpha == 0
 		Threshold:ResetThresholdLine(frame, settings, true, bar.barSettings)
-		check(key .. ": resetting the line brings its alpha back", gatedBeforeReset and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+		check(key .. ": resetting the line brings its alpha back", gatedBeforeReset and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		if settings.comboPoints ~= nil and settings.colors.comboPoints ~= nil then
 			local gatedBeforeComboPointReset = Drawn() and frame.trbDriverAlpha == 0
 			Threshold:ResetThresholdLineComboPoint(frame, settings)
-			check(key .. ": resetting a combo point line brings its alpha back", gatedBeforeComboPointReset and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+			check(key .. ": resetting a combo point line brings its alpha back", gatedBeforeComboPointReset and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		end
 		liveBehavior.hideOnCooldown = hideSaved
 		behaviorSpell.attributes.trbDriver = nil
