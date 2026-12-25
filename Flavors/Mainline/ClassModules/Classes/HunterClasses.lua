@@ -153,8 +153,8 @@ end
 ---@return table[]
 local function BeastMasteryBarTextValues()
 	return AddFeignDeathValues({
-		{ variable = "$beastCleaveTime", description = L["HunterBeastMasteryBarTextVariable_beastCleaveTime"], printInSettings = true, color = false },
-		{ variable = "$bestialWrathTime", description = L["HunterBeastMasteryBarTextVariable_bestialWrathTime"], printInSettings = true, color = false },
+		{ variable = "$beastCleaveTime", description = L["HunterBeastMasteryBarTextVariable_beastCleaveTime"], printInSettings = true, color = false, timer = "beastCleave" },
+		{ variable = "$bestialWrathTime", description = L["HunterBeastMasteryBarTextVariable_bestialWrathTime"], printInSettings = true, color = false, timer = "bestialWrath" },
 	})
 end
 
@@ -375,8 +375,8 @@ end
 ---@return table[]
 local function MarksmanshipBarTextValues()
 	return AddFeignDeathValues({
-		{ variable = "$trueshotTime", description = L["HunterMarksmanshipBarTextVariable_trueshotTime"], printInSettings = true, color = false },
-		{ variable = "$doubleTapTime", description = L["HunterMarksmanshipBarTextVariable_doubleTapTime"], printInSettings = true, color = false },
+		{ variable = "$trueshotTime", description = L["HunterMarksmanshipBarTextVariable_trueshotTime"], printInSettings = true, color = false, timer = "trueshot" },
+		{ variable = "$doubleTapTime", description = L["HunterMarksmanshipBarTextVariable_doubleTapTime"], printInSettings = true, color = false, timer = "doubleTap" },
 	})
 end
 
@@ -537,8 +537,8 @@ end
 ---@return table[]
 local function SurvivalBarTextValues()
 	return AddFeignDeathValues({
-		{ variable = "$totsTime", description = L["HunterSurvivalBarTextVariable_totsTime"], printInSettings = true, color = false },
-		{ variable = "$takedownTime", description = L["HunterSurvivalBarTextVariable_takedownTime"], printInSettings = true, color = false },
+		{ variable = "$totsTime", description = L["HunterSurvivalBarTextVariable_totsTime"], printInSettings = true, color = false, timer = "tipOfTheSpear" },
+		{ variable = "$takedownTime", description = L["HunterSurvivalBarTextVariable_takedownTime"], printInSettings = true, color = false, timer = "takedown" },
 	})
 end
 
@@ -608,7 +608,13 @@ TRB.Templates.Classes:DefineClass("hunter", {
 		spells = FillBeastMasterySpells,
 		icons = { "beastCleave", "bestialWrath", "cobraShot", "killCommand", "revivePet", "scareBeast" },
 		castingLabel = L["HunterBeastMasteryBarTextVariable_casting"],
+		buffs = { "beastCleave", "bestialWrath", "wailingArrow" },
 		barTextValues = BeastMasteryBarTextValues,
+		indicators = {
+			{ key = "bestialWrath", buff = "bestialWrath" },
+			{ key = "bestialWrathEnd", buff = "bestialWrath", endOf = { key = "bestialWrath" } },
+			{ key = "beastCleave", buff = "beastCleave" },
+		},
 		tickProfiles = BeastMasteryTickProfiles,
 		thresholdSnowflakes = beastMasterySnowflakes,
 	},
@@ -619,7 +625,12 @@ TRB.Templates.Classes:DefineClass("hunter", {
 			"aimedShot", "arcaneShot", "doubleTap", "explosiveShot", "killShot", "multiShot", "rapidFire", "revivePet", "scareBeast",
 			"steadyShot", "trueshot",
 		},
+		buffs = { "doubleTap", "trueshot", "wailingArrow" },
 		barTextValues = MarksmanshipBarTextValues,
+		indicators = {
+			{ key = "trueshot", buff = "trueshot" },
+			{ key = "trueshotEnd", buff = "trueshot", endOf = { key = "trueshot" } },
+		},
 		tickProfiles = MarksmanshipTickProfiles,
 		tickModifiers = MarksmanshipTickModifiers,
 		thresholdSnowflakes = marksmanshipSnowflakes,
@@ -631,14 +642,22 @@ TRB.Templates.Classes:DefineClass("hunter", {
 		archetype = "focus",
 		spells = FillSurvivalSpells,
 		icons = { "killCommand", "raptorStrike", "revivePet", "scareBeast", "takedown", "tipOfTheSpear", "wildfireBomb", "wingClip" },
+		buffs = { "takedown", "tipOfTheSpear" },
 		barTextValues = SurvivalBarTextValues,
+		indicators = {
+			{ key = "takedown", buff = "takedown" },
+			{ key = "takedownEnd", buff = "takedown", endOf = { key = "takedown" } },
+		},
 		tickProfiles = SurvivalTickProfiles,
 		thresholdSnowflakes = survivalSnowflakes,
 		secondary = {
 			resourceType = "TipOfTheSpear",
 			name = L["ResourceTipOfTheSpear"],
+			colorTarget = "tipOfTheSpearBar",
+			sameColorInColors = true,
 			nodeLabels = { L["TipOfTheSpear1"], L["TipOfTheSpear2"], L["TipOfTheSpear3"] },
 			maxNodes = 3,
+			buff = "tipOfTheSpear",
 			variable = "tipOfTheSpear",
 			aliases = { "comboPoints" },
 			labels = { value = L["HunterSurvivalBarTextVariable_tipOfTheSpear"], max = L["HunterSurvivalBarTextVariable_tipOfTheSpearMax"] },
