@@ -1206,7 +1206,7 @@ local previousCastbar = {}
 local previousPetCastbar = {}
 
 ---Writes each custom indicator's condition, and each built-in copy's built-in condition, into a condition
----map. ApplyIndicatorColors does this itself; a spec walking nodeOrder against a map of its own calls it first.
+---map. IsIndicatorPassCurrent does this itself; a spec walking nodeOrder against a map of its own calls it first.
 ---@param sharedColors table? # spec.colors.shared
 ---@param conditionMap table<string, boolean?> # Already holding the spec's built-in conditions
 function TRB.Functions.Color:ApplyCustomIndicatorConditions(sharedColors, conditionMap)
@@ -1319,7 +1319,7 @@ local function IsGateSpellLearned(spell, talents)
 	return spell:IsKnown()
 end
 
----The built-in indicators whose spell isn't learned, for ApplyIndicatorColors. Rebuilt only when the talents, the
+---The built-in indicators whose spell isn't learned, for an indicator pass. Rebuilt only when the talents, the
 ---spellbook, the spell set, or the gates change.
 ---@param state TRB.IndicatorGateState
 ---@param gates table<string, string|string[]|false> # Built-in key -> the `spells` key it can't be met without, a list of which any one will do, or false for never
@@ -1407,7 +1407,7 @@ for _, timerBarKey in ipairs(timerBarKeys) do
 	sharedIndicatorBars[timerBarKey] = true
 end
 
--- Only ApplyIndicatorColors writes these resolved tables, so a pass that wrote none leaves nothing to wipe.
+-- Only ResolveIndicatorPass writes these resolved tables, so a pass that wrote none leaves nothing to wipe.
 local sharedBarsWritten = true
 local userBarsWritten = true
 local gradientsWritten = true
@@ -1425,7 +1425,7 @@ local textPaints = {}
 -- The gradient row on each text color in the last pass, to tell when the set changes.
 local previousTextGradients = {}
 
--- What the last full pass resolved from; while it holds, a pass only writes the caller's own bar colors back.
+-- What the last resolved pass read; while it holds, the colors that pass left still stand.
 local passRecord = {
 	valid = false,
 	-- The settings edit epoch it was made in; rows are edited in place.
@@ -1438,7 +1438,7 @@ local passRecord = {
 	flatKeys = {}, flatBuiltIns = {}, flatRows = {}, flatOn = {}, flatRowCount = 0,
 	-- Whether a flat row is a copy or has conditions of its own, which are written into the condition map first.
 	derived = false,
-	-- barKey, element, value triples written into the caller's color map, in order.
+	-- barKey, element, value triples written into the caller's color map, in order, for ApplyIndicatorColors to write again.
 	writes = {}, writeCount = 0,
 	-- barKey, element pairs flagged in the caller's overrides.
 	flags = {}, flagCount = 0,
@@ -1484,15 +1484,16 @@ local function BuildPassRows(record, indicatorColors, nodeOrder, gradientOrder)
 	record.derived = derived
 end
 
----Writes a spec's own bars into barColorMap in place and parks the shared ones (health, cast, timer, pet, and custom) in
----TRB.Data.resolvedIndicators; earlier nodeOrder entries win. A pass where no row turned on or off resolves nothing again.
+---Whether the last indicator pass still stands: no row turned on or off, and nothing it read changed. When it doesn't, seed
+---the color map and overrides again and call ResolveIndicatorPass. Both tables keep what that pass left in them until the
+---next one, so a seed may only read settings, and nothing else may write to them.
 ---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
 ---@param conditionMap table<string, boolean> # Indicator key -> whether its condition is met right now; custom indicator keys are written into it
----@param barColorMap table<string, table>? # barKey -> { bar =, border =, background = }, seeded with the spec's unindicated colors; nil when the spec colors its own bars
----@param overrides table<string, table<string, boolean>>? # Optional: for each barKey the caller seeds here, records which elements an indicator claimed (specs that render an element differently once an indicator owns it)
+---@param barColorMap table<string, table>? # The map ResolveIndicatorPass is called with
+---@param overrides table<string, table<string, boolean>>? # The overrides ResolveIndicatorPass is called with
 ---@param unavailable table<string, boolean>? # Optional: built-in keys whose spell isn't learned; they and their copies stay off, Not Active included
-function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, overrides, unavailable)
-	local resolved = TRB.Data.resolvedIndicators
+---@return boolean
+function TRB.Functions.Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, overrides, unavailable)
 	local character = TRB.Data.character
 	local classSettings = TRB.Data.settings[character.className]
 	local specSettings = classSettings and classSettings[character.specName] or nil
@@ -1501,7 +1502,7 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	local nodeOrder = sharedColors and sharedColors.nodeOrder
 	local gradientOrder = sharedColors and sharedColors.gradientOrder
 
-	-- Which rows are on decides everything resolved below, so a pass where none flipped has nothing to resolve.
+	-- Which rows are on decides everything a pass resolves, so one where none flipped has nothing to resolve.
 	local record = passRecord
 	local editEpoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
 	local unchanged = record.valid and record.epoch == editEpoch and record.indicatorColors == indicatorColors and record.nodeOrder == nodeOrder
@@ -1514,7 +1515,7 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 		unchanged = false
 	end
 	if not unchanged then
-		-- Invalid until the pass ends, so one that errors reads its rows again.
+		-- Invalid until the resolve ends, so an error before then has the next pass read and seed everything again.
 		record.valid = false
 		BuildPassRows(record, indicatorColors, nodeOrder, gradientOrder)
 	end
@@ -1545,41 +1546,35 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 			unchanged = false
 		end
 	end
-	if unchanged then
-		-- The caller seeds its color map and overrides the same way on every pass.
-		local callerKeys = record.callerKeys
-		for k = 1, record.callerKeyCount, 3 do
-			local barKey = callerKeys[k]
-			local inMap = callerKeys[k + 1]
-			if (inMap ~= nil and (barColorMap ~= nil and barColorMap[barKey] ~= nil) ~= inMap)
-				or ((overrides ~= nil and overrides[barKey] ~= nil) ~= callerKeys[k + 2]) then
-				unchanged = false
-				break
-			end
-		end
-	end
-	if unchanged then
-		-- A recorded write or flag means the caller passed that table.
-		---@cast barColorMap table
-		---@cast overrides table
-		local writes = record.writes
-		for w = 1, record.writeCount, 3 do
-			barColorMap[writes[w]][writes[w + 1]] = writes[w + 2]
-		end
-		local flags = record.flags
-		for f = 1, record.flagCount, 2 do
-			overrides[flags[f]][flags[f + 1]] = true
-		end
+	if not unchanged then
+		record.valid = false
+		record.epoch = editEpoch
+	elseif textGradientActive then
 		-- A gradient's text color follows the resource, so bar text repaints on every pass while one is met.
-		if textGradientActive then
-			TRB.Functions.BarText:MarkLookupDirty()
-		end
-		return
+		TRB.Functions.BarText:MarkLookupDirty()
 	end
+	return unchanged
+end
+
+---Resolves the rows IsIndicatorPassCurrent just read. Writes a spec's own bars into barColorMap in place and parks the shared
+---ones (health, cast, timer, pet, and custom) in TRB.Data.resolvedIndicators; earlier nodeOrder entries win.
+---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
+---@param barColorMap table<string, table>? # barKey -> { bar =, border =, background = }, just seeded with the spec's unindicated colors; nil when the spec colors its own bars
+---@param overrides table<string, table<string, boolean>>? # Optional: for each barKey the caller seeds here, records which elements an indicator claimed (specs that render an element differently once an indicator owns it)
+function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, overrides)
+	local resolved = TRB.Data.resolvedIndicators
+	local character = TRB.Data.character
+	local classSettings = TRB.Data.settings[character.className]
+	local specSettings = classSettings and classSettings[character.specName] or nil
+
+	local record = passRecord
+	local gradientBuiltIns, gradientRows, gradientOn = record.gradientBuiltIns, record.gradientRows, record.gradientOn
+	local flatRows, flatOn = record.flatRows, record.flatOn
 	record.valid = false
 	resolved.passVersion = resolved.passVersion + 1
-	record.epoch = editEpoch
-	record.indicatorColors, record.nodeOrder, record.gradientOrder = indicatorColors, nodeOrder, gradientOrder
+	record.indicatorColors = sharedColors and sharedColors.indicatorColors
+	record.nodeOrder = sharedColors and sharedColors.nodeOrder
+	record.gradientOrder = sharedColors and sharedColors.gradientOrder
 	record.barColorMap, record.overrides = barColorMap, overrides
 	record.compositeKey, record.specSettings = character.compositeKey, specSettings
 	local writes, writeCount = record.writes, 0
@@ -1835,6 +1830,46 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 	record.valid = true
 end
 
+---One whole pass, for a spec that seeds its color map on every tick because it changes the map afterward. While no row turns
+---on or off, it only writes the spec's own bar colors and flags again.
+---@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
+---@param conditionMap table<string, boolean> # See IsIndicatorPassCurrent
+---@param barColorMap table<string, table>? # See ResolveIndicatorPass
+---@param overrides table<string, table<string, boolean>>? # See ResolveIndicatorPass
+---@param unavailable table<string, boolean>? # See IsIndicatorPassCurrent
+function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, overrides, unavailable)
+	local unchanged = self:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, overrides, unavailable)
+	local record = passRecord
+	if unchanged then
+		-- The caller seeds its color map and overrides the same way on every pass.
+		local callerKeys = record.callerKeys
+		for k = 1, record.callerKeyCount, 3 do
+			local barKey = callerKeys[k]
+			local inMap = callerKeys[k + 1]
+			if (inMap ~= nil and (barColorMap ~= nil and barColorMap[barKey] ~= nil) ~= inMap)
+				or ((overrides ~= nil and overrides[barKey] ~= nil) ~= callerKeys[k + 2]) then
+				unchanged = false
+				break
+			end
+		end
+	end
+	if not unchanged then
+		self:ResolveIndicatorPass(sharedColors, barColorMap, overrides)
+		return
+	end
+	-- A recorded write or flag means the caller passed that table.
+	---@cast barColorMap table
+	---@cast overrides table
+	local writes = record.writes
+	for w = 1, record.writeCount, 3 do
+		barColorMap[writes[w]][writes[w + 1]] = writes[w + 2]
+	end
+	local flags = record.flags
+	for f = 1, record.flagCount, 2 do
+		overrides[flags[f]][flags[f + 1]] = true
+	end
+end
+
 ---Where a resolved gradient steps, as a fraction of the resource: the step its spec published, else the overcap threshold.
 ---@param gradient table
 ---@return number?
@@ -2021,7 +2056,7 @@ function TRB.Functions.Color:ClearResolvedText()
 end
 
 ---Publishes the flat End Cap color for a bar a spec colors with its own nodeOrder walk, which
----ApplyIndicatorColors never sees. nil clears it.
+---ResolveIndicatorPass never sees. nil clears it.
 ---@param barKey string
 ---@param color string?
 function TRB.Functions.Color:SetResolvedEndCap(barKey, color)
@@ -2283,6 +2318,35 @@ end
 ---@param overcap table? # That resource's overcap settings
 ---@param maxResource number? # That resource's unmodified maximum, when it isn't the primary resource
 function TRB.Functions.Color:ApplyNodeGradientColors(node, barKey, colors, gradients, powerType, overcap, maxResource)
-	local fillCurve, borderCurve, backgroundCurve = self:GetGradientCurves(gradients, colors, overcap, maxResource)
-	TRB.Functions.Bar:PaintCurvedNode(node, barKey, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, powerType)
+	local Bar = TRB.Functions.Bar
+	local fill, border, background = colors.bar, colors.border, colors.background
+	local fillRow, borderRow, backgroundRow = nil, nil, nil
+	if gradients ~= nil then
+		fillRow, borderRow, backgroundRow = gradients.bar, gradients.border, gradients.background
+	end
+	if fillRow == nil and borderRow == nil and backgroundRow == nil then
+		Bar:PaintNode(node, barKey, fill, border, background)
+		return
+	end
+
+	-- The same rows, colors, and maximum make the same curves; an edit resolves the indicators again.
+	local painted = node.painted
+	local passVersion = TRB.Data.resolvedIndicators.passVersion
+	local curveMax = maxResource or TRB.Data.character.maxResourceUnmodified
+	local fillCurve, borderCurve, backgroundCurve
+	if painted.rowsPass == passVersion and painted.fillRow == fillRow and painted.borderRow == borderRow and painted.backgroundRow == backgroundRow
+		and painted.baseFill == fill and painted.baseBorder == border and painted.baseBackground == background and painted.curveMax == curveMax then
+		if painted.valid and painted.curved and painted.power == TRB.Functions.CurveMemo.powerVersion and painted.powerType == powerType then
+			return
+		end
+		fillCurve, borderCurve, backgroundCurve = painted.fillCurve, painted.borderCurve, painted.backgroundCurve
+	else
+		fillCurve, borderCurve, backgroundCurve = self:GetGradientCurves(gradients, colors, overcap, maxResource)
+	end
+	Bar:PaintCurvedNode(node, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+	if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
+		painted.rowsPass, painted.curveMax = passVersion, curveMax
+		painted.fillRow, painted.borderRow, painted.backgroundRow = fillRow, borderRow, backgroundRow
+		painted.baseFill, painted.baseBorder, painted.baseBackground = fill, border, background
+	end
 end

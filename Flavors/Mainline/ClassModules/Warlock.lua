@@ -1602,7 +1602,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local shardInstabilitySnapshot = snapshots[spells.shardInstability.id]
 			local conditionMap = scratch.conditionMap1
@@ -1611,19 +1610,19 @@ local function UpdateResourceBar()
 			conditionMap.shardInstability = shardInstabilitySnapshot ~= nil and shardInstabilitySnapshot.buff.isActive == true
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride1
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1664,7 +1663,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute Dominion of Argus end-of-buff timing threshold
 			local doaSnapshot = snapshotData.snapshots[spells.dominionOfArgus.id]
@@ -1694,19 +1692,19 @@ local function UpdateResourceBar()
 			conditionMap.demonicArt = snapshotData.attributes.demonicArtActive == true
 
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride2
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1748,7 +1746,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local conditionMap = scratch.conditionMap3
 			wipe(conditionMap)
@@ -1757,19 +1754,19 @@ local function UpdateResourceBar()
 			conditionMap.ruination = snapshots[spells.ruination.id] ~= nil and snapshots[spells.ruination.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride3
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

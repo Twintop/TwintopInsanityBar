@@ -2130,10 +2130,10 @@ function hooks.afterEvents(ctx)
 
 		-- Custom bars have their own visibility, so a live Druid's indicators resolve with the resource bar set to Never Show.
 		local Color = TRB.Functions.Color
-		local applyIndicators, resolves = Color.ApplyIndicatorColors, 0
-		Color.ApplyIndicatorColors = function(...)
+		local isIndicatorPassCurrent, resolves = Color.IsIndicatorPassCurrent, 0
+		Color.IsIndicatorPassCurrent = function(...)
 			resolves = resolves + 1
-			return applyIndicators(...)
+			return isIndicatorPassCurrent(...)
 		end
 		local function ResolvesOnUpdate()
 			resolves = 0
@@ -2150,7 +2150,7 @@ function hooks.afterEvents(ctx)
 		primaryVisibility.neverShow = true
 		local hiddenResolves = ResolvesOnUpdate()
 		primaryVisibility.neverShow = neverShow
-		Color.ApplyIndicatorColors = applyIndicators
+		Color.IsIndicatorPassCurrent = isIndicatorPassCurrent
 		check("a Druid's indicators resolve with the resource bar shown and set to Never Show", shownResolves and hiddenResolves)
 	end
 

@@ -1037,13 +1037,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
-			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute metamorphosis end timing threshold
 			local metamorphosisActive = snapshots[spells.metamorphosis.id].buff.isActive
@@ -1068,16 +1062,16 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local furyBarColors = scratch.furyBarColors1
-			wipe(furyBarColors)
-			furyBarColors.bar = barColor
-			furyBarColors.border = barBorderColor
-			furyBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.furyBar = furyBarColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap) then
+				wipe(furyBarColors)
+				furyBarColors.bar = specSettings.colors.bar.base
+				furyBarColors.border = specSettings.colors.bar.border.color
+				furyBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.furyBar = furyBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1124,13 +1118,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
-			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute metamorphosis end timing threshold
 			local metamorphosisActive = snapshots[spells.metamorphosis.id].buff.isActive
@@ -1155,20 +1143,20 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local furyBarColors = scratch.furyBarColors2
-			wipe(furyBarColors)
-			furyBarColors.bar = barColor
-			furyBarColors.border = barBorderColor
-			furyBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.furyBar = furyBarColors
-			-- Seeded empty, so an element holds a color only when an indicator claimed it.
 			local soulFragmentsIndicated = scratch.soulFragmentsIndicated2
-			wipe(soulFragmentsIndicated)
-			barColorMap.soulFragmentsBar = soulFragmentsIndicated
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap) then
+				wipe(furyBarColors)
+				furyBarColors.bar = specSettings.colors.bar.base
+				furyBarColors.border = specSettings.colors.bar.border.color
+				furyBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.furyBar = furyBarColors
+				-- Seeded empty, so an element holds a color only when an indicator claimed it.
+				wipe(soulFragmentsIndicated)
+				barColorMap.soulFragmentsBar = soulFragmentsIndicated
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1263,13 +1251,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
-			-- Indicator color system
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local voidRayUsable = (not metaActive) and spells.voidRay:IsUsable()
 
@@ -1285,20 +1267,20 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local furyBarColors = scratch.furyBarColors3
-			wipe(furyBarColors)
-			furyBarColors.bar = barColor
-			furyBarColors.border = barBorderColor
-			furyBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.furyBar = furyBarColors
-			-- Seeded empty, so an element holds a color only when an indicator claimed it.
 			local soulFragmentsIndicated = scratch.soulFragmentsIndicated3
-			wipe(soulFragmentsIndicated)
-			barColorMap.soulFragmentsBar = soulFragmentsIndicated
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(furyBarColors)
+				furyBarColors.bar = specSettings.colors.bar.base
+				furyBarColors.border = specSettings.colors.bar.border.color
+				furyBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.furyBar = furyBarColors
+				-- Seeded empty, so an element holds a color only when an indicator claimed it.
+				wipe(soulFragmentsIndicated)
+				barColorMap.soulFragmentsBar = soulFragmentsIndicated
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

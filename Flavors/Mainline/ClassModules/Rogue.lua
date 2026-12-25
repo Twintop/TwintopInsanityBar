@@ -870,10 +870,34 @@ end
 -- Read-only stand-in for a barKey the resolver never targeted; never written to.
 local emptyIndicatorFlags = {}
 
----Resolves indicator colors into barColorMap and records which elements an indicator claimed.
----targets and flagPool are caller-owned: a returned flag table stays live past the caller's next
----call, so every call site needs its own pair rather than sharing one pool.
-local function ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, flatIndicatorTargets, flagPool)
+---Resolves indicator colors into a spec's Energy and Combo Points colors and records which elements an indicator claimed.
+---Every table here is the caller's own and keeps what it holds until a row turns on or off, so no two specs share one.
+---@param specSettings table
+---@param conditionMap table<string, boolean>
+---@param barColorMap table<string, table>
+---@param energyBarColors table
+---@param comboPointsColors table
+---@param flatIndicatorTargets table<string, table<string, boolean>>
+---@param flagPool table<string, table<string, boolean>>
+---@return table<string, table<string, boolean>> flatIndicatorTargets
+local function ApplyIndicatorColorsToBarMap(specSettings, conditionMap, barColorMap, energyBarColors, comboPointsColors, flatIndicatorTargets, flagPool)
+	local colors = specSettings.colors
+	local sharedColors = colors.shared
+	if Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, flatIndicatorTargets) then
+		return flatIndicatorTargets
+	end
+
+	wipe(energyBarColors)
+	energyBarColors.bar = colors.bar.base
+	energyBarColors.border = colors.bar.border.color
+	energyBarColors.background = colors.bar.background.color
+	wipe(comboPointsColors)
+	comboPointsColors.bar = colors.comboPoints.base
+	comboPointsColors.border = colors.comboPoints.border.color
+	comboPointsColors.background = colors.comboPoints.background.color
+	wipe(barColorMap)
+	barColorMap.energyBar = energyBarColors
+	barColorMap.comboPointsBar = comboPointsColors
 	wipe(flatIndicatorTargets)
 	for barKey, _ in pairs(barColorMap) do
 		local flags = flagPool[barKey]
@@ -886,8 +910,7 @@ local function ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, condition
 		flatIndicatorTargets[barKey] = flags
 	end
 
-	TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, flatIndicatorTargets)
-
+	Color:ResolveIndicatorPass(sharedColors, barColorMap, flatIndicatorTargets)
 	return flatIndicatorTargets
 end
 
@@ -996,26 +1019,13 @@ local function UpdateResourceBar()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
 		local stealthViaBuff = snapshots[spells.subterfuge.id].buff.isActive
 		local stealthActive = TRB.Data.character.isStealthed == true or stealthViaBuff
-		local sharedColors = specSettings.colors.shared
 		local energyBarColors = scratch.energyBarColors1
-		wipe(energyBarColors)
-		energyBarColors.bar = specSettings.colors.bar.base
-		energyBarColors.border = specSettings.colors.bar.border.color
-		energyBarColors.background = specSettings.colors.bar.background.color
 		local comboPointsColors = scratch.comboPointsColors1
-		wipe(comboPointsColors)
-		comboPointsColors.bar = specSettings.colors.comboPoints.base
-		comboPointsColors.border = specSettings.colors.comboPoints.border.color
-		comboPointsColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap1
 		wipe(conditionMap)
 		conditionMap.borderStealth = stealthActive
 		conditionMap.borderOvercap = not stealthActive
-		local barColorMap = scratch.barColorMap1
-		wipe(barColorMap)
-		barColorMap.energyBar = energyBarColors
-		barColorMap.comboPointsBar = comboPointsColors
-		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets1, scratch.targetFlags1)
+		local indicatorTargets = ApplyIndicatorColorsToBarMap(specSettings, conditionMap, scratch.barColorMap1, energyBarColors, comboPointsColors, scratch.indicatorTargets1, scratch.targetFlags1)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then
@@ -1076,26 +1086,13 @@ local function UpdateResourceBar()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
 		local stealthViaBuff = snapshots[spells.subterfuge.id].buff.isActive
 		local stealthActive = TRB.Data.character.isStealthed == true or stealthViaBuff
-		local sharedColors = specSettings.colors.shared
 		local energyBarColors = scratch.energyBarColors2
-		wipe(energyBarColors)
-		energyBarColors.bar = specSettings.colors.bar.base
-		energyBarColors.border = specSettings.colors.bar.border.color
-		energyBarColors.background = specSettings.colors.bar.background.color
 		local comboPointsColors = scratch.comboPointsColors2
-		wipe(comboPointsColors)
-		comboPointsColors.bar = specSettings.colors.comboPoints.base
-		comboPointsColors.border = specSettings.colors.comboPoints.border.color
-		comboPointsColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap2
 		wipe(conditionMap)
 		conditionMap.borderStealth = stealthActive
 		conditionMap.borderOvercap = not stealthActive
-		local barColorMap = scratch.barColorMap2
-		wipe(barColorMap)
-		barColorMap.energyBar = energyBarColors
-		barColorMap.comboPointsBar = comboPointsColors
-		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets2, scratch.targetFlags2)
+		local indicatorTargets = ApplyIndicatorColorsToBarMap(specSettings, conditionMap, scratch.barColorMap2, energyBarColors, comboPointsColors, scratch.indicatorTargets2, scratch.targetFlags2)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then
@@ -1155,26 +1152,13 @@ local function UpdateResourceBar()
 		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
 		local stealthViaBuff = snapshots[spells.subterfuge.id].buff.isActive or snapshots[spells.shadowDance.id].buff.isActive
 		local stealthActive = stealthViaBuff or TRB.Data.character.isStealthed == true
-		local sharedColors = specSettings.colors.shared
 		local energyBarColors = scratch.energyBarColors3
-		wipe(energyBarColors)
-		energyBarColors.bar = specSettings.colors.bar.base
-		energyBarColors.border = specSettings.colors.bar.border.color
-		energyBarColors.background = specSettings.colors.bar.background.color
 		local comboPointsColors = scratch.comboPointsColors3
-		wipe(comboPointsColors)
-		comboPointsColors.bar = specSettings.colors.comboPoints.base
-		comboPointsColors.border = specSettings.colors.comboPoints.border.color
-		comboPointsColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap3
 		wipe(conditionMap)
 		conditionMap.borderStealth = stealthActive
 		conditionMap.borderOvercap = not stealthActive
-		local barColorMap = scratch.barColorMap3
-		wipe(barColorMap)
-		barColorMap.energyBar = energyBarColors
-		barColorMap.comboPointsBar = comboPointsColors
-		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets3, scratch.targetFlags3)
+		local indicatorTargets = ApplyIndicatorColorsToBarMap(specSettings, conditionMap, scratch.barColorMap3, energyBarColors, comboPointsColors, scratch.indicatorTargets3, scratch.targetFlags3)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then

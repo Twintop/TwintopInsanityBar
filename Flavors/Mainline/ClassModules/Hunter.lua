@@ -865,10 +865,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local sharedColors = specSettings.colors.shared
 			local conditionMap = scratch.conditionMap1
 			wipe(conditionMap)
@@ -884,15 +880,16 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors1
-			wipe(focusBarColors)
-			focusBarColors.bar = barColor
-			focusBarColors.border = barBorderColor
-			focusBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -946,10 +943,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local sharedColors = specSettings.colors.shared
 			local conditionMap = scratch.conditionMap2
 			wipe(conditionMap)
@@ -964,15 +957,16 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors2
-			wipe(focusBarColors)
-			focusBarColors.bar = barColor
-			focusBarColors.border = barBorderColor
-			focusBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1029,27 +1023,29 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors3
-			wipe(focusBarColors)
-			focusBarColors.bar = specSettings.colors.bar.base
-			focusBarColors.border = specSettings.colors.bar.border.color
-			focusBarColors.background = specSettings.colors.bar.background.color
 			local tipOfTheSpearBarColors = scratch.tipOfTheSpearBarColors1
-			wipe(tipOfTheSpearBarColors)
-			tipOfTheSpearBarColors.bar = specSettings.colors.comboPoints.base
-			tipOfTheSpearBarColors.border = specSettings.colors.comboPoints.border.color
-			tipOfTheSpearBarColors.background = specSettings.colors.comboPoints.background.color
-			-- Wiped, not reset to false: ApplyIndicatorColors only writes true and readers test truthiness.
 			local tipOfTheSpearOverrides = scratch.tipOfTheSpearOverrides1
-			wipe(tipOfTheSpearOverrides)
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-			barColorMap.tipOfTheSpearBar = tipOfTheSpearBarColors
-
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.tipOfTheSpearBar = tipOfTheSpearOverrides
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(tipOfTheSpearBarColors)
+				tipOfTheSpearBarColors.bar = specSettings.colors.comboPoints.base
+				tipOfTheSpearBarColors.border = specSettings.colors.comboPoints.border.color
+				tipOfTheSpearBarColors.background = specSettings.colors.comboPoints.background.color
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+				wipe(tipOfTheSpearOverrides)
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				barColorMap.tipOfTheSpearBar = tipOfTheSpearBarColors
+
+				wipe(indicatorTargets)
+				indicatorTargets.tipOfTheSpearBar = tipOfTheSpearOverrides
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

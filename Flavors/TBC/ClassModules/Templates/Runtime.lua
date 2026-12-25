@@ -412,25 +412,26 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				end
 			end
 			local barColors = scratch.barColors
-			wipe(barColors)
-			barColors.bar = specSettings.colors.bar.base
-			barColors.border = specSettings.colors.bar.border.color
-			barColors.background = specSettings.colors.bar.background.color
 			local barColorMap = scratch.barColorMap
-			wipe(barColorMap)
-			barColorMap.resourceBar = barColors
 			local comboPointColors = scratch.comboPointColors
-			wipe(comboPointColors)
-			if spec.secondary ~= nil then
-				comboPointColors.bar = specSettings.colors.comboPoints.base
-				comboPointColors.border = specSettings.colors.comboPoints.border.color
-				comboPointColors.background = specSettings.colors.comboPoints.background.color
-				barColorMap.comboPointsBar = comboPointColors
-			end
 			local claimed = scratch.claimed
-			wipe(claimed.comboPointsBar)
-
-			Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed, unavailable) then
+				wipe(barColors)
+				barColors.bar = specSettings.colors.bar.base
+				barColors.border = specSettings.colors.bar.border.color
+				barColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.resourceBar = barColors
+				wipe(comboPointColors)
+				if spec.secondary ~= nil then
+					comboPointColors.bar = specSettings.colors.comboPoints.base
+					comboPointColors.border = specSettings.colors.comboPoints.border.color
+					comboPointColors.background = specSettings.colors.comboPoints.background.color
+					barColorMap.comboPointsBar = comboPointColors
+				end
+				wipe(claimed.comboPointsBar)
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true

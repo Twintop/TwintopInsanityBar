@@ -93,6 +93,14 @@ local barNodeCounter = 0
 ---@field public fillCurve LuaColorCurveObject?
 ---@field public borderCurve LuaColorCurveObject?
 ---@field public backgroundCurve LuaColorCurveObject?
+---@field public rowsPass integer? # resolvedIndicators.passVersion those curves were made under, from the rows, colors, and maximum below; nil when something else drew the node since
+---@field public fillRow table? # The gradient row on each element
+---@field public borderRow table?
+---@field public backgroundRow table?
+---@field public baseFill string|table? # The color each curve starts from, and the fill, border, or background no curve colors
+---@field public baseBorder string?
+---@field public baseBackground string?
+---@field public curveMax number? # The maximum of the resource the curves follow
 
 ---What a multi-node bar was last drawn from as a whole, shared by the group and its nodes. Only Bar:HoldGroup sets the flags.
 ---@class TRB.Classes.BarGroup.Hold

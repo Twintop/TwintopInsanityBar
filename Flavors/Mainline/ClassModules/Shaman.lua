@@ -1129,10 +1129,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local earthquakeUsable = (elementalTalentGates.earthquake and spells.earthquake:IsUsable())
 				or (elementalTalentGates.earthquakeTargeted and spells.earthquakeTargeted:IsUsable())
 			local sharedColors = specSettings.colors.shared
@@ -1165,34 +1161,35 @@ local function UpdateResourceBar()
 			conditionMap.tempest = snapshotData.attributes.tempestActive == true
 			conditionMap.tempest2 = snapshotData.attributes.tempestStacks == spells.tempest.maxStacks
 			local maelstromBarColors = scratch.maelstromBarColors1
-			wipe(maelstromBarColors)
-			maelstromBarColors.bar = barColor
-			maelstromBarColors.border = barBorderColor
-			maelstromBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.maelstromBar = maelstromBarColors
-			local showMana = specSettings.displayBar.mana ~= nil and not specSettings.displayBar.mana.neverShow
 			local manaBarColors = scratch.manaBarColors1
-			if showMana then
-				local manaColors = specSettings.colors.bars.mana
-				wipe(manaBarColors)
-				manaBarColors.bar = manaColors.bar.color
-				manaBarColors.border = manaColors.border.color
-				manaBarColors.background = manaColors.background.color
-				barColorMap.manaBar = manaBarColors
+			local showMana = specSettings.displayBar.mana ~= nil and not specSettings.displayBar.mana.neverShow
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(maelstromBarColors)
+				maelstromBarColors.bar = specSettings.colors.bar.base
+				maelstromBarColors.border = specSettings.colors.bar.border.color
+				maelstromBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.maelstromBar = maelstromBarColors
+				if showMana then
+					local manaColors = specSettings.colors.bars.mana
+					wipe(manaBarColors)
+					manaBarColors.bar = manaColors.bar.color
+					manaBarColors.border = manaColors.border.color
+					manaBarColors.background = manaColors.background.color
+					barColorMap.manaBar = manaBarColors
+				end
+				local elementalBlastBuffColors = specSettings.colors.bars.elementalBlastBuffs
+				for key, node in pairs(elementalBlastBuffNodes) do
+					local nodeColors = scratch.elementalBlastBuffColors1[key]
+					wipe(nodeColors)
+					nodeColors.bar = elementalBlastBuffColors.nodeColors[key]
+					nodeColors.border = elementalBlastBuffColors.border.color
+					nodeColors.background = elementalBlastBuffColors.background.color
+					barColorMap[node.targetKey] = nodeColors
+				end
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
 			end
-			local elementalBlastBuffColors = specSettings.colors.bars.elementalBlastBuffs
-			for key, node in pairs(elementalBlastBuffNodes) do
-				local nodeColors = scratch.elementalBlastBuffColors1[key]
-				wipe(nodeColors)
-				nodeColors.bar = elementalBlastBuffColors.nodeColors[key]
-				nodeColors.border = elementalBlastBuffColors.border.color
-				nodeColors.background = elementalBlastBuffColors.background.color
-				barColorMap[node.targetKey] = nodeColors
-			end
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1267,11 +1264,7 @@ local function UpdateResourceBar()
 		if snapshotData.attributes.isTracking then
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local ascendanceActive = snapshots[spells.ascendance.id].buff.isActive
 			local ascendanceEndMet = false
 
@@ -1297,19 +1290,20 @@ local function UpdateResourceBar()
 			conditionMap.tempest = snapshotData.attributes.tempestActive == true
 			conditionMap.tempest2 = snapshotData.attributes.tempestStacks == spells.tempest.maxStacks
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			-- Seeded empty, so an element holds a color only when an indicator claimed it.
 			local maelstromWeaponIndicated = scratch.maelstromWeaponIndicated1
-			wipe(maelstromWeaponIndicated)
-			barColorMap.maelstromWeaponBar = maelstromWeaponIndicated
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				-- Seeded empty, so an element holds a color only when an indicator claimed it.
+				wipe(maelstromWeaponIndicated)
+				barColorMap.maelstromWeaponBar = maelstromWeaponIndicated
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1482,11 +1476,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local ascendanceActive = snapshots[spells.ascendance.id].buff.isActive
 			local ascendanceEndMet = false
 
@@ -1508,15 +1498,16 @@ local function UpdateResourceBar()
 			conditionMap.ascendanceEnd = ascendanceActive and ascendanceEndMet
 			conditionMap.ascendance = ascendanceActive
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap4
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
