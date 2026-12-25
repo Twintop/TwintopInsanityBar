@@ -866,13 +866,9 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
 	local incomingHolyPower = castingHolyPower or 0
 	local firstRefundedNode = currentHolyPower - (refundingHolyPower or 0) + 1
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundColor, true)
 	for x = 1, TRB.Data.character.maxResource2 do
 		local cpBorderColor = holyPowerColors and holyPowerColors.border or specSettings.colors.comboPoints.border.color
 		local cpColor = holyPowerColors and holyPowerColors.bar or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = currentHolyPower >= x
 		local overlayAmount = 0
 
@@ -905,10 +901,7 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 			local holyPowerNode = barGroups.secondary:GetNode(x)
 			if holyPowerNode then
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyPowerNode, filled and 1 or 0, 1)
-				holyPowerNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(holyPowerNode, cpColor)
-				holyPowerNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(holyPowerNode, "holyPowerBar")
+				Bar:PaintNode(holyPowerNode, "holyPowerBar", cpColor, cpBorderColor, backgroundColor)
 
 				-- No casting gate: Retribution has no casting colors, but its refund overlay still has to clear.
 				if overlayAmount ~= 0 or holyPowerNode:GetOverlaySlot("casting") ~= nil then
@@ -1009,10 +1002,7 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1065,10 +1055,7 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1140,10 +1127,7 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end

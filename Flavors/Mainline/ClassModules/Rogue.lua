@@ -937,29 +937,69 @@ local function ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, condition
 	return flatIndicatorTargets
 end
 
--- Reused by BuildBarElementOvercapCurves, which is done with it before returning.
-local barGradients = {}
-
----Fills a caller's scratch table with each gradient-targeted element's curve for one bar.
----@param curves table # Scratch table, wiped first
-local function BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, barKey, targetColors, curves)
-	wipe(curves)
-	for elemKey, indicator in pairs(Color:ResolveGradientTargets(sharedColors, conditionMap, barKey, barGradients)) do
-		local baseColor = targetColors[elemKey]
-		if baseColor ~= nil and indicator.color ~= nil then
-			curves[elemKey] = Color:BuildResourceThresholdCurve(specSettings, baseColor, indicator.color)
+---Draws the Combo Points bar: how many are filled, the fill each position calls for, and a charged point's own colors.
+---An element an indicator colors keeps that color on every point.
+---@param specSettings table
+---@param specCacheSettings table
+---@param group TRB.Classes.BarGroup?
+---@param points integer
+---@param colors table # { bar, border, background } as the indicator pass left them
+---@param indicatorFlags table<string, boolean> # The elements a flat indicator colors
+local function UpdateComboPoints(specSettings, specCacheSettings, group, points, colors, indicatorFlags)
+	if group == nil then
+		return
+	end
+	local pointColors = specSettings.colors.comboPoints
+	local sameColor = specSettings.comboPoints.sameColor
+	local maxPoints = TRB.Data.character.maxResource2
+	local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("comboPointsBar"), colors, specSettings.overcap)
+	local isFillClaimed = indicatorFlags.bar or fillCurve ~= nil
+	local isBorderClaimed = indicatorFlags.border or borderCurve ~= nil
+	local isBackgroundClaimed = indicatorFlags.background or backgroundCurve ~= nil
+	local charged = TRB.Functions.Castbar:GetChargedPoints()
+	for x = 1, maxPoints do
+		local node = group:GetNode(x)
+		if node then
+			local fill, border, background = colors.bar, colors.border, colors.background
+			if points >= x then
+				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+				if not isFillClaimed then
+					local five = pointColors.fiveComboPoints
+					local position = sameColor and points or x
+					local isPenultimate = position == maxPoints - 1
+					local isFinal = position == maxPoints or x == maxPoints
+					if maxPoints >= 5 and position == 5 and (five.override or (not isPenultimate and not isFinal)) then
+						fill = five
+					elseif isPenultimate then
+						fill = pointColors.penultimate
+					elseif isFinal then
+						fill = pointColors.final
+					end
+				end
+			else
+				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+			end
+			if charged ~= nil then
+				for y = 1, #charged do
+					if charged[y] == x then
+						local chargedColors = pointColors.echoingReprimand
+						if not isFillClaimed then
+							fill = chargedColors
+						end
+						if not isBorderClaimed then
+							border = chargedColors.color
+						end
+						if not isBackgroundClaimed then
+							-- The charged color's hue at the background's own opacity.
+							background = string.sub(background, 1, 2) .. string.sub(chargedColors.color, 3)
+						end
+						break
+					end
+				end
+			end
+			Bar:PaintCurvedNode(node, "comboPointsBar", fill, border, background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 		end
 	end
-
-	return curves
-end
-
-local function EvaluateOvercapCurve(thresholdCurve)
-	if thresholdCurve == nil then
-		return nil
-	end
-
-	return UnitPowerPercent("player", TRB.Data.resource, true, thresholdCurve)
 end
 
 
@@ -972,8 +1012,6 @@ local scratch = {
 	indicatorTargets1 = {}, targetFlags1 = {},
 	indicatorTargets2 = {}, targetFlags2 = {},
 	indicatorTargets3 = {}, targetFlags3 = {},
-	-- One per BuildBarElementOvercapCurves call site; the specs never run in the same tick.
-	comboPointOvercapCurves = {}, energyBarOvercapCurves = {},
 }
 
 local function UpdateResourceBar()
@@ -1025,7 +1063,6 @@ local function UpdateResourceBar()
 		barColorMap.energyBar = energyBarColors
 		barColorMap.comboPointsBar = comboPointsColors
 		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets1, scratch.targetFlags1)
-		local comboPointsOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "comboPointsBar", comboPointsColors, scratch.comboPointOvercapCurves)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then
@@ -1040,7 +1077,6 @@ local function UpdateResourceBar()
 				
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "energyBar")
 				end
 
 				if primaryNode then
@@ -1051,110 +1087,19 @@ local function UpdateResourceBar()
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes)
 				end
 
-				local energyBarOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "energyBar", energyBarColors, scratch.energyBarOvercapCurves)
-				local barColor = energyBarColors.bar
-				local barBorderColor = energyBarColors.border
-				local barBackgroundColor = energyBarColors.background
-
 				if barGroups and barGroups.primary then
 					Bar:ClearPrimaryPulse(barGroups)
 				end
 
 				if primaryNode then
-					if energyBarOvercapCurves.border ~= nil then
-						primaryNode:SetBorderColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.border), Color:EvaluateEndCapCurve(primaryNode, energyBarOvercapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-					if energyBarOvercapCurves.bar ~= nil then
-						primaryNode:SetColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.bar))
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-					if energyBarOvercapCurves.background ~= nil then
-						primaryNode:SetBackgroundColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.background))
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
+					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(comboPointsColors.background, true)
-				local comboPointBarOverrideActive = comboPointFlatTargets.bar or comboPointsOvercapCurves.bar ~= nil
-				local comboPointBorderOverrideActive = comboPointFlatTargets.border or comboPointsOvercapCurves.border ~= nil
-				local comboPointBackgroundOverrideActive = comboPointFlatTargets.background or comboPointsOvercapCurves.background ~= nil
-
-				local charged = TRB.Functions.Castbar:GetChargedPoints()
-				for x = 1, TRB.Data.character.maxResource2 do
-					local cpBorderColor = comboPointsColors.border
-					local cpColor = comboPointBarOverrideActive and comboPointsColors.bar or specSettings.colors.comboPoints.base
-					local cpBR = cpBackgroundRed
-					local cpBG = cpBackgroundGreen
-					local cpBB = cpBackgroundBlue
-					local sbs = false
-
-					if barGroups and barGroups.secondary then
-						local cpNode = barGroups.secondary:GetNode(x)
-						if cpNode then
-							if snapshotData.attributes.resource2 >= x then
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 1, 1)
-								if not comboPointBarOverrideActive then
-									local cpFive = specSettings.colors.comboPoints.fiveComboPoints
-									local penultimateActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))
-									local finalActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2
-									local fiveActive = TRB.Data.character.maxResource2 >= 5 and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == 5) or (not specSettings.comboPoints.sameColor and x == 5))
-									if fiveActive and (cpFive.override or (not penultimateActive and not finalActive)) then
-										cpColor = cpFive
-									elseif penultimateActive then
-										cpColor = specSettings.colors.comboPoints.penultimate
-									elseif finalActive then
-										cpColor = specSettings.colors.comboPoints.final
-									end
-								end
-							else
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 0, 1)
-							end
-
-							if charged ~= nil then
-								for y = 1, #charged do
-									if charged[y] == x then
-										if not comboPointBarOverrideActive then
-											cpColor = specSettings.colors.comboPoints.echoingReprimand
-										end
-										
-										if not comboPointBorderOverrideActive and not sbs then
-											cpBorderColor = specSettings.colors.comboPoints.echoingReprimand.color
-										end
-
-										if not comboPointBackgroundOverrideActive then
-											cpBR, cpBG, cpBB, _ = Color:GetRGBAFromString(specSettings.colors.comboPoints.echoingReprimand.color, true)
-										end
-									end
-								end
-							end
-							
-							if comboPointsOvercapCurves.border ~= nil then
-								cpNode:SetBorderColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.border), Color:EvaluateEndCapCurve(cpNode, comboPointsOvercapCurves.border))
-							else
-								cpNode:SetBorderColor(cpBorderColor)
-							end
-							if comboPointsOvercapCurves.bar ~= nil then
-								cpNode:SetColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.bar))
-							else
-								TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-							end
-							if comboPointsOvercapCurves.background ~= nil then
-								cpNode:SetBackgroundColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.background))
-							else
-								cpNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-							end
-							Bar:ApplyNodeIndicators(cpNode, "comboPointsBar")
-						end
-					end
-				end
+				UpdateComboPoints(specSettings, specCacheSettings, barGroups and barGroups.secondary, snapshotData.attributes.resource2, comboPointsColors, comboPointFlatTargets)
 			end
 
 			if not specSettings.displayBar.health.neverShow then
@@ -1198,7 +1143,6 @@ local function UpdateResourceBar()
 		barColorMap.energyBar = energyBarColors
 		barColorMap.comboPointsBar = comboPointsColors
 		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets2, scratch.targetFlags2)
-		local comboPointsOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "comboPointsBar", comboPointsColors, scratch.comboPointOvercapCurves)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then
@@ -1213,7 +1157,6 @@ local function UpdateResourceBar()
 				
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "energyBar")
 				end
 
 				if primaryNode then
@@ -1224,109 +1167,19 @@ local function UpdateResourceBar()
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes)
 				end
 
-				local energyBarOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "energyBar", energyBarColors, scratch.energyBarOvercapCurves)
-				local barColor = energyBarColors.bar
-				local barBorderColor = energyBarColors.border
-				local barBackgroundColor = energyBarColors.background
-
 				if barGroups and barGroups.primary then
 					Bar:ClearPrimaryPulse(barGroups)
 				end
 
 				if primaryNode then
-					if energyBarOvercapCurves.border ~= nil then
-						primaryNode:SetBorderColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.border), Color:EvaluateEndCapCurve(primaryNode, energyBarOvercapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-					if energyBarOvercapCurves.bar ~= nil then
-						primaryNode:SetColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.bar))
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-					if energyBarOvercapCurves.background ~= nil then
-						primaryNode:SetBackgroundColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.background))
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
+					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(comboPointsColors.background, true)
-				local comboPointBarOverrideActive = comboPointFlatTargets.bar or comboPointsOvercapCurves.bar ~= nil
-				local comboPointBorderOverrideActive = comboPointFlatTargets.border or comboPointsOvercapCurves.border ~= nil
-				local comboPointBackgroundOverrideActive = comboPointFlatTargets.background or comboPointsOvercapCurves.background ~= nil
-
-				local charged = TRB.Functions.Castbar:GetChargedPoints()
-
-				for x = 1, TRB.Data.character.maxResource2 do
-					local cpBorderColor = comboPointsColors.border
-					local cpColor = comboPointBarOverrideActive and comboPointsColors.bar or specSettings.colors.comboPoints.base
-					local cpBR = cpBackgroundRed
-					local cpBG = cpBackgroundGreen
-					local cpBB = cpBackgroundBlue
-
-					if barGroups and barGroups.secondary then
-						local cpNode = barGroups.secondary:GetNode(x)
-						if cpNode then
-							if snapshotData.attributes.resource2 >= x then
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 1, 1)
-								if not comboPointBarOverrideActive then
-									local cpFive = specSettings.colors.comboPoints.fiveComboPoints
-									local penultimateActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))
-									local finalActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2
-									local fiveActive = TRB.Data.character.maxResource2 >= 5 and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == 5) or (not specSettings.comboPoints.sameColor and x == 5))
-									if fiveActive and (cpFive.override or (not penultimateActive and not finalActive)) then
-										cpColor = cpFive
-									elseif penultimateActive then
-										cpColor = specSettings.colors.comboPoints.penultimate
-									elseif finalActive then
-										cpColor = specSettings.colors.comboPoints.final
-									end
-								end
-							else
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 0, 1)
-							end
-
-							if charged ~= nil then
-								for y = 1, #charged do
-									if charged[y] == x then
-										if not comboPointBarOverrideActive then
-											cpColor = specSettings.colors.comboPoints.echoingReprimand
-										end
-										if not comboPointBorderOverrideActive then
-											cpBorderColor = specSettings.colors.comboPoints.echoingReprimand.color
-										end
-
-										if not comboPointBackgroundOverrideActive then
-											cpBR, cpBG, cpBB, _ = Color:GetRGBAFromString(specSettings.colors.comboPoints.echoingReprimand.color, true)
-										end
-									end
-								end
-							end
-							
-							if comboPointsOvercapCurves.border ~= nil then
-								cpNode:SetBorderColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.border), Color:EvaluateEndCapCurve(cpNode, comboPointsOvercapCurves.border))
-							else
-								cpNode:SetBorderColor(cpBorderColor)
-							end
-							if comboPointsOvercapCurves.bar ~= nil then
-								cpNode:SetColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.bar))
-							else
-								TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-							end
-							if comboPointsOvercapCurves.background ~= nil then
-								cpNode:SetBackgroundColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.background))
-							else
-								cpNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-							end
-							Bar:ApplyNodeIndicators(cpNode, "comboPointsBar")
-						end
-					end
-				end
+				UpdateComboPoints(specSettings, specCacheSettings, barGroups and barGroups.secondary, snapshotData.attributes.resource2, comboPointsColors, comboPointFlatTargets)
 			end
 
 			if not specSettings.displayBar.health.neverShow then
@@ -1370,7 +1223,6 @@ local function UpdateResourceBar()
 		barColorMap.energyBar = energyBarColors
 		barColorMap.comboPointsBar = comboPointsColors
 		local indicatorTargets = ApplyIndicatorColorsToBarMap(barColorMap, sharedColors, conditionMap, scratch.indicatorTargets3, scratch.targetFlags3)
-		local comboPointsOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "comboPointsBar", comboPointsColors, scratch.comboPointOvercapCurves)
 		local comboPointFlatTargets = indicatorTargets.comboPointsBar or emptyIndicatorFlags
 
 		if snapshotData.attributes.isTracking then
@@ -1385,7 +1237,6 @@ local function UpdateResourceBar()
 				
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "energyBar")
 				end
 
 				if primaryNode then
@@ -1396,109 +1247,19 @@ local function UpdateResourceBar()
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes)
 				end
 
-				local energyBarOvercapCurves = BuildBarElementOvercapCurves(specSettings, sharedColors, conditionMap, "energyBar", energyBarColors, scratch.energyBarOvercapCurves)
-				local barColor = energyBarColors.bar
-				local barBorderColor = energyBarColors.border
-				local barBackgroundColor = energyBarColors.background
-				
 				if barGroups and barGroups.primary then
 					Bar:ClearPrimaryPulse(barGroups)
 				end
 
 				if primaryNode then
-					if energyBarOvercapCurves.border ~= nil then
-						primaryNode:SetBorderColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.border), Color:EvaluateEndCapCurve(primaryNode, energyBarOvercapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-					if energyBarOvercapCurves.bar ~= nil then
-						primaryNode:SetColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.bar))
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-					if energyBarOvercapCurves.background ~= nil then
-						primaryNode:SetBackgroundColorCurve(EvaluateOvercapCurve(energyBarOvercapCurves.background))
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
+					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(comboPointsColors.background, true)
-				local comboPointBarOverrideActive = comboPointFlatTargets.bar or comboPointsOvercapCurves.bar ~= nil
-				local comboPointBorderOverrideActive = comboPointFlatTargets.border or comboPointsOvercapCurves.border ~= nil
-				local comboPointBackgroundOverrideActive = comboPointFlatTargets.background or comboPointsOvercapCurves.background ~= nil
-
-				local charged = TRB.Functions.Castbar:GetChargedPoints()
-
-				for x = 1, TRB.Data.character.maxResource2 do
-					local cpBorderColor = comboPointsColors.border
-					local cpColor = comboPointBarOverrideActive and comboPointsColors.bar or specSettings.colors.comboPoints.base
-					local cpBR = cpBackgroundRed
-					local cpBG = cpBackgroundGreen
-					local cpBB = cpBackgroundBlue
-
-					if barGroups and barGroups.secondary then
-						local cpNode = barGroups.secondary:GetNode(x)
-						if cpNode then
-							if snapshotData.attributes.resource2 >= x then
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 1, 1)
-								if not comboPointBarOverrideActive then
-									local cpFive = specSettings.colors.comboPoints.fiveComboPoints
-									local penultimateActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1))
-									local finalActive = (specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2
-									local fiveActive = TRB.Data.character.maxResource2 >= 5 and ((specSettings.comboPoints.sameColor and snapshotData.attributes.resource2 == 5) or (not specSettings.comboPoints.sameColor and x == 5))
-									if fiveActive and (cpFive.override or (not penultimateActive and not finalActive)) then
-										cpColor = cpFive
-									elseif penultimateActive then
-										cpColor = specSettings.colors.comboPoints.penultimate
-									elseif finalActive then
-										cpColor = specSettings.colors.comboPoints.final
-									end
-								end
-							else
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], cpNode, 0, 1)
-							end
-						
-							if charged ~= nil then
-								for y = 1, #charged do
-									if charged[y] == x then
-										if not comboPointBarOverrideActive then
-											cpColor = specSettings.colors.comboPoints.echoingReprimand
-										end
-										if not comboPointBorderOverrideActive then
-											cpBorderColor = specSettings.colors.comboPoints.echoingReprimand.color
-										end
-
-										if not comboPointBackgroundOverrideActive then
-											cpBR, cpBG, cpBB, _ = Color:GetRGBAFromString(specSettings.colors.comboPoints.echoingReprimand.color, true)
-										end
-									end
-								end
-							end
-
-							if comboPointsOvercapCurves.border ~= nil then
-								cpNode:SetBorderColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.border), Color:EvaluateEndCapCurve(cpNode, comboPointsOvercapCurves.border))
-							else
-								cpNode:SetBorderColor(cpBorderColor)
-							end
-							if comboPointsOvercapCurves.bar ~= nil then
-								cpNode:SetColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.bar))
-							else
-								TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-							end
-							if comboPointsOvercapCurves.background ~= nil then
-								cpNode:SetBackgroundColorCurve(EvaluateOvercapCurve(comboPointsOvercapCurves.background))
-							else
-								cpNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-							end
-							Bar:ApplyNodeIndicators(cpNode, "comboPointsBar")
-						end
-					end
-				end
+				UpdateComboPoints(specSettings, specCacheSettings, barGroups and barGroups.secondary, snapshotData.attributes.resource2, comboPointsColors, comboPointFlatTargets)
 			end
 
 			if not specSettings.displayBar.health.neverShow then

@@ -208,6 +208,89 @@ function hooks.afterEvents(ctx)
 	Keeps("The same End Cap color resolved again", function() Color:SetResolvedEndCap(KEY, CLAIMED) end)
 	Repaints("No End Cap color", function() Color:SetResolvedEndCap(KEY, nil) end)
 
+	-- The same node with curves over some of its elements, which follow the player's resource.
+	local CurveMemo = TRB.Functions.CurveMemo
+	local function StepCurve(color)
+		return Color:BuildResourceThresholdCurve(nil, BORDER, color, nil, 100)
+	end
+	---@type { fill: any, border: any, background: any, power: integer }
+	local curves = { fill = nil, border = StepCurve(CLAIMED), background = nil, power = 0 }
+	local function PaintCurved()
+		return CountWrites(function()
+			Bar:PaintCurvedNode(node, want.key, want.fill, want.border, want.background, curves.fill, curves.border, curves.background, curves.power)
+		end)
+	end
+	---Checks that a change has the next pass draw the node, and the one after leave it alone.
+	---@param label string
+	---@param change fun()
+	local function DrawsCurves(label, change)
+		PaintCurved()
+		local settled = PaintCurved()
+		change()
+		local first = PaintCurved()
+		local second, last = PaintCurved()
+		check(label .. " has the node's curves drawn once", settled == 0 and first > 0 and second == 0,
+			settled .. " " .. first .. " " .. second .. " " .. tostring(last))
+	end
+	---Checks that something the curves don't follow leaves the node alone.
+	---@param label string
+	---@param change fun()
+	local function KeepsCurves(label, change)
+		PaintCurved()
+		change()
+		local writes, last = PaintCurved()
+		check(label .. " leaves the node's curves alone", writes == 0, last)
+	end
+	local function BorderSource()
+		return Source("border", node.borderKey)
+	end
+	want.fill, want.border, want.background = FILL, BORDER, BACKGROUND
+	check("A curve takes over an element from its own color", PaintCurved() > 0 and BorderSource() == nil and Source("bar", node.resourceKey) == FILL)
+	for _, event in ipairs({ "UNIT_POWER_FREQUENT", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
+		DrawsCurves("The player's " .. event, function() stubs.fireEventWith(event, "player", "MANA") end)
+		KeepsCurves("The pet's " .. event, function() stubs.fireEventWith(event, "pet", "MANA") end)
+	end
+	KeepsCurves("The player's health", function() stubs.fireEventWith("UNIT_HEALTH", "player") end)
+	DrawsCurves("Every stored result dropped", function() CurveMemo:Clear() end)
+	KeepsCurves("The same curve built again", function() curves.border = StepCurve(CLAIMED) end)
+	DrawsCurves("Another curve", function() curves.border = StepCurve(OTHER) end)
+	DrawsCurves("Another resource", function() curves.power = 3 end)
+	DrawsCurves("A curve over its fill too", function() curves.fill = StepCurve(CLAIMED) end)
+	DrawsCurves("A curve over its background too", function() curves.background = StepCurve(CAP) end)
+	DrawsCurves("Another fill curve", function() curves.fill = StepCurve(CAP) end)
+	DrawsCurves("Another background curve", function() curves.background = StepCurve(CLAIMED) end)
+	DrawsCurves("Another fill written over its curve", function() node:SetColor(OTHER) end)
+	DrawsCurves("Another border written over its curve", function() node:SetBorderColor(OTHER) end)
+	DrawsCurves("Another background written over its curve", function() node:SetBackgroundColorFromString(OTHER) end)
+	DrawsCurves("Another curve written over its fill", function() node:SetColorCurve(red) end)
+	DrawsCurves("Another curve written over its border", function() node:SetBorderColorCurve(red) end)
+	DrawsCurves("Another curve written over its background", function() node:SetBackgroundColorCurve(red) end)
+	DrawsCurves("The color caches cleared under curves", function() Character:ResetColorCaches() end)
+	DrawsCurves("New textures under curves", function() node:SetTextures("fill3", "border3", "background3") end)
+	DrawsCurves("A new size under curves", function() node:SetDimensions(110, 22, 2) end)
+	DrawsCurves("An End Cap color under curves", function() Color:SetResolvedEndCap(KEY, CLAIMED) end)
+	DrawsCurves("No End Cap color under curves", function() Color:SetResolvedEndCap(KEY, nil) end)
+	DrawsCurves("Its background's own color back", function() curves.background = nil end)
+	check("and the background wears it", Source("backdrop", node.backgroundKey) == BACKGROUND)
+	DrawsCurves("Another background beside curves", function() want.background = OTHER end)
+	want.background = BACKGROUND
+	-- A fill the caller draws itself, by a curve of its own on every pass.
+	DrawsCurves("A fill left to something else", function() want.fill, curves.fill = false, nil end)
+	KeepsCurves("That fill's own curve", function() node:SetColorCurve(red) end)
+	want.fill = FILL
+	-- The cap keeps its own color under the threshold and follows the border from it.
+	local exceptDefault = { enabled = true, color = CAP, width = 4, useBorderColor = true, useBorderColorExceptDefault = true }
+	local capColors = {}
+	local capSlot = node.overlaySlots.endCap
+	capSlot.SetEndCapColorResult = function(_, result) capColors[#capColors + 1] = result end
+	DrawsCurves("An End Cap that follows only an indicator's border", function() node:ApplyEndCap(exceptDefault, BORDER) end)
+	check("and the cap is drawn from its own color", #capColors > 0 and desktop.CreateColor(Color:GetRGBAFromString(CAP, true)):IsEqualTo(capColors[#capColors]))
+	capSlot.SetEndCapColorResult = nil
+	node:ApplyEndCap(endCap, OTHER)
+	DrawsCurves("Its border's own color back", function() curves.border = nil end)
+	check("and the border wears it", BorderSource() == BORDER and IsWorn())
+	check("A node with no curves left is painted as any other", not Paint())
+
 	-- A Color Indicator pass over rows of the driver's own.
 	local GLOW = "nodePaintGlow"
 	Glow:GetAll()[GLOW] = Glow:DefaultGlow(GLOW)
@@ -328,17 +411,17 @@ function hooks.afterEvents(ctx)
 		sharedNode:SetDimensions(100, 20, 2)
 		sharedNode:SetTextures("fill", "border", "background")
 		sharedNode:ApplyEndCap(endCap, OTHER)
-		local curves = {}
+		local drawn = {}
 		for _, name in ipairs({ "SetColorCurve", "SetBorderColorCurve", "SetBackgroundColorCurve", "SetValue" }) do
 			sharedNode[name] = function(self, ...)
-				curves[name] = (curves[name] or 0) + 1
+				drawn[name] = (drawn[name] or 0) + 1
 				return TRB.Classes.BarNode[name](self, ...)
 			end
 		end
 		local groups = { [bar.group] = { GetNode = function() return sharedNode end } }
 		local settings = SharedSettings(BORDER)
 		local function Draw()
-			wipe(curves)
+			wipe(drawn)
 			return CountWrites(function() Bar[bar.update](Bar, groups, snapshotData, settings) end)
 		end
 		local function Border()
@@ -351,10 +434,10 @@ function hooks.afterEvents(ctx)
 			local settled = Draw()
 			change()
 			local first = Draw()
-			local drawn = isDrawn == nil or isDrawn()
+			local isRight = isDrawn == nil or isDrawn()
 			local second, last = Draw()
-			check(bar.key .. ": " .. label .. " draws it once", settled == 0 and first > 0 and second == 0 and drawn,
-				settled .. " " .. first .. " " .. second .. " " .. tostring(last) .. " " .. tostring(drawn))
+			check(bar.key .. ": " .. label .. " draws it once", settled == 0 and first > 0 and second == 0 and isRight,
+				settled .. " " .. first .. " " .. second .. " " .. tostring(last) .. " " .. tostring(isRight))
 		end
 		-- The health bar's overlays wait a frame off screen once they are made.
 		Draw()
@@ -362,10 +445,10 @@ function hooks.afterEvents(ctx)
 		DrawsOnce("a new value", function()
 			attributes[bar.value] = attributes[bar.value] + 10
 			Character[bar.version] = Character[bar.version] + 1
-		end, function() return curves.SetValue == 1 end)
-		DrawsOnce("another value written over it", function() sharedNode:SetValue(5) end, function() return curves.SetValue == 1 end)
+		end, function() return drawn.SetValue == 1 end)
+		DrawsOnce("another value written over it", function() sharedNode:SetValue(5) end, function() return drawn.SetValue == 1 end)
 		if bar.group ~= "petPower" then
-			DrawsOnce("another fill color written over it", function() sharedNode:SetColorCurve(red) end, function() return curves.SetColorCurve == 1 end)
+			DrawsOnce("another fill color written over it", function() sharedNode:SetColorCurve(red) end, function() return drawn.SetColorCurve == 1 end)
 		end
 		DrawsOnce("another border written over it", function() sharedNode:SetBorderColor(OTHER) end, function() return Border() == BORDER end)
 		DrawsOnce("another background written over it", function() sharedNode:SetBackgroundColorFromString(OTHER) end)
@@ -397,9 +480,17 @@ function hooks.afterEvents(ctx)
 				local first = Draw()
 				local setter = element == "bar" and "SetColorCurve" or element == "border" and "SetBorderColorCurve"
 					or element == "background" and "SetBackgroundColorCurve" or nil
-				local curved = setter == nil and sharedNode.endCapIndicatorActive or (setter ~= nil and curves[setter] == 1)
-				check(bar.key .. ": a gradient row on its " .. element .. " is drawn on every pass", first > 0 and Draw() > 0 and curved,
-					first .. " " .. tostring(curved))
+				local curved = setter == nil and sharedNode.endCapIndicatorActive or (setter ~= nil and drawn[setter] == 1)
+				local second = Draw()
+				if bar.group == "petPower" and setter ~= nil then
+					CurveMemo:Clear()
+					local third = Draw()
+					check(bar.key .. ": a gradient row on its " .. element .. " is drawn again once the player's resource moves",
+						first > 0 and second == 0 and third > 0 and curved, first .. " " .. second .. " " .. third .. " " .. tostring(curved))
+				else
+					check(bar.key .. ": a gradient row on its " .. element .. " is drawn on every pass", first > 0 and second > 0 and curved,
+						first .. " " .. second .. " " .. tostring(curved))
+				end
 				met.shared = nil
 				Pass()
 				first = Draw()
@@ -473,7 +564,7 @@ function hooks.afterEvents(ctx)
 
 	-- Every specialization's real update: a node it leaves alone must have nothing left to paint, by the calls that painted
 	-- one on every pass before there was a record to compare.
-	local audit = { passes = 0, unpassed = 0, held = 0, painted = 0, late = nil }
+	local audit = { passes = 0, unpassed = 0, held = 0, painted = 0, curves = 0, curved = 0, curvesHeld = 0, late = nil }
 	---@param label string
 	---@param paint fun()
 	local function AuditHeld(label, paint)
@@ -509,10 +600,10 @@ function hooks.afterEvents(ctx)
 		end
 		local source = target.painted.source
 		target.painted.source = UNPAINTED
-		paintNode(self, target, barKey, fill, border, background, element, elementColor)
+		local isHeld = paintNode(self, target, barKey, fill, border, background, element, elementColor)
 		if target.painted.source ~= UNPAINTED then
 			audit.painted = audit.painted + 1
-			return
+			return isHeld
 		end
 		target.painted.source = source
 		AuditHeld(target.name, function()
@@ -523,6 +614,47 @@ function hooks.afterEvents(ctx)
 			if fill ~= false then Color:ApplyFillColor(target, fill) end
 			if background ~= false then target:SetBackgroundColorFromString(background) end
 		end)
+		return isHeld
+	end
+	-- What the curves of a node last drew, against what they give now on a pass that leaves them alone.
+	local BarNode = TRB.Classes.BarNode
+	local worn = setmetatable({}, { __mode = "k" })
+	for _, name in ipairs({ "SetColorCurve", "SetBorderColorCurve", "SetBackgroundColorCurve" }) do
+		local setter = BarNode[name]
+		BarNode[name] = function(self, result, companion)
+			worn[self] = worn[self] or {}
+			worn[self][name] = { result = result, companion = companion }
+			audit.curves = audit.curves + 1
+			return setter(self, result, companion)
+		end
+	end
+	---@param a table?
+	---@param b table?
+	---@return boolean
+	local function IsSameColor(a, b)
+		if a == nil or b == nil then
+			return a == b
+		end
+		return a:IsEqualTo(b)
+	end
+	local paintCurvedNode = Bar.PaintCurvedNode
+	Bar.PaintCurvedNode = function(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		local before = audit.curves
+		paintCurvedNode(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
+			audit.curved = audit.curved + 1
+		end
+		if audit.curves ~= before then
+			return
+		end
+		for name, curve in pairs({ SetColorCurve = fillCurve, SetBorderColorCurve = borderCurve, SetBackgroundColorCurve = backgroundCurve }) do
+			audit.curvesHeld = audit.curvesHeld + 1
+			local last = worn[target][name]
+			local companion = name == "SetBorderColorCurve" and Color:EvaluateEndCapCurve(target, curve, powerType) or nil
+			if not IsSameColor(last.result, desktop.UnitPowerPercent("player", powerType, true, curve)) or not IsSameColor(last.companion, companion) then
+				audit.late = audit.late or (target.name .. " still wears an old " .. name)
+			end
+		end
 	end
 	-- A shared bar's hold is asked for by node, so its colors are looked up here.
 	local isSharedPaintHeld = Bar.IsSharedPaintHeld
@@ -590,7 +722,7 @@ function hooks.afterEvents(ctx)
 			row.enabled = true
 		end
 		table.sort(keys)
-		audit.unpassed, audit.held, audit.painted, audit.late = 0, 0, 0, nil
+		audit.unpassed, audit.held, audit.painted, audit.curved, audit.curvesHeld, audit.late = 0, 0, 0, 0, 0, nil
 		optionsFrame:Show()
 		Update()
 		optionsFrame:Hide()
@@ -601,10 +733,12 @@ function hooks.afterEvents(ctx)
 			Update()
 			Update()
 			power = 20 + (power + 35) % 80
+			CurveMemo:Clear()
 			Update()
 		end
 		check(label .. ": a pass resolved before every paint", audit.unpassed == 0, audit.unpassed)
 		check(label .. ": nodes are left alone", audit.held > 0 and audit.painted > 0, audit.held .. " of " .. (audit.held + audit.painted))
+		check(label .. ": curves are left alone too", audit.curved == 0 or audit.curvesHeld > 0, audit.curvesHeld .. " of " .. audit.curved)
 		check(label .. ": with nothing left to paint", audit.late == nil, audit.late)
 	end
 

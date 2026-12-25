@@ -1,6 +1,8 @@
 local _, TRB = ...
 TRB.Functions = TRB.Functions or {}
 TRB.Functions.CurveMemo = {}
+-- Moves whenever the player's stored power results are dropped: a color drawn from one stands until then.
+TRB.Functions.CurveMemo.powerVersion = 0
 
 -- A curve evaluation costs ~7µs in game, about 30x a widget write. Inside the 20Hz tick, player and pet
 -- results are reused until the event that changes the value; fill and bar text already follow the same events.
@@ -91,6 +93,7 @@ end
 
 ---Drops every stored result.
 function TRB.Functions.CurveMemo:Clear()
+	self.powerVersion = self.powerVersion + 1
 	for _, byUnit in pairs(powerResults) do
 		wipe(byUnit)
 	end
@@ -112,7 +115,11 @@ memoFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 memoFrame:SetScript("OnEvent", function(_, event, unit, token)
 	-- A tick that errored before turning the memo off is caught here; turning it off early only costs evaluations.
 	active = false
+	local memo = TRB.Functions.CurveMemo
 	if event == "UNIT_POWER_FREQUENT" or event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
+		if unit == "player" then
+			memo.powerVersion = memo.powerVersion + 1
+		end
 		local byUnit = powerResults[unit]
 		if byUnit ~= nil then
 			local powerType = token ~= nil and powerTypeByToken[token] or nil
@@ -125,6 +132,9 @@ memoFrame:SetScript("OnEvent", function(_, event, unit, token)
 			end
 		end
 	elseif event == "UNIT_DISPLAYPOWER" then
+		if unit == "player" then
+			memo.powerVersion = memo.powerVersion + 1
+		end
 		local byUnit = powerResults[unit]
 		if byUnit ~= nil then
 			wipe(byUnit)
@@ -136,6 +146,6 @@ memoFrame:SetScript("OnEvent", function(_, event, unit, token)
 			wipe(byUnit)
 		end
 	else
-		TRB.Functions.CurveMemo:Clear()
+		memo:Clear()
 	end
 end)

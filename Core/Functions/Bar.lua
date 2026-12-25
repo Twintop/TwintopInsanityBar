@@ -2444,13 +2444,14 @@ end
 ---@param background string|false|nil
 ---@param endCapElement string? # As ApplyNodeIndicators takes it
 ---@param endCapColor string? # As ApplyNodeIndicators takes it
+---@return boolean isHeld # Whether nothing had to be drawn
 function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, endCapElement, endCapColor)
 	local painted = node.painted
 	local passVersion = TRB.Data.resolvedIndicators.passVersion
 	if painted.valid and painted.pass == passVersion and painted.barKey == barKey and painted.fill == fill
 		and painted.border == border and painted.background == background and painted.endCapElement == endCapElement
 		and painted.endCapColor == endCapColor then
-		return
+		return true
 	end
 	if barKey ~= nil then
 		self:ApplyNodeIndicators(node, barKey, endCapElement, endCapColor)
@@ -2469,6 +2470,42 @@ function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, end
 	painted.endCapElement, painted.endCapColor = endCapElement, endCapColor
 	painted.source = nil
 	painted.valid = not HasLiveIndicator(node, barKey, endCapElement)
+	return false
+end
+
+---PaintNode for a node some of whose elements a curve colors from the player's resource, such as an Overcap gradient.
+---A curve is evaluated again only once that resource, the curve, or anything PaintNode draws changes.
+---@param node TRB.Classes.BarNode
+---@param barKey string?
+---@param fill string|table|false|nil # As PaintNode takes them, for the elements no curve colors
+---@param border string|false|nil
+---@param background string|false|nil
+---@param fillCurve LuaColorCurveObject?
+---@param borderCurve LuaColorCurveObject?
+---@param backgroundCurve LuaColorCurveObject?
+---@param powerType Enum.PowerType # The resource the curves follow
+function TRB.Functions.Bar:PaintCurvedNode(node, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+	local isHeld = self:PaintNode(node, barKey, fillCurve == nil and fill, borderCurve == nil and border, backgroundCurve == nil and background)
+	if fillCurve == nil and borderCurve == nil and backgroundCurve == nil then
+		return
+	end
+	local painted = node.painted
+	local powerVersion = TRB.Functions.CurveMemo.powerVersion
+	if isHeld and painted.curved and painted.power == powerVersion and painted.powerType == powerType
+		and painted.fillCurve == fillCurve and painted.borderCurve == borderCurve and painted.backgroundCurve == backgroundCurve then
+		return
+	end
+	if borderCurve ~= nil then
+		node:SetBorderColorCurve(UnitPowerPercent("player", powerType, true, borderCurve), TRB.Functions.Color:EvaluateEndCapCurve(node, borderCurve, powerType))
+	end
+	if fillCurve ~= nil then
+		node:SetColorCurve(UnitPowerPercent("player", powerType, true, fillCurve))
+	end
+	if backgroundCurve ~= nil then
+		node:SetBackgroundColorCurve(UnitPowerPercent("player", powerType, true, backgroundCurve))
+	end
+	painted.curved, painted.power, painted.powerType = true, powerVersion, powerType
+	painted.fillCurve, painted.borderCurve, painted.backgroundCurve = fillCurve, borderCurve, backgroundCurve
 end
 
 ---Updates the casting resource overlay on the primary resource bar node.

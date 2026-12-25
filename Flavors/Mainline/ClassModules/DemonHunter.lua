@@ -995,21 +995,16 @@ local scratch = {
 	conditionMap1 = {},
 	furyBarColors1 = {},
 	barColorMap1 = {},
-	overcapCurves1 = {},
 	conditionMap2 = {},
 	furyBarColors2 = {},
 	barColorMap2 = {},
-	overcapCurves2 = {},
 	soulFragmentsIndicated2 = {},
-	sfOvercapCurves1 = {},
+	sfBarColors2 = {},
 	conditionMap4 = {},
 	furyBarColors3 = {},
 	barColorMap3 = {},
-	overcapCurves3 = {},
 	soulFragmentsIndicated3 = {},
-	sfOvercapCurves2 = {},
-	-- Consumed right after each resolve.
-	barGradients1 = {},
+	sfBarColors3 = {},
 }
 
 -- Kept at module scope so UpdateResourceBar creates no closures each tick.
@@ -1107,60 +1102,15 @@ local function UpdateResourceBar()
 
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "furyBar")
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdState.metamorphosis = metaTime > 0
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.DemonHunter.HavocSpells.thresholdSnowflakes)
-					
-					-- Find active gradient indicators (separate priority group, always override flat colors when active)
-					local furyGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "furyBar", scratch.barGradients1)
-
-					-- Read final colors from the color map (after flat indicator overrides)
-					barColor = furyBarColors.bar
-					barBorderColor = furyBarColors.border
-					barBackgroundColor = furyBarColors.background
 
 					Bar:ClearPrimaryPulse(barGroups)
-
-					-- Build gradient curves for targeted elements (gradient always wins over flat indicators)
-					local overcapCurves = scratch.overcapCurves1
-					wipe(overcapCurves)
-					if furyGradients.border then
-						overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, furyGradients.border.color)
-					end
-					if furyGradients.bar then
-						overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, furyGradients.bar.color)
-					end
-					if furyGradients.background then
-						overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, furyGradients.background.color)
-					end
-
-					-- Apply border
-					if overcapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-						primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-
-					-- Apply bar color
-					if overcapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-						primaryNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-
-					-- Apply background
-					if overcapCurves.background then
-						local bgColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-						primaryNode:SetBackgroundColorCurve(bgColorResult)
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
-
+					-- A gradient always wins over the flat indicators the color map holds.
+					Color:ApplyNodeGradientColors(primaryNode, "furyBar", furyBarColors, Color:GetResolvedGradients("furyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
@@ -1244,59 +1194,14 @@ local function UpdateResourceBar()
 				
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "furyBar")
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.DemonHunter.VengeanceSpells.thresholdSnowflakes)
-					
-					-- Find active gradient indicators (separate priority group, always override flat colors when active)
-					local furyGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "furyBar", scratch.barGradients1)
-
-					-- Read final colors from the color map (after flat indicator overrides)
-					barColor = furyBarColors.bar
-					barBorderColor = furyBarColors.border
-					barBackgroundColor = furyBarColors.background
 
 					Bar:ClearPrimaryPulse(barGroups)
-
-					-- Build gradient curves for targeted elements (gradient always wins over flat indicators)
-					local overcapCurves = scratch.overcapCurves2
-					wipe(overcapCurves)
-					if furyGradients.border then
-						overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, furyGradients.border.color)
-					end
-					if furyGradients.bar then
-						overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, furyGradients.bar.color)
-					end
-					if furyGradients.background then
-						overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, furyGradients.background.color)
-					end
-
-					-- Apply border
-					if overcapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-						primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-
-					-- Apply bar color
-					if overcapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-						primaryNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-
-					-- Apply background
-					if overcapCurves.background then
-						local bgColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-						primaryNode:SetBackgroundColorCurve(bgColorResult)
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
-
+					-- A gradient always wins over the flat indicators the color map holds.
+					Color:ApplyNodeGradientColors(primaryNode, "furyBar", furyBarColors, Color:GetResolvedGradients("furyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
@@ -1307,27 +1212,15 @@ local function UpdateResourceBar()
 				local soulFragments = snapshotData.attributes.resource2 or 0
 				local maxSoulFragments = TRB.Data.character.maxResource2 or 6
 				
-				local cpBackgroundColor = specSettings.colors.comboPoints.background.color
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpBackgroundColor, true)
-				local cpBorderColor = specSettings.colors.comboPoints.border.color
-
 				-- Flat indicator overrides for soul fragment elements (nil = use default)
 				local sfBarOverride = soulFragmentsIndicated.bar
-				local sfBorderOverride = soulFragmentsIndicated.border
-				local sfBackgroundOverride = soulFragmentsIndicated.background
+				local sfBarColors = scratch.sfBarColors2
+				sfBarColors.border = soulFragmentsIndicated.border or specSettings.colors.comboPoints.border.color
+				sfBarColors.background = soulFragmentsIndicated.background or specSettings.colors.comboPoints.background.color
 
-				-- Build gradient curves for soul fragment targets (border/background only, uses fury scale)
-				local sfOvercapCurves = scratch.sfOvercapCurves1
-				wipe(sfOvercapCurves)
-				local sfGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "soulFragmentsBar", scratch.barGradients1)
 				-- Gradient uses fury percentage (primary resource), not soul fragment count
 				-- Bar fill gradient not supported (different scale: stepped 1-6 vs fury 0-120)
-				if sfGradients.border then
-					sfOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, sfBorderOverride or cpBorderColor, sfGradients.border.color)
-				end
-				if sfGradients.background then
-					sfOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, sfBackgroundOverride or cpBackgroundColor, sfGradients.background.color)
-				end
+				local _, sfBorderCurve, sfBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("soulFragmentsBar"), sfBarColors, specSettings.overcap)
 
 				-- Update all 6 Soul Fragment nodes with positional coloring + indicator overrides
 				if barGroups.secondary then
@@ -1350,27 +1243,9 @@ local function UpdateResourceBar()
 							if sfBarOverride then
 								cpColor = sfBarOverride
 							end
-							TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
 
-							-- Border: gradient > flat indicator > default
-							if sfOvercapCurves.border then
-								local borderResult = UnitPowerPercent("player", TRB.Data.resource, true, sfOvercapCurves.border)
-								cpNode:SetBorderColorCurve(borderResult, Color:EvaluateEndCapCurve(cpNode, sfOvercapCurves.border))
-							else
-								cpNode:SetBorderColor(sfBorderOverride or cpBorderColor)
-							end
-
-							-- Background: gradient > flat indicator > default
-							if sfOvercapCurves.background then
-								local bgResult = UnitPowerPercent("player", TRB.Data.resource, true, sfOvercapCurves.background)
-								cpNode:SetBackgroundColorCurve(bgResult)
-							else
-								if sfBackgroundOverride then
-									cpNode:SetBackgroundColorFromString(sfBackgroundOverride)
-								else
-									cpNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-								end
-							end
+							-- Border and background: gradient > flat indicator > default
+							Bar:PaintCurvedNode(cpNode, nil, cpColor, sfBarColors.border, sfBarColors.background, nil, sfBorderCurve, sfBackgroundCurve, TRB.Data.resource)
 						end
 					end
 				end
@@ -1449,60 +1324,15 @@ local function UpdateResourceBar()
 
 				if primaryNode then
 					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ApplyNodeIndicators(primaryNode, "furyBar")
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdState.metamorphosis = metaActive
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.DemonHunter.DevourerSpells.thresholdSnowflakes)
-					
-					-- Find active gradient indicators (separate priority group, always override flat colors when active)
-					local furyGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "furyBar", scratch.barGradients1)
-
-					-- Read final colors from the color map (after flat indicator overrides)
-					barColor = furyBarColors.bar
-					barBorderColor = furyBarColors.border
-					barBackgroundColor = furyBarColors.background
 
 					Bar:ClearPrimaryPulse(barGroups)
-
-					-- Build gradient curves for targeted elements (gradient always wins over flat indicators)
-					local overcapCurves = scratch.overcapCurves3
-					wipe(overcapCurves)
-					if furyGradients.border then
-						overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, furyGradients.border.color)
-					end
-					if furyGradients.bar then
-						overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, furyGradients.bar.color)
-					end
-					if furyGradients.background then
-						overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, furyGradients.background.color)
-					end
-
-					-- Apply border
-					if overcapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-						primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-					else
-						primaryNode:SetBorderColor(barBorderColor)
-					end
-
-					-- Apply bar color
-					if overcapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-						primaryNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-					end
-
-					-- Apply background
-					if overcapCurves.background then
-						local bgColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-						primaryNode:SetBackgroundColorCurve(bgColorResult)
-					else
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
-
+					-- A gradient always wins over the flat indicators the color map holds.
+					Color:ApplyNodeGradientColors(primaryNode, "furyBar", furyBarColors, Color:GetResolvedGradients("furyBar"), TRB.Data.resource, specSettings.overcap)
 					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				end
 			end
@@ -1518,8 +1348,6 @@ local function UpdateResourceBar()
 					max = TRB.Data.character.maxResource2Value or 50
 				end
 				
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(specSettings.colors.comboPoints.background.color, true)
-				local cpBorderColor = specSettings.colors.comboPoints.border.color
 				local cpColor = specSettings.colors.comboPoints.base
 
 				-- Collapsing Star contextual base color (not an indicator)
@@ -1529,19 +1357,12 @@ local function UpdateResourceBar()
 
 				-- Flat indicator overrides for soul fragment elements (nil = use default)
 				local sfBarOverride = soulFragmentsIndicated.bar
-				local sfBorderOverride = soulFragmentsIndicated.border
-				local sfBackgroundOverride = soulFragmentsIndicated.background
+				local sfBarColors = scratch.sfBarColors3
+				sfBarColors.border = soulFragmentsIndicated.border or specSettings.colors.comboPoints.border.color
+				sfBarColors.background = soulFragmentsIndicated.background or specSettings.colors.comboPoints.background.color
 
-				-- Build gradient curves for soul fragment targets (border/background only, uses fury scale)
-				local sfOvercapCurves = scratch.sfOvercapCurves2
-				wipe(sfOvercapCurves)
-				local sfGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "soulFragmentsBar", scratch.barGradients1)
-				if sfGradients.border then
-					sfOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, sfBorderOverride or cpBorderColor, sfGradients.border.color)
-				end
-				if sfGradients.background then
-					sfOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, sfBackgroundOverride or specSettings.colors.comboPoints.background.color, sfGradients.background.color)
-				end
+				-- Gradients reach the border and background only, and use the fury scale
+				local _, sfBorderCurve, sfBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("soulFragmentsBar"), sfBarColors, specSettings.overcap)
 
 				-- Apply final fill color (indicator > contextual base > default)
 				if sfBarOverride then cpColor = sfBarOverride end
@@ -1557,28 +1378,8 @@ local function UpdateResourceBar()
 						local expectedValue = math.min(current, max)
 						sfNode:SetValue(expectedValue, false)
 
-						-- Border: gradient > flat indicator > default
-						if sfOvercapCurves.border then
-							local borderResult = UnitPowerPercent("player", TRB.Data.resource, true, sfOvercapCurves.border)
-							sfNode:SetBorderColorCurve(borderResult, Color:EvaluateEndCapCurve(sfNode, sfOvercapCurves.border))
-						else
-							sfNode:SetBorderColor(sfBorderOverride or cpBorderColor)
-						end
-
-						TRB.Functions.Color:ApplyFillColor(sfNode, cpColor)
-
-						-- Background: gradient > flat indicator > default
-						if sfOvercapCurves.background then
-							local bgResult = UnitPowerPercent("player", TRB.Data.resource, true, sfOvercapCurves.background)
-							sfNode:SetBackgroundColorCurve(bgResult)
-						else
-							if sfBackgroundOverride then
-								sfNode:SetBackgroundColorFromString(sfBackgroundOverride)
-							else
-								sfNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-							end
-						end
-						Bar:ApplyNodeIndicators(sfNode, "soulFragmentsBar")
+						-- Border and background: gradient > flat indicator > default
+						Bar:PaintCurvedNode(sfNode, "soulFragmentsBar", cpColor, sfBarColors.border, sfBarColors.background, nil, sfBorderCurve, sfBackgroundCurve, TRB.Data.resource)
 						
 						-- Collapsing Star threshold (only visible when buff is active)
 						local thresholds = sfNode:GetThresholds()

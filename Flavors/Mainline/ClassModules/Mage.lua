@@ -1375,8 +1375,6 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 		return
 	end
 
-	local backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha = Color:GetRGBAFromString(barColors.background, true)
-
 	local stackThreshold = TRB.Data.character.shatterStackThreshold or spells.shatter.attributes.stackThreshold
 	local thresholdEnabled = shatterColors.threshold ~= nil and shatterColors.threshold.enabled == true
 
@@ -1403,10 +1401,7 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 			if shatterNode and chargeMax ~= nil then
 				-- At the node's own scale, a plain count fills the same way a secret one does.
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.shatter[x], shatterNode, shatterStacks, chargeMax)
-				Color:ApplyFillColor(shatterNode, barColors.bar)
-				Bar:ApplyNodeIndicators(shatterNode, "shatterBar")
-				shatterNode:SetBorderColor(barColors.border)
-				shatterNode:SetBackgroundColor(backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha)
+				Bar:PaintNode(shatterNode, "shatterBar", barColors.bar, barColors.border, barColors.background)
 				UpdateShatterChargeColors(shatterNode, chargeMin, chargeMax, shatterStacks, barColors, shatterColors, stackThreshold or 0, thresholdEnabled, fillIndicated, rangeTexture)
 			end
 		end
@@ -1427,10 +1422,7 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 				fillColor = shatterColors.threshold
 			end
 
-			Color:ApplyFillColor(shatterNode, fillColor)
-			Bar:ApplyNodeIndicators(shatterNode, "shatterBar")
-			shatterNode:SetBorderColor(barColors.border)
-			shatterNode:SetBackgroundColor(backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha)
+			Bar:PaintNode(shatterNode, "shatterBar", fillColor, barColors.border, barColors.background)
 		end
 	end
 end
@@ -1476,10 +1468,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 	local stacks = snapshotData.attributes.arcaneSalvoStacks or 0
 	Bar:SetBarNodeValue(specCacheSettings, "arcaneSalvo", node, stacks, maxStacks)
 
-	node:SetBorderColor(barColors.border)
-	Color:ApplyFillColor(node, barColors.bar)
-	node:SetBackgroundColorFromString(barColors.background)
-	Bar:ApplyNodeIndicators(node, "arcaneSalvo")
+	Bar:PaintNode(node, "arcaneSalvo", barColors.bar, barColors.border, barColors.background)
 
 	-- Ascending order, so a higher range's gate is levelled above the ones below it.
 	wipe(arcaneSalvoActiveRanges)
@@ -1701,10 +1690,7 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1712,7 +1698,6 @@ local function UpdateResourceBar()
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
 				local currentCharges = snapshotData.attributes.resource2 or 0
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(arcaneChargesBarColors.background, true)
 				for x = 1, TRB.Data.character.maxResource2 do
 					local cpColor = specSettings.colors.comboPoints.base
 					local filled = currentCharges >= x
@@ -1734,10 +1719,7 @@ local function UpdateResourceBar()
 						local chargeNode = barGroups.secondary:GetNode(x)
 						if chargeNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chargeNode, filled and 1 or 0, 1)
-							Bar:ApplyNodeIndicators(chargeNode, "arcaneChargesBar")
-							chargeNode:SetBorderColor(arcaneChargesBarColors.border)
-							TRB.Functions.Color:ApplyFillColor(chargeNode, cpColor)
-							chargeNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
+							Bar:PaintNode(chargeNode, "arcaneChargesBar", cpColor, arcaneChargesBarColors.border, arcaneChargesBarColors.background)
 						end
 					end
 				end
@@ -1843,10 +1825,7 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1896,13 +1875,10 @@ local function UpdateResourceBar()
 								-- An indicator on the fill wins over each charge's own color.
 								local fillColor = fireBlastBarTargets.bar and fireBlastBarColors.bar
 									or (fireBlastColors.nodeColors and fireBlastColors.nodeColors[nodeKeys.charge[x]])
-								if fillColor then
-									TRB.Functions.Color:ApplyFillColor(chargeNode, fillColor)
-								end
-								chargeNode:SetBorderColor(fireBlastBarColors.border)
-								chargeNode:SetBackgroundColorFromString(fireBlastBarColors.background)
+								Bar:PaintNode(chargeNode, "fireBlastChargesBar", fillColor or false, fireBlastBarColors.border, fireBlastBarColors.background)
+							else
+								Bar:PaintNode(chargeNode, "fireBlastChargesBar", false, false, false)
 							end
-							Bar:ApplyNodeIndicators(chargeNode, "fireBlastChargesBar")
 						end
 					end
 				end
@@ -1987,10 +1963,7 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -2000,7 +1973,6 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentIcicles = snapshots[spells.icicles.id].buff.applications or 0
 				local maxIcicles = spells.icicles.maxStacks
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(iciclesBarColors.background, true)
 				for x = 1, maxIcicles do
 					local cpColor = specSettings.colors.comboPoints.base
 					local filled = currentIcicles >= x
@@ -2022,10 +1994,7 @@ local function UpdateResourceBar()
 						local icicleNode = barGroups.secondary:GetNode(x)
 						if icicleNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], icicleNode, filled and 1 or 0, 1)
-							Bar:ApplyNodeIndicators(icicleNode, "iciclesBar")
-							icicleNode:SetBorderColor(iciclesBarColors.border)
-							TRB.Functions.Color:ApplyFillColor(icicleNode, cpColor)
-							icicleNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
+							Bar:PaintNode(icicleNode, "iciclesBar", cpColor, iciclesBarColors.border, iciclesBarColors.background)
 						end
 					end
 				end
