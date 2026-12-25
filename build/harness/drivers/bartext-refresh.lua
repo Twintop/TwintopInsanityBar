@@ -4,7 +4,7 @@ local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
 -- What the stubbed APIs answer from.
-local world = { now = 1000, playerCast = nil, pet = false, health = 100000, speed = 0 }
+local world = { now = 1000, playerCast = nil, pet = false, health = 100000, speed = 0, power = 0, points = 0 }
 
 local hooks = {}
 
@@ -25,6 +25,10 @@ function hooks.afterInstall(ctx)
 	G.UnitIsDead = function() return false end
 	G.UnitHealth = function(unit) return unit == "pet" and 4000 or world.health end
 	G.UnitHealthMax = function(unit) return unit == "pet" and 5000 or 200000 end
+	-- As Rage and Soul Shards do, a power reads ten times its display value when it's asked for unmodified.
+	G.UnitPower = function(_, powerType, unmodified)
+		return (powerType == G.Enum.PowerType.ComboPoints and world.points or world.power) * (unmodified and 10 or 1)
+	end
 	G.UnitGetTotalAbsorbs = function() return 1500 end
 	G.UnitGetIncomingHeals = function() return 2500 end
 	G.UnitGetTotalHealAbsorbs = function() return 3500 end
@@ -404,6 +408,107 @@ function hooks.afterEvents(ctx)
 			check(barKey .. " hiding takes it off", Skyriding:IsRendering() == false)
 		end
 	end
+
+	-- The resource: a power event drops its strings, and each is built once, by the first reader that wants it.
+	local Character = TRB.Functions.Character
+	local CurveMemo = TRB.Functions.CurveMemo
+	local builds = 0
+	local abbreviate, breakUp = desktop.AbbreviateNumbers, desktop.BreakUpLargeNumbers
+	desktop.AbbreviateNumbers = function(...)
+		builds = builds + 1
+		return abbreviate(...)
+	end
+	desktop.BreakUpLargeNumbers = function(value) return "whole " .. tostring(value) end
+	local percentAsked = nil
+	local readPercent = desktop.UnitPowerPercent
+	desktop.UnitPowerPercent = function(unit, powerType, unmodified, curve)
+		if curve == desktop.CurveConstants.ScaleTo100 then
+			percentAsked = unit .. " " .. tostring(powerType == TRB.Data.resource) .. " " .. tostring(unmodified)
+		end
+		return readPercent(unit, powerType, unmodified, curve)
+	end
+	---@param power number
+	---@param event string?
+	local function PowerEvent(power, event)
+		world.power = power
+		stubs.fireEvents((event or "UNIT_POWER_FREQUENT") .. ":player;" .. tostring(TRB.Data.resourceToken), ctx.addonName)
+	end
+	---@return string
+	local function Strings()
+		return tostring(formatted.resource) .. " " .. tostring(formatted.resourceAbbrev) .. " " .. tostring(formatted.resourcePercent)
+	end
+	local unread = TRB.Classes.SnapshotData:New().formatted
+	check("before the first read of the resource its text is empty", unread.resource == nil and unread.resourceAbbrev == nil and unread.resourcePercent == nil
+		and unread.resource2 == nil)
+	PowerEvent(40)
+	check("a power event reads the resource", attributes.resource == 400 and attributes.resourceModified == 40, attributes.resource)
+	check("and builds none of its strings", builds == 0 and rawget(formatted, "resource") == nil and rawget(formatted, "resourceAbbrev") == nil
+		and rawget(formatted, "resourcePercent") == nil, builds)
+	local resourceIndex = Add(Entry("r", "$resource"))
+	Pass()
+	check("an entry showing the resource draws it", Reads(resourceIndex, "40|r"), Text(resourceIndex))
+	PowerEvent(41)
+	builds = 0
+	Pass()
+	check("and follows a power event", Reads(resourceIndex, "41|r") and builds <= 1, Text(resourceIndex) .. " " .. builds)
+	builds = 0
+	Pass()
+	check("a pass with no power event builds nothing", builds == 0, builds)
+	PowerEvent(42, "UNIT_POWER_UPDATE")
+	-- Druid writes the attributes again after its own events, and the text keeps to the shared read.
+	attributes.resource, attributes.resourceModified = 990, 99
+	check("the strings are the power event's own", Strings() == "42 42 42.0", Strings())
+	check("with the percent of the player's unmodified resource", percentAsked == "player true true", percentAsked)
+	builds = 0
+	check("and are kept", Strings() == "42 42 42.0" and builds == 0, builds)
+	settings.precision = settings.precision or {}
+	local manaPrecision = settings.precision.mana
+	settings.precision.mana = 3
+	Character:RecomputeFormattedValues()
+	check("a changed precision builds the percent again", Strings() == "42 42 42.000", Strings())
+	settings.precision.mana = 0
+	Character:RecomputeFormattedValues()
+	check("with no decimals too", Strings() == "42 42 42", Strings())
+	settings.precision.mana = nil
+	Character:RecomputeFormattedValues()
+	check("and with one when none is set", Strings() == "42 42 42.0", Strings())
+	settings.precision.mana = manaPrecision
+	local core = TRB.Data.settings.core
+	local abbreviation = core.numberAbbreviation
+	core.numberAbbreviation = false
+	Character:RecomputeFormattedValues()
+	check("turning abbreviation off builds the whole number", formatted.resourceAbbrev == "whole 42", formatted.resourceAbbrev)
+	core.numberAbbreviation = abbreviation
+	Character:RecomputeFormattedValues()
+	check("and turning it on the short one", formatted.resourceAbbrev == "42", formatted.resourceAbbrev)
+	desktop.BreakUpLargeNumbers = breakUp
+	-- Inside the tick a percent is kept until the next power event.
+	CurveMemo:SetActive(true)
+	PowerEvent(60)
+	check("a tick's percent follows the event before it", formatted.resourcePercent == "60.0", formatted.resourcePercent)
+	PowerEvent(75)
+	check("and the next event", formatted.resourcePercent == "75.0", formatted.resourcePercent)
+	CurveMemo:SetActive(false)
+	desktop.UnitPowerPercent = readPercent
+
+	local resource2, resource2Token = TRB.Data.resource2, TRB.Data.resource2Token
+	TRB.Data.resource2, TRB.Data.resource2Token = desktop.Enum.PowerType.ComboPoints, "COMBO_POINTS"
+	world.points = 3
+	PowerEvent(75)
+	check("a second resource reads with the first", attributes.resource2 == 3 and attributes.resource2Modified == 30 and formatted.resource2 == "30", formatted.resource2)
+	world.points = 4
+	check("and holds between events", formatted.resource2 == "30", formatted.resource2)
+	stubs.fireEvents("UNIT_POWER_UPDATE:player;COMBO_POINTS", ctx.addonName)
+	check("and follows its own", formatted.resource2 == "40", formatted.resource2)
+	for _, kind in ipairs({ "SPELL", "CUSTOM" }) do
+		TRB.Data.resource2, attributes.resource2, attributes.resource2Modified, world.points = kind, 7, 8, 5
+		PowerEvent(75)
+		check("a " .. kind .. " second resource is left to its own module", attributes.resource2 == 7 and attributes.resource2Modified == 8 and formatted.resource2 == "40",
+			formatted.resource2)
+	end
+	TRB.Data.resource2, TRB.Data.resource2Token = resource2, resource2Token
+	list[resourceIndex].enabled = false
+	TRB.Data.activeVariables = nil
 
 	-- What the resource bar's casting amount reads as for other addons.
 	local casting = TRB.Data.snapshotData.casting

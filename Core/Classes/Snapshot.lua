@@ -9,7 +9,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field public casting TRB.Classes.SnapshotCasting
 ---@field public audio table
 ---@field public attributes table
----@field public formatted TRB.Classes.SnapshotFormatted Pre-formatted display strings, populated at event time
+---@field public formatted TRB.Classes.SnapshotFormatted # Display strings, formatted at event time or, for the resource, on the first read after one
 TRB.Classes.SnapshotData = {}
 TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 
@@ -26,7 +26,69 @@ TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 
 ---@class TRB.Classes.SnapshotFormatted
 ---@field public additionalPower table<string, TRB.Classes.AdditionalPowerValues> # Keyed by power token, e.g. "MANA"
+---@field public resource string? # This and the next three are built on their first read after a power event; see resourceBuilders
+---@field public resourceAbbrev string?
+---@field public resourcePercent string? # Scaled to 100 at the mana precision
+---@field public resource2 string?
+---@field public resourceValue any # The resource as the last power event read it, which may be secret
+---@field public resourceType integer? # The power type it was read from
+---@field public hasResource boolean? # Whether one was read
+---@field public resource2Value any # The secondary resource as the last power event read it, which may be secret
+---@field public hasResource2 boolean?
 ---@field [string] string|number|boolean
+
+-- Inside the 20Hz tick this reuses the player's curve results until the next power event (CurveMemo.lua).
+local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
+-- The percent's "%.Nf" string, rebuilt only when the precision changes.
+local percentFormat, percentPrecision = nil, nil
+
+-- How each resource string is built from what Character:UpdateResourceValues stored.
+---@type table<string, fun(formatted: TRB.Classes.SnapshotFormatted): string?>
+local resourceBuilders = {
+	resource = function(formatted)
+		if formatted.hasResource then
+			return string.format("%s", formatted.resourceValue)
+		end
+	end,
+	resourceAbbrev = function(formatted)
+		if formatted.hasResource then
+			return TRB.Functions.String:ConvertToAbbreviatedNumber(formatted.resourceValue)
+		end
+	end,
+	-- Every reader is a mana specialization, whose text uses the mana precision.
+	resourcePercent = function(formatted)
+		if not formatted.hasResource then
+			return
+		end
+		local precision = 1
+		local entry = TRB.Data.specCache ~= nil and TRB.Data.specCache[TRB.Data.character.compositeKey] or nil
+		if entry ~= nil and entry.settings ~= nil and entry.settings.precision ~= nil then
+			precision = entry.settings.precision.mana or 1
+		end
+		if precision ~= percentPrecision then
+			percentFormat, percentPrecision = "%." .. precision .. "f", precision
+		end
+		return string.format(percentFormat, UnitPowerPercent("player", formatted.resourceType, true, CurveConstants.ScaleTo100))
+	end,
+	resource2 = function(formatted)
+		if formatted.hasResource2 then
+			return string.format("%s", formatted.resource2Value)
+		end
+	end,
+}
+
+-- A power event clears the resource strings, so each is built once, by the first reader that wants it.
+local formattedMeta = {
+	__index = function(formatted, key)
+		local build = resourceBuilders[key]
+		if build == nil then
+			return nil
+		end
+		local text = build(formatted)
+		formatted[key] = text
+		return text
+	end
+}
 
 ---Creates a new SnapshotData object
 ---@param attributes table? # Custom attributes to be tracked
@@ -43,10 +105,10 @@ function TRB.Classes.SnapshotData:New(attributes)
 	self.audio = {}
 	self.attributes = attributes or {}
 	self.attributes.resource = self.attributes.resource or 0
-	---Pre-formatted display strings, populated at event time so the render tick
-	---can copy them into lookup[] without redoing expensive string.format / number
-	---abbreviation work.  Keys mirror the lookup variable names minus the "$" prefix.
-	self.formatted = { additionalPower = {} }
+	---Display strings, kept from one event to the next so the render tick can copy them
+	---into lookup[] without redoing expensive string.format / number abbreviation work.
+	---Keys mirror the lookup variable names minus the "$" prefix.
+	self.formatted = setmetatable({ additionalPower = {} }, formattedMeta)
 
 	return self
 end
