@@ -1,4 +1,5 @@
--- Checks the bar text engine (RenderBarTextEntry) renders exactly what the legacy resolver (GetReturnText) does.
+-- Checks the bar text engine (RenderBarTextEntry) and a whole bar text pass render exactly what the legacy resolver
+-- (GetReturnText) does.
 local desktop = _G --[[@as table<string, any>]]
 local os, debug = desktop.os, desktop.debug
 local parity = desktop.require("drivers.parity")
@@ -264,6 +265,88 @@ function hooks.afterEvents(ctx)
 	check(string.format("engine matches legacy on %d renders of %d texts", renders, #ordered), mismatches == 0, mismatches .. " differ")
 	check("an unforced render with nothing changed skips", skipFailures == 0, skipFailures .. " rendered")
 	check("an unforced render after a change shows what legacy shows", staleFailures == 0, staleFailures .. " stale")
+
+	-- A whole pass, which looks only at the conditions and the values of what shows. The draws change a few values each.
+	local cache = TRB.Functions.Character:GetActiveSpecCache()
+	local settings = cache ~= nil and cache.settings or nil
+	local barGroups = TRB.Frames.barGroups
+	if settings == nil or settings.displayText == nil or barGroups == nil then
+		check("the specialization has bar text", false)
+		return failures
+	end
+	BarText.RefreshLookupDataBase = function() end
+	TRB.Functions.RefreshLookupData = function() end
+	TRB.Functions.Threshold.UpdateCustomThresholdLines = function() end
+	local entries = {}
+	for i, text in ipairs(ordered) do
+		local entry = TRB.Functions.Settings:LoadDefaultOtherBarTextSettings("UIParent", tostring(i), A, "CENTER", 12, true)
+		entry.text = text
+		entries[i] = entry
+	end
+	settings.displayText.barText = entries
+	TRB.Data.activeVariables = nil
+	BarText:CreateBarTextFrames()
+	local allVars, seenVars = {}, {}
+	for _, text in ipairs(ordered) do
+		for token in string.gmatch(text, "[%$#][%w_]+") do
+			if not seenVars[token] then
+				seenVars[token] = true
+				allVars[#allVars + 1] = token
+			end
+		end
+	end
+	local default = settings.displayText.default and settings.displayText.default.color
+	local prefix = "|c" .. (type(default) == "table" and default.color or default or "FFFFFFFF")
+	local drawn, stale = 0, 0
+	for draw = 1, DRAWS do
+		local changes = draw == 1 and #allVars or Next(6)
+		for n = 1, changes do
+			local var = draw == 1 and allVars[n] or allVars[Next(#allVars)]
+			logic[var] = logicValues[Next(#logicValues)]
+			lookup[var] = lookupValues[Next(#lookupValues)]
+			validatorAnswers[var] = Next(2) == 1
+		end
+		TRB.Data.lookupDirty = true
+		BarText:UpdateResourceBarText(settings, true)
+		for i, text in ipairs(ordered) do
+			local okL, outL = Legacy(text, prefix)
+			drawn = drawn + 1
+			local shows = TRB.Frames.textFrames[i].font:GetText()
+			if okL and shows ~= outL then
+				stale = stale + 1
+				Report("pass", text, string.format("draw %d legacy=%s shows=%s", draw, tostring(outL), tostring(shows)))
+			end
+		end
+	end
+	check(string.format("a pass shows what legacy shows, over %d draws of %d texts", drawn, #ordered), stale == 0, stale .. " differ")
+
+	-- Bar text finds the main bar and the health bar itself, so every class has to answer the same for them.
+	local function SetShown(barGroup, groupShown, nodeShown)
+		if groupShown then
+			barGroup:Show()
+		else
+			barGroup:Hide()
+		end
+		if nodeShown then
+			barGroup:GetNode(1):Show()
+		else
+			barGroup:GetNode(1):Hide()
+		end
+	end
+	for _, name in ipairs({ "Resource", "ResourceBar", "HealthBar" }) do
+		local barGroup = name == "HealthBar" and barGroups.health or barGroups.primary
+		local same = barGroup ~= nil
+		for state = 0, 3 do
+			if barGroup ~= nil then
+				SetShown(barGroup, state % 2 == 1, state >= 2)
+			end
+			local frame, isEnabled, isVisible = Class:GetBarTextFrame(name)
+			local anchorFrame, anchorEnabled, anchorVisible = BarText:GetAnchorFrame(name)
+			same = same and frame ~= nil and frame == anchorFrame and isEnabled == anchorEnabled
+				and (isVisible and true or false) == (anchorVisible and true or false)
+		end
+		check("the class resolves " .. name .. " as bar text does", same)
+	end
 	return failures
 end
 

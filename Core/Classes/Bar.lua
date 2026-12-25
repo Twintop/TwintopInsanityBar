@@ -780,13 +780,19 @@ end
 ---Shows the node. Alpha is managed by the parent BarGroup's visibility/fade system.
 function TRB.Classes.BarNode:Show()
 	self.frame:Show()
-	self.isVisible = true
+	if not self.isVisible then
+		self.isVisible = true
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 end
 
 ---Hides the node
 function TRB.Classes.BarNode:Hide()
 	self.frame:Hide()
-	self.isVisible = false
+	if self.isVisible then
+		self.isVisible = false
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 	if self.group ~= nil then
 		self.group.hideVersion = self.group.hideVersion + 1
 	end
@@ -1337,7 +1343,7 @@ end
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
 TRB.Classes.BarGroup = {}
 TRB.Classes.BarGroup.__index = TRB.Classes.BarGroup
--- Bumped whenever a group shows or hides, so bar text sorts its anchors by visible group only then.
+-- Bumped whenever a group, a node, or a refilling charge's fill shows or hides, so bar text asks what shows only then.
 TRB.Classes.BarGroup.visibilityVersion = 0
 
 ---Creates a new BarGroup
@@ -2261,6 +2267,7 @@ function TRB.Classes.BarGroup:SetChargeRechargeDuration(durationObject)
 	-- else marks it when this frame appears, so the text would stay hidden until an unrelated event did.
 	if tracker.shown ~= shouldShow then
 		tracker.shown = shouldShow
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
 		if not shouldShow then
 			for _, fill in ipairs(tracker.fills) do
 				fill.boundDuration = nil
