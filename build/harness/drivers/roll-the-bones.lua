@@ -7,7 +7,7 @@ local parity = desktop.require("drivers.parity")
 local hooks = {}
 local ROLL_THE_BONES = 1214909
 local ONE_OF_A_KIND, DOUBLE_TROUBLE, TRIPLE_THREAT, JACKPOT = 1214933, 1214934, 1214935, 1214937
-local BASE, BAD, GOOD, ENDING, JACKPOT_COLOR = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456", "FF654321"
+local BASE, BAD, GOOD, ENDING, JACKPOT_COLOR, DOUBLE_COLOR = "FFFFD300", "FFFF8888", "FF00FF00", "FF123456", "FF654321", "FFABCDEF"
 
 -- The test clock and the border colors a draw painted.
 local drv = { now = 1000, borders = {} }
@@ -42,11 +42,6 @@ function hooks.afterEvents(ctx)
 			errors = errors + 1
 		end
 	end
-	if not IsLiveRogue(ctx) then
-		local attributes = TRB.Data.snapshotData ~= nil and TRB.Data.snapshotData.attributes or nil
-		check("only a Live Outlaw Rogue tracks a Roll the Bones outcome", attributes == nil or attributes.rollTheBonesLevel == nil)
-		return errors
-	end
 	local function try(label, fn)
 		local ok, err = xpcall(fn, function(e) return debug.traceback(tostring(e), 2) end)
 		if not ok then
@@ -66,6 +61,10 @@ function hooks.afterEvents(ctx)
 		end
 	end
 	check("the deferred setup finishes", TRB.Details.addonData.optionsPanelFinished == true)
+	if not IsLiveRogue(ctx) then
+		check("only a Live Outlaw Rogue tracks a Roll the Bones outcome", TRB.Data.snapshotData ~= nil and TRB.Data.snapshotData.attributes.rollTheBonesLevel == nil)
+		return errors
+	end
 	-- The login's render transition runs on the stubs' wall clock and would skip the draws.
 	TRB.Functions.Bar.IsRenderTransitionActive = function() return false end
 
@@ -82,6 +81,7 @@ function hooks.afterEvents(ctx)
 		and rows.tripleThreat.targets.energyBar.border == true and rows.tripleThreat.color == GOOD
 		and rows.jackpot.targets.energyBar.border == true and rows.jackpot.color == GOOD
 		and rows.doubleTrouble.targets.energyBar.border == false and rows.rollTheBonesEnd.targets.energyBar.border == false)
+	check("and the two that color nothing start off, as every such row does", rows.doubleTrouble.enabled == false and rows.rollTheBonesEnd.enabled == false)
 	check("Ending defaults to 2 GCDs", spec.endOf.rollTheBones.mode == "gcd" and spec.endOf.rollTheBones.gcdsMax == 2)
 	check("the old good and bad border colors are gone", spec.colors.bar.borderRtbGood == nil and spec.colors.bar.borderRtbBad == nil)
 
@@ -118,13 +118,29 @@ function hooks.afterEvents(ctx)
 	check("from its own row, not Triple Threat's", Border(0, JACKPOT_COLOR))
 	Roll(TRIPLE_THREAT)
 	check("and Triple Threat from its own", Border(0, GOOD))
-	Roll(JACKPOT)
+	---Colors the Energy border with a row, or leaves it alone, as choosing a target in the options does.
+	local function SetTarget(key, isTargeted)
+		rows[key].enabled = isTargeted
+		rows[key].targets.energyBar.border = isTargeted
+		TRB.Functions.Color:InvalidateIndicatorPass()
+	end
+	rows.doubleTrouble.color = DOUBLE_COLOR
+	SetTarget("doubleTrouble", true)
+	Roll(DOUBLE_TROUBLE)
+	check("Double Trouble paints its own color once it has a target", Border(0, DOUBLE_COLOR))
+	for _, outcome in ipairs({ { ONE_OF_A_KIND, "oneOfAKind" }, { DOUBLE_TROUBLE, "doubleTrouble" }, { TRIPLE_THREAT, "tripleThreat" }, { JACKPOT, "jackpot" } }) do
+		Roll(outcome[1])
+		SetTarget(outcome[2], false)
+		check("no other outcome's row is on with " .. outcome[2], Border(0, BASE))
+		SetTarget(outcome[2], true)
+	end
 
 	rows.rollTheBonesEnd.color = ENDING
-	rows.rollTheBonesEnd.targets.energyBar.border = true
-	TRB.Functions.Color:InvalidateIndicatorPass()
+	SetTarget("rollTheBonesEnd", true)
+	-- Unlike the window in seconds below, so neither can stand in for the other.
+	attributes.gcdDuration = 1
 	local gcdWindow = TRB.Functions.Character:GetCurrentGCDTime() * 2
-	check("the GCD window has a length", gcdWindow > 0 and gcdWindow < 20)
+	check("the GCD window has a length", gcdWindow == 2)
 	check("counted in GCDs, Ending stays off outside its window", Border(29 - gcdWindow, JACKPOT_COLOR))
 	check("and turns on inside it", Border(1, ENDING))
 	Roll(JACKPOT)

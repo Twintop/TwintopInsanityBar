@@ -551,7 +551,7 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 							color = "FFFF0000",
 							color2 = "FFFF0000",
 							gradientDirection = "disabled",
-							enabled = true,
+							enabled = false,
 							targets = {
 								energyBar = { bar = false, border = false, background = false },
 								comboPointsBar = { bar = false, border = false, background = false }
@@ -581,7 +581,7 @@ local function OutlawLoadDefaultSettings(includeBarText, classic)
 							color = "FFFFFF00",
 							color2 = "FFFFFF00",
 							gradientDirection = "disabled",
-							enabled = true,
+							enabled = false,
 							targets = {
 								energyBar = { bar = false, border = false, background = false },
 								comboPointsBar = { bar = false, border = false, background = false }
