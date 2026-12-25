@@ -35,6 +35,12 @@ TRB.Functions = TRB.Functions or {}
 ---@field private _renderedBarSettings table? # Settings the icon and shield were last asserted from
 ---@field private _renderedActiveAlpha number?
 ---@field private _nextStageTime number? # GetTime() a single-color empower next changes stage color
+---@field private _steadyGroup TRB.Classes.BarGroup? # The group on screen while frames between ticks have nothing to do; see SetSteady
+---@field private _steadyUntil number # GetTime() until which that holds
+---@field private _restingEpoch integer? # The node's valueEpoch when the idle bar was last put to rest
+---@field private _restingHideVersion integer? # Group hideVersion then
+---@field private _restingAlpha number?
+---@field private _restingIcon boolean?
 local CastbarRenderer = {}
 CastbarRenderer.__index = CastbarRenderer
 
@@ -44,6 +50,9 @@ CastbarRenderer.__index = CastbarRenderer
 -- runs each frame, so nothing visibly lags. Events that change visibility (cast start/stop, spec/settings
 -- change, vehicle enter/exit) re-assert immediately through their own paths regardless of this accumulator.
 local VISIBILITY_THROTTLE = 0.05
+
+-- Seconds past its end a cast stays up waiting for its own STOP event before the updater ends it.
+local MISSED_STOP_GRACE = 0.25
 
 ---Creates the renderer for one unit's cast bar. Its updater frame drives the fill and self-healing
 ---visibility while the bar is on screen, and parks once idle.
@@ -984,39 +993,29 @@ local function ApplyStateFillColor(node, colors, model, barSettings, indicatorKe
 	Color:ApplyFillColor(node, entry)
 end
 
----Applies the border and background colors for the current cast. A flat indicator targeting either one wins;
----failing that the border falls back to the uninterruptible border while the cast can't be interrupted, then
----to the configured colors. Whatever color that settles on, a gradient (secret-value) indicator targeting
----the element then turns it into a resource-threshold curve.
----Unlike the resource bars, the cast bar has no per-frame color push of its own -- its border/background
----are otherwise only set by ApplyCustomBarGroupsAppearance on a settings change -- so this is what lets an
----indicator (or an uninterruptible cast) recolor it while it is on screen. The setters cache, so calling
----this every frame costs nothing when the color hasn't moved.
+---Applies the border and background colors, End Cap, and glows for the current cast, or returns at once while the bar
+---still wears them. An indicator on the border wins over the uninterruptible border, and that over the configured one.
 ---@param node TRB.Classes.BarNode
 ---@param colors table?
 ---@param model TRB.Classes.Castbar? # Omitted for the idle bar, which is never uninterruptible
+---@param indicatorKey string
 local function ApplyBorderAndBackgroundColor(node, colors, model, indicatorKey)
 	if colors == nil then return end
-	local Color = TRB.Functions.Color
-	local indicators = Color:GetResolvedIndicators(indicatorKey)
+	local isUninterruptible = model ~= nil and model.notInterruptible and model.state ~= "empower"
+	local Bar = TRB.Functions.Bar
+	if node.paintedUninterruptible == isUninterruptible and Bar:IsSharedPaintHeld(node, colors) then
+		return
+	end
+	node.paintedUninterruptible = isUninterruptible
 
-	local border = indicators and indicators.border
-	if border == nil and model ~= nil and model.notInterruptible and model.state ~= "empower"
-		and colors.uninterruptibleBorder then
+	local border = nil
+	if isUninterruptible and colors.uninterruptibleBorder then
 		border = colors.uninterruptibleBorder.color
 	end
 	if border == nil and colors.border then
 		border = colors.border.color
 	end
-	Color:ApplyResolvedBorderOrBackground(node, indicatorKey, "border", border)
-
-	local background = indicators and indicators.background
-	if background == nil and colors.background then
-		background = colors.background.color
-	end
-	Color:ApplyResolvedBorderOrBackground(node, indicatorKey, "background", background)
-	Color:ApplyResolvedEndCap(node, indicatorKey)
-	TRB.Functions.Glow:ApplyIndicatorGlow(node, indicatorKey)
+	Bar:PaintSharedNode(node, indicatorKey, colors, false, border, colors.background and colors.background.color)
 end
 
 ---Paints each empower level's segment across its whole stage span, between the lines PlaceLine draws. The
@@ -1272,8 +1271,6 @@ function CastbarRenderer:ApplyVisibleState(group, node, colors, model, barSettin
 		self._renderedDurationVersion = model.durationObjectVersion
 		node:SetTimerDuration(model.durationObject, Enum.StatusBarInterpolation.Immediate, model:GetTimerDirection())
 	end
-	-- Not version-gated: a gradient indicator is a curve over a secret resource value, so its color moves
-	-- with the resource, not with the indicator flipping on and off.
 	ApplyBorderAndBackgroundColor(node, colors, model, self.barKey)
 	-- A secret spell id never resolves, so its cast texture goes through the raw setter, which skips the ~= memo.
 	if not steady and barSettings ~= nil and barSettings.icon ~= nil and barSettings.icon.enabled then
@@ -1371,15 +1368,22 @@ local function ApplyHiddenState(group)
 end
 
 ---Applies the idle (no active cast) visible state: empty fill, no overlays, resting at idleAlpha.
----Used for Always Show and non-zero inactive alpha; re-asserted per frame so it self-heals after
----render transitions the same way the active render does. The border/background still track their
----indicators here -- the bar is on screen, so an indicator targeting it should show.
+---Used for Always Show and non-zero inactive alpha; run on every tick, so it heals after render
+---transitions the way the active render does. The border/background still track their indicators
+---here -- the bar is on screen, so an indicator targeting it should show.
 ---@param group TRB.Classes.BarGroup
 ---@param node TRB.Classes.BarNode
 ---@param idleAlpha number # 0..1
 ---@param colors table?
 ---@param barSettings table? # Castbar settings; decides whether the icon strip shows its placeholder
 function CastbarRenderer:ApplyIdleState(group, node, idleAlpha, colors, barSettings)
+	local hasIcon = barSettings ~= nil and barSettings.icon ~= nil and barSettings.icon.enabled == true
+	-- Nothing has written to the fill, hidden the bar, or set its alpha since it was put to rest.
+	if self._restingEpoch == node.valueEpoch and self._restingHideVersion == group.hideVersion
+		and self._restingAlpha == idleAlpha and self._restingIcon == hasIcon then
+		ApplyBorderAndBackgroundColor(node, colors, nil, self.barKey)
+		return
+	end
 	if self._renderedFrame ~= nil then
 		self._renderedFrame = nil
 		self._renderedIndicatorVersion = nil
@@ -1397,7 +1401,7 @@ function CastbarRenderer:ApplyIdleState(group, node, idleAlpha, colors, barSetti
 	node:SetValue(0)
 	-- No art to show, but the strip stays claimed by the layout: fill it with the empty frame rather than
 	-- leaving a hole. Clearing the texture also stops a layout rebuild resurrecting the last cast's icon.
-	if barSettings ~= nil and barSettings.icon ~= nil and barSettings.icon.enabled then
+	if hasIcon then
 		node:ShowIconPlaceholder()
 	else
 		node:SetIconTexture(nil)
@@ -1415,6 +1419,8 @@ function CastbarRenderer:ApplyIdleState(group, node, idleAlpha, colors, barSetti
 	node:Show()
 	group.containerFrame:SetAlpha(idleAlpha)
 	group.healedHideVersion = group.hideVersion
+	self._restingEpoch, self._restingHideVersion = node.valueEpoch, group.hideVersion
+	self._restingAlpha, self._restingIcon = idleAlpha, hasIcon
 end
 
 ---Begins showing the castbar for a freshly-started cast: sizes the node, applies color/overlays, shows
@@ -1599,9 +1605,44 @@ end
 -- Per-frame updater
 -- ============================================================================
 
+---Lets the frames until the next tick return at once, up to the moment something is next due for the cast.
+---A cast event ends this, and anything else that changes the bar has its next frame run as a tick.
+---@param group TRB.Classes.BarGroup
+---@param model TRB.Classes.Castbar? # The active cast; nil for the idle bar, which has nothing due
+function CastbarRenderer:SetSteady(group, model)
+	local steadyUntil = math.huge
+	if model ~= nil then
+		if model.endTime ~= nil then
+			steadyUntil = model.endTime + MISSED_STOP_GRACE
+		end
+		local waitUntil, stageTime = model.tradeskillWaitUntil, self._nextStageTime
+		if waitUntil ~= nil and waitUntil < steadyUntil then
+			steadyUntil = waitUntil
+		end
+		if stageTime ~= nil and stageTime < steadyUntil then
+			steadyUntil = stageTime
+		end
+	end
+	self._steadyGroup, self._steadyUntil = group, steadyUntil
+end
+
 ---Runs one frame of the bar's updater.
 ---@param sinceLastUpdate number
 function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
+	-- Settings and the show/hide conditions resolve at 20Hz; frames between ticks, active or idle, read the cache.
+	local sinceTick = self.visibilitySinceLastUpdate + (sinceLastUpdate or 0)
+	local throttleTick = sinceTick >= VISIBILITY_THROTTLE
+	local steadyGroup = self._steadyGroup
+	if steadyGroup ~= nil then
+		local barGroups = TRB.Frames.barGroups
+		if not throttleTick and steadyGroup.healedHideVersion == steadyGroup.hideVersion and barGroups ~= nil
+			and barGroups[self.barKey] == steadyGroup and GetTime() < self._steadyUntil then
+			self.visibilitySinceLastUpdate = sinceTick
+			return
+		end
+		self._steadyGroup = nil
+	end
+
 	local model = self:GetModel()
 	local group = self:GetGroup()
 	if group == nil then
@@ -1611,9 +1652,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 	end
 	local node = group:GetNode(1)
 
-	-- Settings and the show/hide conditions resolve at 20Hz; frames between ticks, active or idle, read the cache.
-	self.visibilitySinceLastUpdate = self.visibilitySinceLastUpdate + (sinceLastUpdate or 0)
-	local throttleTick = self.visibilitySinceLastUpdate >= VISIBILITY_THROTTLE
+	self.visibilitySinceLastUpdate = sinceTick
 	if throttleTick then
 		self.visibilitySinceLastUpdate = 0
 		local settings, barSettings, colors = self:GetActiveSettings()
@@ -1633,7 +1672,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 
 		-- Safety: if events were missed and the timeline elapsed, tear down. Freeze the fill (unbind the
 		-- native timer) first so it holds at the end rather than the timer animating on through the fade.
-		if model.endTime and now > model.endTime + 0.25 then
+		if model.endTime and now > model.endTime + MISSED_STOP_GRACE then
 			local _, _, _, fill = model:GetProgress(now)
 			self:FreezeFill(fill)
 			model:Stop()
@@ -1693,6 +1732,9 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 				if nextStageTime ~= nil and now >= nextStageTime and model.state == "empower" and not self._renderedSegmented then
 					ApplyStateFillColor(node, colors, model, barSettings, self.barKey)
 					self._nextStageTime = model:GetNextEmpowerStageTime(now)
+				end
+				if model.durationObject ~= nil then
+					self:SetSteady(group, model)
 				end
 			end
 		end
@@ -1769,6 +1811,7 @@ function CastbarRenderer:OnFrameUpdate(sinceLastUpdate)
 					group.containerFrame:SetAlpha(idleAlpha)
 					group.healedHideVersion = group.hideVersion
 				end
+				self:SetSteady(group, nil)
 			end
 		else
 			self._renderedFrame = nil
@@ -1832,6 +1875,7 @@ function CastbarRenderer:OnSpellCastEvent(event, spellId)
 	if model == nil then
 		return
 	end
+	self._steadyGroup = nil
 	local settings, barSettings = self:GetActiveSettings()
 	local visibility = self:GetVisibilitySettings(settings)
 
