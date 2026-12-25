@@ -363,7 +363,6 @@ local function RefreshLookupData()
 end
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	local eclipse = GetEclipse()
 	if eclipse ~= nil and eclipse.isActive then
 		eclipse:GetRemainingTime(GetTime())
@@ -577,17 +576,6 @@ local function UpdateResourceBar()
 	end
 
 	TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-end
-
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-		targetData:Cleanup(false)
-		targetData:UpdateTrackedSpells(GetTime())
-		self.sinceLastUpdate = 0
-	end
 end
 
 ---Re-reads the shapeshift form; a change re-evaluates the form hide conditions and re-parents the bar text.

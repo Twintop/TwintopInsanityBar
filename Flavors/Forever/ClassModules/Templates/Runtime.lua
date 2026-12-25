@@ -309,7 +309,6 @@ function TRB.Forever.Templates.Runtime:Install(className)
 	end
 
 	local function UpdateSnapshot()
-		Character:UpdateSnapshot()
 		if runtime.UpdateClassSnapshot ~= nil then
 			runtime.UpdateClassSnapshot(GetTime())
 		end
@@ -519,17 +518,6 @@ function TRB.Forever.Templates.Runtime:Install(className)
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-
-	local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-	function targetsTimerFrame:onUpdate(sinceLastUpdate)
-		self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-		if self.sinceLastUpdate >= 1 then -- in seconds
-			local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-			targetData:Cleanup(false)
-			targetData:UpdateTrackedSpells(GetTime())
-			self.sinceLastUpdate = 0
-		end
 	end
 
 	local function SwitchSpec()

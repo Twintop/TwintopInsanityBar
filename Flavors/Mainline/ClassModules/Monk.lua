@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 ---@type TRB.Classes.Talents
 local talents
 
@@ -419,22 +416,6 @@ local function FillSpellData_Windwalker()
 	local spells = specCache.monk_windwalker.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
 
 	TRB.Classes.Mainline.Monk.WindwalkerSpells.FillBarTextVariables(specCache.monk_windwalker)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	
-	if TRB.Data.character.specId == 1 then -- Brewmaster
-	elseif TRB.Data.character.specId == 2 then -- Mistweaver
-	elseif TRB.Data.character.specId == 3 then -- Windwalker
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -1076,11 +1057,6 @@ function TRB.Functions.Class:DisableEvents()
 	spellEventFrame:UnregisterEvent("CHALLENGE_MODE_START")
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	--local currentTime = GetTime()
-end
-
 -- The stagger curve depends only on its settings, so it is rebuilt only when one of them changes.
 local staggerCurve = nil
 local staggerCurveInputs = {}
@@ -1249,7 +1225,6 @@ end
 
 local function UpdateSnapshot_Brewmaster()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	UpdateSnapshot()
 
 	local previousStagger = snapshotData.attributes.stagger
 	snapshotData.attributes.stagger = UnitStagger("player")
@@ -1267,7 +1242,6 @@ local function UpdateSnapshot_Brewmaster()
 end
 
 local function UpdateSnapshot_Mistweaver()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1278,7 +1252,6 @@ local function UpdateSnapshot_Mistweaver()
 end
 
 local function UpdateSnapshot_Windwalker()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1754,15 +1727,6 @@ local function UpdateResourceBar()
 		TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "hitComboStacks", snapshots[spells.hitCombo.id].buff.applications or 0)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

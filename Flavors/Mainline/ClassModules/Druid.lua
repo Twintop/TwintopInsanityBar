@@ -19,9 +19,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 Global_TwintopResourceBar = {}
@@ -621,30 +618,6 @@ end
 local shapeshiftFrame = CreateFrame("Frame")
 shapeshiftFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 shapeshiftFrame:SetScript("OnEvent", UpdateShapeshiftForm)
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-
-	if TRB.Data.character.specId == 1 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 2 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 3 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 4 then
-		targetData:Cleanup(clearAll)
-	end
-end
 
 ---Builds one threshold line per trackable Ironfur application on Guardian's Ironfur bar.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -1721,13 +1694,7 @@ local function IsApexPredatorsCravingActive()
 	return currentCost == 0 and currentCost < baseEnergyCost
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-end
-
 local function UpdateSnapshot_Balance()
-	UpdateSnapshot()
-
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.BalanceSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentTime = GetTime()
@@ -1740,7 +1707,6 @@ local function UpdateSnapshot_Balance()
 end
 
 local function UpdateSnapshot_Feral()
-	UpdateSnapshot()
 	UpdateBerserkIncomingComboPoints()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
@@ -1785,8 +1751,6 @@ local function UpdateSnapshot_Feral()
 end
 
 local function UpdateSnapshot_Guardian()
-	UpdateSnapshot()
-
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.GuardianSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentTime = GetTime()
@@ -1798,10 +1762,6 @@ local function UpdateSnapshot_Guardian()
 	if snapshotData.snapshots[spells.ironfur.id].buff:UpdateIndependentStacks(currentTime) == 0 then
 		snapshotData.attributes.ironfurBarMax = 0
 	end
-end
-
-local function UpdateSnapshot_Restoration()
-	UpdateSnapshot()
 end
 
 
@@ -2211,7 +2171,6 @@ local function GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxRes
 end
 
 local function UpdateResourceBar()
-	local currentTime = GetTime()
 	local refreshText = false
 	local coreSettings = TRB.Data.settings.core
 	local classSettings = TRB.Data.settings.druid
@@ -2727,7 +2686,6 @@ local function UpdateResourceBar()
 		-- Override with form-appropriate spec settings for colors and bar configuration
 		local specSettings = classSettings.restoration
 		local specCacheSettings = TRB.Data.specCache.druid_restoration.settings
-		UpdateSnapshot_Restoration()
 
 		if snapshotData.attributes.isTracking then
 			local comboPointOverrides = nil
@@ -2823,15 +2781,6 @@ local function UpdateResourceBar()
 
 	-- Every spec holds combo points in Cat Form, and Feral's settings own their cues for all four.
 	TRB.Functions.AudioCues:UpdateCounter(classSettings.feral, snapshotData, "comboPoints", snapshotData.attributes.resource2, "druid_feral")
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
-	end
 end
 
 local function SwitchSpec()

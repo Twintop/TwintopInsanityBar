@@ -83,13 +83,16 @@
 	castbar-frames checks that a cast bar's frames between two ticks do nothing, that its ticks write only what changed, and
 	that a hidden or rebuilt bar, a stop that never came, a crafting run that stopped, an empower's next stage, and another
 	cast don't wait for one; it runs once per class.
+	update-tick checks what the shared update tick runs and when: its interval, the latency refresh, one read of the options
+	windows a tick, and that the visibility pass, audio counters, Buff Alerts, and tracked buffs it leaves alone had nothing
+	to do; it runs once per flavor.
 	See build\harness\README.md.
 
 .PARAMETER Lua
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, custom-line-skip, indicator-pass-skip, node-paint, castbar-frames). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, custom-line-skip, indicator-pass-skip, node-paint, castbar-frames, update-tick). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -156,7 +159,8 @@ $drivers = @(
 	[pscustomobject]@{ Name = "custom-line-skip"; EveryClass = $false },
 	[pscustomobject]@{ Name = "indicator-pass-skip"; EveryClass = $false },
 	[pscustomobject]@{ Name = "node-paint"; EveryClass = $true },
-	[pscustomobject]@{ Name = "castbar-frames"; EveryClass = $true }
+	[pscustomobject]@{ Name = "castbar-frames"; EveryClass = $true },
+	[pscustomobject]@{ Name = "update-tick"; EveryClass = $false }
 )
 $known = $drivers | ForEach-Object { $_.Name }
 if ($Driver -ne "" -and $known -notcontains $Driver) {

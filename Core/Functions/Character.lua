@@ -1466,26 +1466,6 @@ function TRB.Functions.Character:RecomputeFormattedValues()
 	TRB.Functions.BarText:InvalidateLookupMemoization()
 end
 
----Updates target tracking in the snapshot by refreshing spell tracking data for the current target. Initializes the target if it does not exist and is not dead.
-function TRB.Functions.Character:UpdateSnapshot()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
-	
-	if target == nil and targetData.currentTargetGuid ~= nil then
-		local isDead = UnitIsDeadOrGhost("target")
-
-		if not isDead then
-			targetData:InitializeTarget(targetData.currentTargetGuid, UnitIsFriend("target", "player"))
-			target = targetData.targets[targetData.currentTargetGuid]
-		end
-	end
-	
-	if target ~= nil then
-		target:UpdateAllSpellTracking()
-	end
-end
-
 ---Loads data from the specialization cache in to the main TRB.Data table
 ---@param cache TRB.Classes.SpecCache
 function TRB.Functions.Character:LoadFromSpecializationCache(cache)
@@ -2339,7 +2319,6 @@ end
 
 ---Registers or unregisters all addon event handlers based on whether the current spec is supported. When supported, initializes resources, enables combat/aura/spellcast tracking, sets up update timers, and reapplies bar layout. When unsupported, tears down all event handlers and hides all bar groups.
 function TRB.Functions.Character:EventRegistration()
-	local targetsTimerFrame = TRB.Frames.targetsTimerFrame
 	local timerFrame = TRB.Frames.timerFrame
 	local combatFrame = TRB.Frames.combatFrame
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
@@ -2388,8 +2367,7 @@ function TRB.Functions.Character:EventRegistration()
 		TRB.Functions.Character:EnableCharacterChange()
 		TRB.Functions.Character:EnableSpellRangeCheckUpdate()
 		TRB.Functions.ThresholdCooldowns:Enable()
-		targetsTimerFrame:SetScript("OnUpdate", function(self, sinceLastUpdate) targetsTimerFrame:onUpdate(sinceLastUpdate) end)
-		timerFrame:SetScript("OnUpdate", function(self, sinceLastUpdate) timerFrame:onUpdate(sinceLastUpdate) end)
+		timerFrame:SetScript("OnUpdate", timerFrame.onUpdate)
 
 		-- Reapply bar appearance when re-enabling a previously disabled spec
 		-- Note: TriggerResourceBarUpdates is NOT called here because talents/spells may not be set yet.
@@ -2417,7 +2395,6 @@ function TRB.Functions.Character:EventRegistration()
 			end
 		end
 	else
-		targetsTimerFrame:SetScript("OnUpdate", nil)
 		timerFrame:SetScript("OnUpdate", nil)
 		combatFrame:UnregisterEvent("PLAYER_REGEN_DISABLED")
 		combatFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")

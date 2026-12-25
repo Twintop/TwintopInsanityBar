@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 -- Voidbinding detection state: tooltip-based healing comparison
 local previousDescriptionHealing = nil  ---@type number|nil # Prayer of Mending healing from last frame's tooltip
 local lastKnownVersOffensive = nil      ---@type number|nil # Last non-secret GetCombatRatingBonus(29) reading
@@ -466,17 +463,6 @@ local function FillSpellData_Shadow()
 	local spells = specCache.priest_shadow.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
 
 	TRB.Classes.Mainline.Priest.ShadowSpells.FillBarTextVariables(specCache.priest_shadow)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -2414,7 +2400,6 @@ function TRB.Functions.Class:DisableEvents()
 end
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
 	local snapshots = TRB.Data.snapshotData.snapshots
@@ -3370,15 +3355,6 @@ local function UpdateResourceBar()
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

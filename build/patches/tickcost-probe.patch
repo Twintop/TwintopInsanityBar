@@ -13,10 +13,10 @@ When a Core change stops it applying, refresh it in the same pull request:
   4. git checkout HEAD -- Core/Init.lua Core/Classes/BarVisibility.lua Core/Functions/CurveMemo.lua
 
 diff --git a/Core/Classes/BarVisibility.lua b/Core/Classes/BarVisibility.lua
-index 41b11256..adc82532 100644
+index 58d99bd1..b5eb6f95 100644
 --- a/Core/Classes/BarVisibility.lua
 +++ b/Core/Classes/BarVisibility.lua
-@@ -778,6 +778,10 @@ function TRB.Functions.BarVisibility:NeedsFullPass(force)
+@@ -794,6 +794,10 @@ function TRB.Functions.BarVisibility:NeedsFullPass(force)
  		self.curveDirty = false
  		if not force and not self.fading and self.dirtyToken == self.lastAppliedToken
  			and UneventedInputsUnchanged(self.curveRecheck) and self:ReplayCurves() then
@@ -27,7 +27,7 @@ index 41b11256..adc82532 100644
  			return false
  		end
  		self:MarkDirty()
-@@ -1304,6 +1308,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
+@@ -1320,6 +1324,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
  	local conditionsChanged = (self.dirtyToken ~= self.lastAppliedToken) or context.force
  	local isRenderTransition = TRB.Functions.Bar:IsRenderTransitionActive()
  
@@ -40,10 +40,10 @@ index 41b11256..adc82532 100644
  	local curveReplay = self.curveReplay
  	local recordCurves = conditionsChanged and not context.force and not isRenderTransition
 diff --git a/Core/Functions/CurveMemo.lua b/Core/Functions/CurveMemo.lua
-index 49575f68..c112af0c 100644
+index e17e7de9..72100729 100644
 --- a/Core/Functions/CurveMemo.lua
 +++ b/Core/Functions/CurveMemo.lua
-@@ -13,6 +13,9 @@ local powerResults = { player = {}, pet = {} }
+@@ -16,6 +16,9 @@ local powerResults = { player = {}, pet = {} }
  local healthResults = { player = {}, pet = {} }
  local active = false
  
@@ -53,7 +53,7 @@ index 49575f68..c112af0c 100644
  -- Power event tokens by Enum.PowerType value, e.g. RunicPower -> "RUNIC_POWER". An unknown token drops the unit's power results.
  local powerTypeByToken = {}
  for key, value in pairs(Enum.PowerType) do
-@@ -53,11 +56,13 @@ function TRB.Functions.CurveMemo.UnitPowerPercent(unit, powerType, unmodified, c
+@@ -56,11 +59,13 @@ function TRB.Functions.CurveMemo.UnitPowerPercent(unit, powerType, unmodified, c
  	local slot = GetSlot(byUnit, powerType == nil and NIL or powerType, unmodified == true)
  	local curveKey = curve == nil and NIL or curve
  	if slot.present[curveKey] then
@@ -67,7 +67,7 @@ index 49575f68..c112af0c 100644
  	return result
  end
  
-@@ -75,11 +80,13 @@ function TRB.Functions.CurveMemo.UnitHealthPercent(unit, usePredicted, curve)
+@@ -78,11 +83,13 @@ function TRB.Functions.CurveMemo.UnitHealthPercent(unit, usePredicted, curve)
  	local slot = GetSlot(byUnit, NIL, usePredicted ~= false)
  	local curveKey = curve == nil and NIL or curve
  	if slot.present[curveKey] then
@@ -82,12 +82,12 @@ index 49575f68..c112af0c 100644
  end
  
 diff --git a/Core/Init.lua b/Core/Init.lua
-index 08c36674..da9993c8 100644
+index 6522a7d8..1d5b07f1 100644
 --- a/Core/Init.lua
 +++ b/Core/Init.lua
-@@ -298,6 +298,15 @@ TRB.Frames.textFrames = {}
+@@ -301,16 +301,675 @@ TRB.Frames.textFrames = {}
  ---@field public sinceLastUpdate number
- ---@field public characterCheckSinceLastUpdate number?
+ ---@field public characterCheckSinceLastUpdate number
  ---@field public onUpdate fun(self: TRB.Classes.TimerFrame, sinceLastUpdate: number)
 +---@field public costProbe table?
 +---@field public calibrationFrame table?
@@ -99,9 +99,7 @@ index 08c36674..da9993c8 100644
 +---@field public FinishCostProbe fun(self: TRB.Classes.TimerFrame, reason: string)
 +---@field public StartCostProbe fun(self: TRB.Classes.TimerFrame, seconds: number, detail: boolean?)
  
- TRB.Frames.targetsTimerFrame = CreateFrame("Frame") --[[@as TRB.Classes.TimerFrame]]
- TRB.Frames.targetsTimerFrame.sinceLastUpdate = 0
-@@ -306,11 +315,662 @@ TRB.Frames.timerFrame = CreateFrame("Frame") --[[@as TRB.Classes.TimerFrame]]
+ TRB.Frames.timerFrame = CreateFrame("Frame") --[[@as TRB.Classes.TimerFrame]]
  TRB.Frames.timerFrame.sinceLastUpdate = 0
  TRB.Frames.timerFrame.characterCheckSinceLastUpdate = 0
  
@@ -151,7 +149,6 @@ index 08c36674..da9993c8 100644
 +	{ "lookup spec", nil, "RefreshLookupData" },
 +	{ "text render", "BarText", "UpdateResourceBarText" },
 +	{ "text anchors", "BarText", "GetAnchorFrame" },
-+	{ "snapshots", "Character", "UpdateSnapshot" },
 +	{ "threshold setup", "Classes.ThresholdBar", "Set" },
 +	{ "threshold setup", "Classes.ThresholdState", "Refresh" },
 +	{ "threshold setup", "Classes.ThresholdData", "Refresh" },
@@ -745,10 +742,10 @@ index 08c36674..da9993c8 100644
 +end
 +
  function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
- 	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
- 	self.characterCheckSinceLastUpdate  = self.characterCheckSinceLastUpdate  + sinceLastUpdate
+ 	local elapsed = self.sinceLastUpdate + sinceLastUpdate
+ 	self.sinceLastUpdate = elapsed
  
- 	if self.sinceLastUpdate >= 0.05 then -- in seconds
+ 	if elapsed >= 0.05 then -- in seconds
 +		local costProbe = self.costProbe
 +		local costProbeStart = costProbe ~= nil and debugprofilestop() or 0
 +		local sections = costProbe ~= nil and costProbe.sections or nil
@@ -761,12 +758,12 @@ index 08c36674..da9993c8 100644
 +			sections.inTick = true
 +		end
 +
- 		---@type TRB.Classes.TargetData
- 		local targetData = TRB.Data.snapshotData.targetData
- 
-@@ -343,6 +1003,29 @@ function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
- 		TRB.Classes.SpellBase.SetTickTime(nil)
+ 		local sinceCharacterCheck = self.characterCheckSinceLastUpdate + elapsed
+ 		if sinceCharacterCheck >= TRB.Data.settings.core.dataRefreshRate then -- in seconds
+ 			TRB.Data.character.latency = TRB.Functions.Character:GetLatency()
+@@ -330,6 +989,29 @@ function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
  		TRB.Functions.CurveMemo:SetActive(false)
+ 		TRB.Data.editEpoch = nil
  		self.sinceLastUpdate = 0
 +
 +		-- The tick can stop or replace the run itself, so only record into the run it started under.
@@ -781,11 +778,11 @@ index 08c36674..da9993c8 100644
 +			end
 +			local runSections = costProbe.sections
 +			local other = tickElapsed
-+			for section, elapsed in pairs(runSections.tick) do
++			for section, spent in pairs(runSections.tick) do
 +				local bucket = runSections.buckets[section]
-+				bucket.total = bucket.total + elapsed
-+				bucket.samples[#bucket.samples + 1] = elapsed
-+				other = other - elapsed
++				bucket.total = bucket.total + spent
++				bucket.samples[#bucket.samples + 1] = spent
++				other = other - spent
 +			end
 +			local otherBucket = runSections.buckets.other
 +			otherBucket.total = otherBucket.total + other
@@ -794,7 +791,7 @@ index 08c36674..da9993c8 100644
  	end
  end
  
-@@ -482,6 +1165,35 @@ function SlashCmdList.TWINTOP(msg)
+@@ -469,6 +1151,35 @@ function SlashCmdList.TWINTOP(msg)
  		TRB.Functions.Bar:PrintDiagnostics()
  	elseif cmd == "castname" then
  		TRB.Functions.Castbar:ToggleCastNameEcho()

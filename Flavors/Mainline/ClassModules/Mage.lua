@@ -15,8 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
 local spellEventFrame = CreateFrame("Frame")
 
 local talents --[[@as TRB.Classes.Talents]]
@@ -211,34 +209,6 @@ local function CalculateAbilityResourceValue(resource, threshold)
 	local modifier = 1.0
 
 	return resource * modifier
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	
-	if TRB.Data.character.specId == 1 then -- Arcane
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then -- Fire
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then -- Frost
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function SyncFireBlastChargeNodes(maxCharges, settings)
@@ -1102,11 +1072,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	--local currentTime = GetTime()
-end
-
 ---Generic player-aura hook invoked by Functions/Aura.lua on every player UNIT_AURA. Re-samples
 ---Arcane Surge mid-cast, so a Spellfire Sphere gained after the cast started still counts.
 ---@param info UnitAuraUpdateInfo?
@@ -1167,7 +1132,6 @@ end
 
 local function UpdateSnapshot_Arcane()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1186,7 +1150,6 @@ end
 
 local function UpdateSnapshot_Fire()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1233,7 +1196,6 @@ end
 
 local function UpdateSnapshot_Frost()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -2033,15 +1995,6 @@ local function UpdateResourceBar()
 				frostSnapshots[frostSpells.frostfireEmpowerment.id].buff.isActive == true)
 		end
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

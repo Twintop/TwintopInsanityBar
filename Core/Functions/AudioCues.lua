@@ -70,6 +70,9 @@ local counterCache = setmetatable({}, { __mode = "k" })
 -- Each spec's enabled Buff Alerts with a buff chosen, rebuilt by InvalidateCache. Weak-keyed on its audio table.
 local buffCueCache = setmetatable({}, { __mode = "k" })
 
+-- Whether any spec has a Buff Alert worth evaluating, recounted by InvalidateCache.
+local anyBuffCues = false
+
 -- What a spec that registers nothing gets, so it can still hold Buff Alerts. Never mutated.
 local emptyDefinition = { builtIns = {}, counters = {} }
 
@@ -283,6 +286,13 @@ function TRB.Functions.AudioCues:InvalidateCache(specSettings)
 		counterCache[specSettings] = nil
 		if type(specSettings.audio) == "table" then
 			buffCueCache[specSettings.audio] = BuildBuffCues(specSettings.audio)
+		end
+	end
+	anyBuffCues = false
+	for _, cues in pairs(buffCueCache) do
+		if #cues > 0 then
+			anyBuffCues = true
+			break
 		end
 	end
 	TRB.Functions.Aura:RefreshConditionSpells()
@@ -504,6 +514,17 @@ function TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, sourc
 		return
 	end
 
+	-- An unchanged value can't cross, drop, or re-arm a cue of the list it was last judged with.
+	local audio = snapshotData.audio
+	local judgedCues = audio ~= nil and audio.counterCues or nil
+	if judgedCues ~= nil and audio.counterValues[sourceId] == value then
+		local bySource = counterCache[specSettings]
+		local current = bySource ~= nil and bySource[sourceId] or nil
+		if current ~= nil and judgedCues[sourceId] == current then
+			return
+		end
+	end
+
 	local source = self:GetCounterSource(compositeKey or GetActiveCompositeKey(), sourceId)
 	if source == nil then
 		return
@@ -516,6 +537,8 @@ function TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, sourc
 
 	local cues = GetSortedCounterCues(specSettings, source)
 	local latches = EnsureLatches(snapshotData)
+	snapshotData.audio.counterCues = snapshotData.audio.counterCues or {}
+	snapshotData.audio.counterCues[sourceId] = cues
 	local winner = nil
 	local dropWinner = nil
 
@@ -565,6 +588,9 @@ end
 ---Evaluates the played spec's Buff Alerts against the Cooldown Manager or the player's auras, on the shared update tick.
 ---@param snapshotData TRB.Classes.SnapshotData
 function TRB.Functions.AudioCues:UpdateBuffCues(snapshotData)
+	if not anyBuffCues then
+		return
+	end
 	local spec = TRB.Functions.Character:GetActiveRawSpecSettings()
 	local cues = spec ~= nil and spec.audio ~= nil and buffCueCache[spec.audio] or nil
 	if cues == nil or #cues == 0 then

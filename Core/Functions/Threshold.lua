@@ -3204,7 +3204,7 @@ function TRB.Functions.Threshold:BeginDisplayPass(settings)
 		displayPasses[settings] = pass
 	end
 	displayPass = pass
-	local epoch = TRB.Functions.Settings:GetEditEpoch()
+	local epoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
 	local inCombat = TRB.Data.character.inCombat
 	local thresholds, colors = settings.thresholds --[[@as table]], settings.colors --[[@as table]]
 	if pass.epoch ~= epoch or pass.inCombat ~= inCombat or pass.generation ~= passGeneration

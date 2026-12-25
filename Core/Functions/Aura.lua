@@ -4,6 +4,16 @@ TRB.Functions.Aura = {}
 
 local pendingPlayerBuffRefresh = false
 
+---Re-reads every tracked player buff for the request that queued it.
+local function RefreshPlayerBuffs()
+	pendingPlayerBuffRefresh = false
+	if TRB.Data.snapshotData ~= nil then
+		TRB.Data.snapshotData:RefreshAllBuffs()
+		TRB.Data.snapshotData.casting:RefreshCost()
+		TRB.Data.lookupDirty = true
+	end
+end
+
 ---Queues a re-poll of every tracked player buff through the aura API, coalescing bursts of
 ---UNIT_AURA into a single pass. As of 12.1 the UnitAuraUpdateInfo payload is secret, so we can
 ---neither tell which auras changed nor whether it was a full update; whitelisted auras
@@ -18,14 +28,7 @@ function TRB.Functions.Aura:RequestPlayerBuffRefresh()
 	-- Deferred a frame: when a batch of aura changes lands (combat entry, channel end) the aura
 	-- API can transiently return nil for buffs that are still present, which would flash
 	-- stack-based bars like Maelstrom Weapon or Soul Fragments to zero for a frame.
-	C_Timer.After(0.02, function()
-		pendingPlayerBuffRefresh = false
-		if TRB.Data.snapshotData ~= nil then
-			TRB.Data.snapshotData:RefreshAllBuffs()
-			TRB.Data.snapshotData.casting:RefreshCost()
-			TRB.Data.lookupDirty = true
-		end
-	end)
+	C_Timer.After(0.02, RefreshPlayerBuffs)
 end
 
 ---Handles UNIT_AURA events. As of 12.1 the UnitAuraUpdateInfo payload is secret for the

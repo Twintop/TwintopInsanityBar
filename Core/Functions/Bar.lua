@@ -417,6 +417,7 @@ function TRB.Functions.Bar:QueueRenderTransition(reason, delaySeconds)
 	end
 
 	renderTransitionState.active = true
+	TRB.Functions.BarVisibility:Unsettle()
 	renderTransitionState.reason = reason
 	renderTransitionState.token = renderTransitionState.token + 1
 	local token = renderTransitionState.token
@@ -492,6 +493,11 @@ end
 ---Evaluates bar visibility and shows or hides the resource bar based on combat state, configured hide conditions, Edit Mode, and spec support
 ---@param force boolean? When true, forces the bar to hide regardless of other conditions
 function TRB.Functions.Bar:HideResourceBar(force)
+	local visibility = TRB.Functions.BarVisibility
+	if visibility.settled and not force then
+		return
+	end
+	visibility.settled = false
 	force = force or false
 
 	-- If spec is not supported (disabled), hide all bars immediately and skip all other logic
@@ -537,6 +543,9 @@ function TRB.Functions.Bar:HideResourceBar(force)
 	end
 
 	TRB.Functions.Class:HideResourceBar(force)
+	if not force then
+		visibility:Settle()
+	end
 end
 
 ---Applies a sinusoidal pulsing alpha animation to a frame, used for overcap or threshold warning effects

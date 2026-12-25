@@ -391,6 +391,7 @@ function TRB.Functions.Preview:SetActive(enable)
 		return
 	end
 	active = enable
+	TRB.Functions.BarVisibility:Unsettle()
 
 	if active then
 		local barGroups = TRB.Frames.barGroups

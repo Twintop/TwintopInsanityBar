@@ -1503,7 +1503,7 @@ function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, ba
 
 	-- Which rows are on decides everything resolved below, so a pass where none flipped has nothing to resolve.
 	local record = passRecord
-	local editEpoch = TRB.Functions.Settings:GetEditEpoch()
+	local editEpoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
 	local unchanged = record.valid and record.epoch == editEpoch and record.indicatorColors == indicatorColors and record.nodeOrder == nodeOrder
 		and record.gradientOrder == gradientOrder and record.barColorMap == barColorMap and record.overrides == overrides
 		and record.compositeKey == character.compositeKey and record.specSettings == specSettings

@@ -280,10 +280,6 @@ local function RefreshLookupData()
 	TRB.Data.lookupLogic = lookupLogic
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-end
-
 -- Reused per-tick scratch tables so UpdateResourceBar allocates nothing.
 local scratch = { conditionMap = {}, barColors = {}, barColorMap = {}, formBarColors = { rage = {}, energy = {} }, comboPointColors = {}, claimed = { comboPointsBar = {} } }
 
@@ -313,7 +309,6 @@ local function UpdateResourceBar()
 
 	local specSettings = TRB.Data.settings[className][specName]
 	local specCacheSettings = specCache[compositeKey].settings
-	UpdateSnapshot()
 
 	if snapshotData.attributes.isTracking then
 		-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
@@ -429,17 +424,6 @@ local function UpdateResourceBar()
 	TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "comboPoints", snapshotData.attributes.resource2)
 
 	TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-end
-
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-		targetData:Cleanup(false)
-		targetData:UpdateTrackedSpells(GetTime())
-		self.sinceLastUpdate = 0
-	end
 end
 
 ---Re-reads the shapeshift form; a change re-evaluates the form hide conditions and re-parents the bar text.
