@@ -38,6 +38,10 @@ TRB.Details.coreNewsContent = [====[
 - [#1083](#1083) Bars dragged in Edit Mode follow Edit Mode's own Snap setting.
 - [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings.
 
+## Thresholds
+
+- [#1108](#1108) Fix threshold line icons losing their desaturation with cooldown addons such as CDM Dark Mode.
+
 ---
 
 # Live 12.1.7.0-release / Forever 1.60.1.22-release / Classic 1.15.9.7-release / TBC 2.5.6.5-release (2026-11-30)

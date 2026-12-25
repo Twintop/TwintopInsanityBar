@@ -623,8 +623,13 @@ function hooks.afterEvents(ctx)
 		local lineFrame = G.CreateFrame("Frame")
 		TRB.Functions.Threshold:ResetThresholdLine(lineFrame, settings, true)
 		local swipe = lineFrame.icon.cooldown
+		-- What another addon's hook does as a cooldown is set, once a check sets one.
+		local afterSetCooldown = nil
 		swipe.SetCooldown = function(self, _, duration)
 			self.loaded = duration ~= 0 and duration or nil
+			if afterSetCooldown ~= nil then
+				afterSetCooldown()
+			end
 		end
 		-- The template's look: a swipe, no edge, and countdown numbers.
 		swipe.drawSwipe, swipe.drawEdge, swipe.hideNumbers = true, false, false
@@ -637,10 +642,10 @@ function hooks.afterEvents(ctx)
 		local showCooldown, lineEnabled = settings.thresholds.icons.showCooldown, dictEntry.enabled
 		settings.thresholds.icons.showCooldown = true
 		dictEntry.enabled = true
-		local function DrawSwipe(step)
+		local function DrawSwipe(step, level)
 			TRB.Functions.Threshold:BeginDisplayPass(settings)
 			local ok, err = pcall(TRB.Functions.Threshold.AdjustThresholdDisplay, TRB.Functions.Threshold, chargeSpell, chargeSpell.settingKey, lineFrame, true,
-				TRB.Data.constants.frameLevels.thresholdOver, 0, settings.colors.threshold.over.color, snapshots[chargeSpell.id], settings, dictEntry)
+				level or TRB.Data.constants.frameLevels.thresholdOver, 0, settings.colors.threshold.over.color, snapshots[chargeSpell.id], settings, dictEntry)
 			if not ok then
 				check(label .. ": the line draws " .. step, false, tostring(err))
 			end
@@ -736,6 +741,26 @@ function hooks.afterEvents(ctx)
 		TRB.Functions.ThresholdCooldowns:Disable()
 		DrawSwipe("once untracked")
 		check(label .. ": the recharge and swipe clear once nothing tracks the spell", not cooldown.isActive and swipe.loaded == nil)
+
+		-- CDM Dark Mode colors the icon under every cooldown that is set.
+		local texture, isGray = lineFrame.icon.texture, nil
+		texture.SetDesaturated = function(_, value) isGray = value end
+		afterSetCooldown = function() isGray = false end
+		local desaturated, thresholdUnder = icons.desaturated, TRB.Data.constants.frameLevels.thresholdUnder
+		icons.desaturated = true
+		cooldown:Start({ startTime = now - 1, duration = 30, modRate = 1, isActive = true, isOnGCD = false })
+		DrawSwipe("on cooldown, not usable", thresholdUnder)
+		check(label .. ": an icon stays gray when another addon colors it as its swipe starts", swipe.loaded == 30 and isGray == true)
+		cooldown:MarkEnded()
+		DrawSwipe("off cooldown, not usable", thresholdUnder)
+		check(label .. ": an icon stays gray when another addon colors it as its swipe clears", swipe.loaded == nil and isGray == true)
+		DrawSwipe("off cooldown, usable")
+		check(label .. ": the icon takes its color back once the ability is usable", isGray == false)
+		cooldown:Start({ startTime = now - 1, duration = 30, modRate = 1, isActive = true, isOnGCD = false })
+		DrawSwipe("on cooldown, usable")
+		check(label .. ": and keeps it as a swipe starts on it", swipe.loaded == 30 and isGray == false)
+		cooldown:MarkEnded()
+		icons.desaturated = desaturated
 		TRB.Functions.ThresholdCooldowns:Enable()
 
 		settings.thresholds.icons.showCooldown = showCooldown
