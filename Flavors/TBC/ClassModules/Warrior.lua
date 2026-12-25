@@ -54,8 +54,10 @@ local function UpdateStance()
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
+TRB.Functions.Forms:OnEvent(UpdateStance)
+
+-- A change to the stance bar itself, which can move the stance to another index.
 local stanceFrame = CreateFrame("Frame")
-stanceFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 stanceFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
 stanceFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 stanceFrame:SetScript("OnEvent", UpdateStance)

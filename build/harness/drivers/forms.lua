@@ -5,12 +5,13 @@ local parity = desktop.require("drivers.parity")
 local EVENT = "UPDATE_SHAPESHIFT_FORM"
 
 local hooks = {}
--- The form the client reports.
-local world = { formId = nil }
+-- The form the client reports, and its place on the stance bar.
+local world = { formId = nil, index = 0 }
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
 	desktop.GetShapeshiftFormID = function() return world.formId end
+	desktop.GetShapeshiftForm = function() return world.index end
 end
 
 function hooks.afterLoad(ctx)
@@ -135,9 +136,9 @@ function hooks.afterEvents(ctx)
 	-- The classes that follow the form. Only the Skyriding bars listen for it themselves.
 	local followers = {
 		mainline = {},
-		forever = { [5] = true, [11] = true },
-		classic = { [5] = true, [11] = true },
-		tbc = { [5] = true, [11] = true },
+		forever = { [1] = true, [5] = true, [11] = true },
+		classic = { [1] = true, [5] = true, [11] = true },
+		tbc = { [1] = true, [5] = true, [11] = true },
 	}
 	local follows = followers[TRB.Flavor.id][ctx.classId] == true
 	check("The addon's watcher listens only for a class that follows the form", ownFrames == (follows and 1 or 0), ownFrames)
@@ -189,6 +190,32 @@ function hooks.afterEvents(ctx)
 		world.formId = 3
 		stubs.fireEvents("PLAYER_ENTERING_WORLD", ctx.addonName)
 		check("A loading screen reads the form again", character.currentShapeshiftFormId == 3 and character.currentShapeshiftForm == "travel", character.currentShapeshiftForm)
+	end
+
+	-- A Warrior's stance follows its place on the stance bar, so it is read on every form event.
+	if ctx.classId == 1 and follows then
+		local redraws = 0
+		TRB.Functions.Class.TriggerResourceBarUpdates = function() redraws = redraws + 1 end
+		---@return string stance
+		---@return integer redraws
+		local function Stance(index, event)
+			world.index, redraws = index, 0
+			stubs.fireEventWith(event or EVENT)
+			return tostring(TRB.Data.character.currentStance), redraws
+		end
+		for index, name in ipairs({ "battle", "defensive", "berserker" }) do
+			local stance, count = Stance(index)
+			check("Stance " .. index .. " is " .. name .. " and redraws once", stance == name and count == 1, stance .. " " .. count)
+			stance, count = Stance(index)
+			check("And not again while it lasts", stance == name and count == 0, stance .. " " .. count)
+		end
+		local stance, count = Stance(1, "UPDATE_SHAPESHIFT_FORMS")
+		check("So does a change to the stance bar", stance == "battle" and count == 1, stance .. " " .. count)
+		world.index = 2
+		stubs.fireEvents("PLAYER_ENTERING_WORLD", ctx.addonName)
+		check("And a loading screen", TRB.Data.character.currentStance == "defensive", TRB.Data.character.currentStance)
+		stance, count = Stance(0)
+		check("No stance is none", stance == "nil" and count == 1, stance .. " " .. count)
 	end
 
 	return errors
