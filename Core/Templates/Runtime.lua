@@ -554,8 +554,10 @@ function TRB.Templates.Runtime:Install(className)
 			TRB.Functions.RefreshLookupData = RefreshLookupData
 			Bar:UpdateSanityCheckValues(cache.settings)
 			local lookup = TRB.Data.lookup or {}
-			for _, key in ipairs(spec.icons or {}) do
-				lookup["#" .. key] = cache.spellsData.spells[key].icon
+			for _, icon in ipairs(spec.icons) do
+				for _, name in ipairs(icon.names) do
+					lookup["#" .. name] = cache.spellsData.spells[icon.spell].icon
+				end
 			end
 			TRB.Data.lookup = lookup
 			TRB.Data.lookupLogic = {}
