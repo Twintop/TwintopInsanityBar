@@ -1433,7 +1433,7 @@ local function SwitchSpec()
 		TRB.Data.lookupLogic = {}
 
 		if TRB.Data.barConstructedForSpec ~= "evoker_preservation" then
-			talents = specCache.evoker_devastation.talents
+			talents = specCache.evoker_preservation.talents
 			TRB.Functions.Class:EventRegistration()
 			TRB.Data.barConstructedForSpec = "evoker_preservation"
 			ConstructResourceBar(specCache.evoker_preservation.settings)
