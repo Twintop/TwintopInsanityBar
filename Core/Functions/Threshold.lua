@@ -3946,6 +3946,9 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 	local outOfRange = not spell:GetIsSpellInRange()
 	local thresholdColor = nil
 	local frameLevel = currentFrameLevel
+	local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
+	local colors = dictEntry ~= nil and dictEntry.colors or nil
+	local isStatic = colors ~= nil and colors.colorMode == "static"
 
 	-- Check if we're out of range
 	if TRB.Data.character.inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) then
@@ -3958,10 +3961,8 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 			end
 			return false
 		end
-		local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
-		local colors = dictEntry ~= nil and dictEntry.colors or nil
 		-- The line's own colors go first, as in AdjustThresholdDisplay, which doesn't draw on every pass.
-		if outOfRange and (colors == nil or colors.colorMode ~= "static") then
+		if outOfRange and not isStatic then
 			if colors ~= nil and GetOorMode(colors.outOfRange) == "override" then
 				thresholdColor = colors.outOfRange.color or shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
@@ -3970,7 +3971,7 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
 			end
 		end
-	else
+	elseif not isStatic then
 		outOfRange = false
 	end
 
@@ -3998,17 +3999,21 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 	-- When base threshold is NOT usable or out of range: use SetDesaturated(true) and reset vertex color to white
 	-- When usable and in range: use iconCurve for vertex color (gray->white transition), don't use SetDesaturated
 	if threshold.icon and threshold.icon.texture then
+		-- The line's own setting goes before the shared one, as in AdjustThresholdDisplay.
+		local desaturates = settings.thresholds.icons.desaturated
+		local iconOverride = dictEntry ~= nil and dictEntry.icon or nil
+		if iconOverride and iconOverride.enabled and iconOverride.desaturated ~= nil then
+			desaturates = iconOverride.desaturated
+		end
 		if not isUsable or outOfRange then
 			-- Not usable or out of range - use standard desaturation if enabled, reset vertex color
-			if settings.thresholds.icons.desaturated == true then
-				SetIconDesaturated(threshold.icon.texture, true)
-			end
+			SetIconDesaturated(threshold.icon.texture, desaturates == true)
 			SetIconVertexWhite(threshold.icon.texture)
 		else
 			-- Usable and in range - DON'T desaturate, use iconCurve for vertex color
 			SetIconDesaturated(threshold.icon.texture, false)
 			-- Apply icon vertex color curve if provided (for desaturation mimicry)
-			if iconCurve and settings.thresholds.icons.desaturated then
+			if iconCurve and desaturates then
 				local iconColorResult = TRB.Functions.Color:EvaluateThresholdCurve(iconCurve, resourceType)
 				if iconColorResult then
 					TRB.Functions.Color:SetIconVertexColorFromCurve(threshold, iconColorResult)

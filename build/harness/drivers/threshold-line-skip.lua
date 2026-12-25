@@ -727,6 +727,23 @@ function hooks.afterEvents(ctx)
 	check("Out of range again, a line in its own color shows its icon", faded:IsShown() == true and faded.icon:GetAlpha() == 1, faded.icon:GetAlpha())
 	check("without the tint its curve gave", faded.icon.texture.trbVertexWhite == true)
 	check("and gray, as on the first trip", faded.icon.texture.trbDesaturated == true)
+	-- A new resource value applies the curve again without a draw, so both have to give the icon the same gray.
+	for _, case in ipairs({
+		{ "The icon of a Static line stays gray out of range out of combat", nil, false, true },
+		{ "and in combat with its own icon setting off, in color", { enabled = true, desaturated = false }, true, false },
+	}) do
+		TRB.Data.character.inCombat = case[3]
+		local static = OutOfRangeWith({ enabled = true, colors = { colorMode = "static", staticColor = { color = "FF00AAFF" } }, icon = case[2] })
+		Edited(function() colors.outOfRange.show = true end)()
+		local grays = {}
+		for pass = 1, 3 do
+			TRB.Functions.CurveMemo.powerVersion = TRB.Functions.CurveMemo.powerVersion + 1
+			Pass()
+			grays[pass] = static.icon.texture.trbDesaturated
+		end
+		check(case[1], static:IsShown() == true and grays[1] == case[4] and grays[2] == case[4] and grays[3] == case[4], tostring(grays[1]) .. " " .. tostring(grays[2]) .. " " .. tostring(grays[3]))
+	end
+	TRB.Data.character.inCombat = true
 	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
 
 	Threshold.AdjustThresholdDisplay = innerAdjust
