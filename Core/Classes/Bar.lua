@@ -1433,6 +1433,7 @@ end
 ---@field public lastAlphaTime number # GetTime() of last fade interpolation step
 ---@field public hideVersion integer # Bumped by every write that can hide the group or a node or change its alpha
 ---@field public healedHideVersion integer? # hideVersion when a self-driven bar last asserted its own display
+---@field public layoutVersion integer # Moves each time a layout sizes the container
 ---@field public fadeDuration number # Seconds for fade transition (0 = instant)
 ---@field public fadeStartAlpha number # Alpha at the moment a fade began (used for normalized progress)
 ---@field public fadeDelayUntil number # GetTime() timestamp when the fade delay expires (0 = no delay active)
@@ -1471,6 +1472,7 @@ function TRB.Classes.BarGroup:New(parent, name, maxNodes, isPrimary)
 	self.targetAlpha = 0
 	self.currentAlpha = 0
 	self.hideVersion = 0
+	self.layoutVersion = 0
 	self.lastAlphaTime = GetTime()
 	self.fadeDuration = 0
 	self.fadeStartAlpha = 0
@@ -1977,6 +1979,7 @@ function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, bor
 		self.layoutHeight = nodeCross
 		self.layoutWidth = groupExtent
 	end
+	self.layoutVersion = self.layoutVersion + 1
 
 	-- Determine anchor points and chaining based on growth direction
 	local firstAnchor, chainFrom, chainTo

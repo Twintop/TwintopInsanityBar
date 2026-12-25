@@ -13,10 +13,10 @@ When a Core change stops it applying, refresh it in the same pull request:
   4. git checkout HEAD -- Core/Init.lua Core/Classes/BarVisibility.lua Core/Functions/CurveMemo.lua
 
 diff --git a/Core/Classes/BarVisibility.lua b/Core/Classes/BarVisibility.lua
-index 58d99bd1..b5eb6f95 100644
+index 2626c017..0a666744 100644
 --- a/Core/Classes/BarVisibility.lua
 +++ b/Core/Classes/BarVisibility.lua
-@@ -794,6 +794,10 @@ function TRB.Functions.BarVisibility:NeedsFullPass(force)
+@@ -868,6 +868,10 @@ function TRB.Functions.BarVisibility:NeedsFullPass(force)
  		self.curveDirty = false
  		if not force and not self.fading and self.dirtyToken == self.lastAppliedToken
  			and UneventedInputsUnchanged(self.curveRecheck) and self:ReplayCurves() then
@@ -27,7 +27,18 @@ index 58d99bd1..b5eb6f95 100644
  			return false
  		end
  		self:MarkDirty()
-@@ -1320,6 +1324,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
+@@ -1456,6 +1460,10 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
+ 	local curveReplay = self.curveReplay
+ 	if self.selfDrivenDirty then
+ 		if self:KeepEntries(context, entries, settings) then
++			-- Tick cost probe (build/patches/tickcost-probe.patch); never merged.
++			if TRB.Frames.timerFrame.costProbe ~= nil then
++				TRB.Frames.timerFrame:ProbeCount("visibility kept")
++			end
+ 			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+ 			ReadUneventedInputs(self.curveRecheck)
+ 			self:MarkClean()
+@@ -1470,6 +1478,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
  	local conditionsChanged = (self.dirtyToken ~= self.lastAppliedToken) or context.force
  	local isRenderTransition = TRB.Functions.Bar:IsRenderTransitionActive()
  
@@ -37,8 +48,8 @@ index 58d99bd1..b5eb6f95 100644
 +	end
 +
  	-- A forced, render transition, or Edit Mode pass leaves no record, so the next value change still gets a full pass.
- 	local curveReplay = self.curveReplay
- 	local recordCurves = conditionsChanged and not context.force and not isRenderTransition
+ 	local recordPass = conditionsChanged and not context.force and not isRenderTransition
+ 		and not TRB.Functions.EditMode:IsShowingAllBars()
 diff --git a/Core/Functions/CurveMemo.lua b/Core/Functions/CurveMemo.lua
 index e17e7de9..72100729 100644
 --- a/Core/Functions/CurveMemo.lua
@@ -82,7 +93,7 @@ index e17e7de9..72100729 100644
  end
  
 diff --git a/Core/Init.lua b/Core/Init.lua
-index 6522a7d8..1d5b07f1 100644
+index 6522a7d8..4792c278 100644
 --- a/Core/Init.lua
 +++ b/Core/Init.lua
 @@ -301,16 +301,677 @@ TRB.Frames.textFrames = {}
