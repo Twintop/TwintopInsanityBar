@@ -269,7 +269,7 @@ function hooks.afterEvents(ctx)
 	Rebuild()
 	Pass()
 
-	-- The width limit follows the bound bar's width on every pass.
+	-- The width limit follows the bound bar's width on every pass, except while the bar is collapsed.
 	resourceD.constrainToParent = true
 	resourceD.maxWidthPercent = 50
 	Rebuild()
@@ -281,6 +281,18 @@ function hooks.afterEvents(ctx)
 	parent:SetWidth(300)
 	Pass(false)
 	check("a width limit follows the bar's width while no bar renders", frame.font.trbConstrainWidth == 150, frame.font.trbConstrainWidth)
+	ShowGroup("primary", false)
+	parent:SetWidth(0.001)
+	Pass(false)
+	check("text on a bar that collapses keeps its width while no bar renders", frame.font.trbConstrainWidth == 150, frame.font.trbConstrainWidth)
+	Pass()
+	check("and while another bar does", frame.font.trbConstrainWidth == 150, frame.font.trbConstrainWidth)
+	parent:SetWidth(400)
+	Pass()
+	check("a width limit follows a hidden bar's width", frame.font.trbConstrainWidth == 200, frame.font.trbConstrainWidth)
+	ShowGroup("primary", true)
+	Pass()
+	check("and keeps it when the bar shows", frame.font.trbConstrainWidth == 200, frame.font.trbConstrainWidth)
 
 	-- A bar that shows after a pass sorted it out as hidden is found again, however it comes to show.
 	resourceD.constrainToParent = nil
@@ -606,8 +618,7 @@ function hooks.afterEvents(ctx)
 	check("a color restored as the picker closes is drawn", Colored(1, "FF090909"), Text(1))
 	TRB.Frames.optionsFrame = optionsBefore
 
-	-- Custom threshold lines on a tick with nothing new for bar text. With every entry deleted before a login they keep
-	-- following a bar that runs on its own, out of combat too.
+	-- With every entry deleted before a login, custom threshold lines still follow a self-driven bar out of combat.
 	local Threshold = TRB.Functions.Threshold
 	local updateLines, lineUpdates = Threshold.UpdateCustomThresholdLines, 0
 	Threshold.UpdateCustomThresholdLines = function() lineUpdates = lineUpdates + 1 end

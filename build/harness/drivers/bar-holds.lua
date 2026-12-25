@@ -347,10 +347,8 @@ function hooks.afterEvents(ctx)
 
 	-- Every specialization's real update: what it shows after leaving its bars alone is what drawing them again shows.
 	TRB.Classes.Talents.IsTalentActive = function(_, spell) return spell ~= nil end
-	local getUnavailable, noneUnavailable = Color.GetUnavailableIndicators, {}
-	Color.GetUnavailableIndicators = function(...)
-		return noneUnavailable or getUnavailable(...)
-	end
+	local noneUnavailable = {}
+	Color.GetUnavailableIndicators = function() return noneUnavailable end
 	local cdm = TRB.Functions.CooldownManager
 	local readSignal = cdm.Read
 	cdm.ResolveTrackedSpellId = function(_, _, spellId) return spellId end
@@ -375,7 +373,9 @@ function hooks.afterEvents(ctx)
 	end
 	-- Which bars were asked about, how often each was left alone and drawn, and which bar names paint a node.
 	local asked, barKeys = {}, {}
-	local isGroupPaintHeld = Bar.IsGroupPaintHeld
+	-- Whether nothing changed since the last update, and a bar whose own update had written over it even so.
+	local isRepeat, rewritten = false, nil
+	local isGroupPaintHeld, isGroupHeld = Bar.IsGroupPaintHeld, Bar.IsGroupHeld
 	Bar.IsGroupPaintHeld = function(self, target, ...)
 		local isHeld = isGroupPaintHeld(self, target, ...)
 		local entry = asked[target] or { held = 0, drawn = 0 }
@@ -384,6 +384,13 @@ function hooks.afterEvents(ctx)
 			entry.held = entry.held + 1
 		else
 			entry.drawn = entry.drawn + 1
+		end
+		return isHeld
+	end
+	Bar.IsGroupHeld = function(self, target, ...)
+		local isHeld = isGroupHeld(self, target, ...)
+		if isRepeat and not isHeld and target.hold.painted then
+			rewritten = target
 		end
 		return isHeld
 	end
@@ -409,7 +416,8 @@ function hooks.afterEvents(ctx)
 	---@param rows string[]
 	local function Shake(rows)
 		world.now = world.now + 0.05 + R(30) / 10
-		if R(2) == 0 then world.power = R(101) end
+		local hasNewPower = R(2) == 0
+		if hasNewPower then world.power = R(101) end
 		if R(3) == 0 then world.points = R(6) end
 		world.partial = R(3) == 0 and 0 or R(1001)
 		if R(3) == 0 then world.stacks = R(2) == 0 and R(13) or Secret(R(13)) end
@@ -419,7 +427,7 @@ function hooks.afterEvents(ctx)
 		end
 		stubs.fireEvents("RUNE_POWER_UPDATE", ctx.addonName)
 		stubs.fireEvents("UNIT_POWER_POINT_CHARGE", ctx.addonName)
-		if R(2) == 0 then stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", "MANA") end
+		if hasNewPower or R(2) == 0 then stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", "MANA") end
 		for _, snapshot in pairs(TRB.Data.snapshotData.snapshots) do
 			local buff, cooldown = snapshot.buff, snapshot.cooldown
 			if R(3) == 0 and buff ~= nil then
@@ -506,6 +514,7 @@ function hooks.afterEvents(ctx)
 		wipe(asked)
 		wipe(barKeys)
 		wipe(met)
+		rewritten = nil
 		Update()
 		Update()
 		local indicatorColors = TRB.Data.settings[entry.className][entry.specName].colors.shared.indicatorColors
@@ -535,11 +544,15 @@ function hooks.afterEvents(ctx)
 			Shake(rows)
 			-- Whatever ends at this time ends on the first of these.
 			Update()
+			isRepeat = true
 			Update()
+			isRepeat = false
 			local before = watch.Copy()
 			for target in pairs(asked) do
 				target:DropHold()
 			end
+			-- Seeds the colors again too, which may only have come from settings.
+			Color:MarkPaintStale()
 			Update()
 			local found = watch.FindChange(before)
 			if found ~= nil and late == nil then
@@ -549,9 +562,12 @@ function hooks.afterEvents(ctx)
 		end
 		check(label .. ": drawing its bars again changes nothing", late == nil, late)
 
-		local names, idle = {}, nil
+		local names, idle, own = {}, nil, nil
 		for name, target in pairs(TRB.Frames.barGroups) do
 			local entryAsked = asked[target]
+			if target == rewritten then
+				own = name
+			end
 			if entryAsked ~= nil then
 				names[#names + 1] = name
 				if entryAsked.held == 0 or entryAsked.drawn == 0 then
@@ -561,6 +577,7 @@ function hooks.afterEvents(ctx)
 		end
 		table.sort(names)
 		check(label .. ": each of them is both drawn and left alone", idle == nil, idle)
+		check(label .. ": writing one node of a bar leaves the rest alone", rewritten == nil, own)
 		check(label .. ": the bars it can leave alone are the ones listed", table.concat(names, " ") == (expected[label] or ""),
 			table.concat(names, " "))
 	end

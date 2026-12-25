@@ -9,7 +9,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field public casting TRB.Classes.SnapshotCasting
 ---@field public audio table
 ---@field public attributes table
----@field public formatted TRB.Classes.SnapshotFormatted # Display strings, formatted at event time or, for the resource, on the first read after one
+---@field public formatted TRB.Classes.SnapshotFormatted # Display strings, each kept until its value changes
 TRB.Classes.SnapshotData = {}
 TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 
@@ -55,7 +55,7 @@ local resourceBuilders = {
 			return TRB.Functions.String:ConvertToAbbreviatedNumber(formatted.resourceValue)
 		end
 	end,
-	-- Every reader is a mana specialization, whose text uses the mana precision.
+	-- Rage and Energy percents use the mana precision too.
 	resourcePercent = function(formatted)
 		if not formatted.hasResource then
 			return
@@ -105,9 +105,6 @@ function TRB.Classes.SnapshotData:New(attributes)
 	self.audio = {}
 	self.attributes = attributes or {}
 	self.attributes.resource = self.attributes.resource or 0
-	---Display strings, kept from one event to the next so the render tick can copy them
-	---into lookup[] without redoing expensive string.format / number abbreviation work.
-	---Keys mirror the lookup variable names minus the "$" prefix.
 	self.formatted = setmetatable({ additionalPower = {} }, formattedMeta)
 
 	return self
@@ -260,7 +257,7 @@ end
 ---@field public maxIndependentStacks integer? # Cap on live applications, nil when uncapped
 ---@field public nextStackEndTime number? # End time of the application expiring soonest
 ---@field public nextStackRemaining number # Seconds until the application expiring soonest is gone
----@field public atRest boolean? # Whether the buff was found down and reset, and nothing but attributes was written to it since
+---@field public atRest boolean? # Whether the buff was found down and reset, and nothing a reset clears, except attributes, was written to it since
 TRB.Classes.SnapshotBuff = {}
 TRB.Classes.SnapshotBuff.__index = TRB.Classes.SnapshotBuff
 
@@ -1738,11 +1735,11 @@ function TRB.Classes.SnapshotCooldown:IsUsable()
 	return not self.onCooldown
 end
 
----The cooldown's state as one number, which moves with everything a reader can draw from it except the time left.
+---The cooldown's state as one number: whether it runs, recharges, or has no charges left, and the version of its times.
 ---@return integer
 function TRB.Classes.SnapshotCooldown:GetStateKey()
 	local onCooldown = self.onCooldown
-	-- The flags too: a cooldown can end, and a hand-counted charge can be spent, with no new version.
+	-- The flags too: a cooldown can end, and a last hand-counted charge can be spent, with no new version.
 	local key = self.version * 8 + (onCooldown and 4 or 0) + (self.isActive and 2 or 0)
 	if (onCooldown or self.secretOnCooldown) and self:IsUnusable() then
 		key = key + 1

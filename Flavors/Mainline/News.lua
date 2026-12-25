@@ -9,6 +9,11 @@ TRB.Flavor.newsContent = [====[
 ---
 
 # 12.1.7.2-release (2026-12-24)
+## General
+### Thresholds
+
+- [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
+
 ## Rogue
 ### Outlaw
 

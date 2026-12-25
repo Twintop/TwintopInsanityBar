@@ -1,5 +1,4 @@
--- Checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone never
--- differs from resetting it on every read (harness/README.md).
+-- Checks that a tracked buff that is down is left alone, as if it were reset on every read (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -65,6 +64,11 @@ function hooks.afterEvents(ctx)
 	end
 	check("A buff that never was up is reset once", Resets(Read, 10) == 1 and Resets(Read, 10) == 0)
 	check("The aura refresh leaves it alone too", Resets(function() plain:Refresh() end, 10) == 0)
+	local always = NewBuff({ id = BUFF }, "always")
+	local function RefreshAlways()
+		always:Refresh()
+	end
+	check("One that is always durationless is reset once by the aura refresh too", Resets(RefreshAlways, 10) == 1 and Resets(RefreshAlways, 10) == 0)
 	plain:InitializeCustom(1)
 	check("One that is up isn't reset", Resets(Read, 10) == 0 and plain.isActive and plain.remaining > 0.4)
 	check("One that ran out is, once", Resets(Read, 20) == 1 and not plain.isActive and plain.endTime == nil and plain.duration == 0)

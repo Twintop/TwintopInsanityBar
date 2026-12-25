@@ -346,13 +346,17 @@ function hooks.afterEvents(ctx)
 			group:Hide()
 		end, Shown)
 
-		-- Bars built again mid-cast: the cast is drawn on the new node.
+		-- Bars built again mid-cast.
 		ToTick()
 		local barGroups = TRB.Frames.barGroups
-		local rebuilt = setmetatable({}, { __index = group })
+		local rebuilt = TRB.Classes.BarGroup:New(desktop.UIParent, "CastbarFrames" .. barKey, 1)
+		local newNode = rebuilt:GetNode(1) --[[@as TRB.Classes.BarNode]]
 		barGroups[barKey] = rebuilt
 		local _, sawRebuild = Frame(TICK / 10)
 		check(who .. "'s frame after its bar is built again is a full one", sawRebuild)
+		ToTick()
+		check(who .. "'s cast is drawn on the new bar on the next tick", rebuilt.isVisible and newNode.hasTimerDuration == true
+			and Source("border", newNode.borderKey) == BORDER, tostring(rebuilt.isVisible) .. " " .. tostring(newNode.hasTimerDuration))
 		barGroups[barKey] = group
 		Stop("UNIT_SPELLCAST_INTERRUPTED")
 
@@ -367,12 +371,9 @@ function hooks.afterEvents(ctx)
 		ShowsAtOnce("idle bar hidden by something else", function() group:Hide() end, Shown)
 		ShowsOnTick("idle bar with another alpha", function() visibility.activeAlpha = 50 end, function() return group.currentAlpha == 0.5 end)
 		visibility.activeAlpha = 100
-		ShowsOnTick("idle bar with an icon", function()
-			node:EnsureIcon()
-			barSettings.icon = barSettings.icon or {}
-			barSettings.icon.enabled = true
-		end, function() return node.icon:IsShown() == true end)
+		node:EnsureIcon()
 		ShowsOnTick("idle bar without its icon", function() barSettings.icon.enabled = false end, function() return node.icon:IsShown() ~= true end)
+		ShowsOnTick("idle bar with an icon", function() barSettings.icon.enabled = true end, function() return node.icon:IsShown() == true end)
 		ShowsOnTick("idle bar something else filled", function() node:SetValue(0.5) end, function() return watch.writes > 0 end)
 		ShowsOnTick("idle bar hidden just before a tick", function() group:Hide() end, Shown)
 		Start({ length = 60, shield = true })
@@ -388,7 +389,7 @@ function hooks.afterEvents(ctx)
 			end
 			if stages ~= nil then
 				stages.useClassColor = false
-				for i, key in ipairs({ "base", "stage1", "stage2", "stage3", "stage4" }) do
+				for i, key in ipairs({ "base", "level1", "level2", "level3", "level4" }) do
 					stages[key] = { color = "FF00000" .. i }
 				end
 				Start({ length = 1.5, channel = true, stages = 3, shield = true })
@@ -398,9 +399,10 @@ function hooks.afterEvents(ctx)
 				local nextStage = model:GetNextEmpowerStageTime(world.now)
 				check("An empower's next stage is ahead", nextStage ~= nil and nextStage > world.now)
 				BetweenTicksAt(nextStage - 0.001)
-				check("An empower keeps its color up to its next stage", FillColor() == before, tostring(before) .. " " .. tostring(FillColor()))
+				check("An empower keeps its color up to its next stage", before == stages.base.color and FillColor() == before,
+					tostring(before) .. " " .. tostring(FillColor()))
 				BetweenTicksAt(nextStage + 0.001)
-				check("An empower takes its next color without waiting for a tick", FillColor() ~= before, tostring(before) .. " " .. tostring(FillColor()))
+				check("An empower takes its next color without waiting for a tick", FillColor() == stages.level1.color, FillColor())
 				Stop("UNIT_SPELLCAST_EMPOWER_STOP")
 			end
 

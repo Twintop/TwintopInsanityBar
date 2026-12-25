@@ -1223,7 +1223,7 @@ local function ShatterCustomIndicatorActive(mode)
 	return false
 end
 
--- Wiped and refilled every pass: stack index -> the custom indicator color that owns that node.
+-- Wiped and refilled on every draw: stack index -> the custom indicator color that owns that node.
 local shatterCustomIndicatorByStack = {}
 
 local SHATTER_CHARGE_SLOT = "shatterCharge"
@@ -1414,7 +1414,7 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 end
 
 
--- Enabled range slots for the current tick, rebuilt in place and sorted by start value.
+-- Enabled range slots, rebuilt in place on every draw and sorted by start value.
 local arcaneSalvoActiveRanges = {}
 local function ArcaneSalvoRangeSort(a, b)
 	return a.value < b.value
@@ -1666,8 +1666,7 @@ local function UpdateResourceBar()
 					arcaneSalvoBarColors.background = arcaneSalvoColors.background.color
 				end
 
-				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
-				-- reader tests truthiness.
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
 				wipe(manaBarTargets)
 				wipe(arcaneChargesBarTargets)
 				wipe(arcaneSalvoBarTargets)
@@ -1808,8 +1807,7 @@ local function UpdateResourceBar()
 					fireBlastBarColors.background = fireBlastColors.background.color
 				end
 
-				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
-				-- reader tests truthiness.
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
 				wipe(manaBarTargets)
 				wipe(fireBlastBarTargets)
 				wipe(indicatorTargets)
@@ -1943,8 +1941,7 @@ local function UpdateResourceBar()
 					shatterBarColors.border = shatterColors.border.color
 					shatterBarColors.background = shatterColors.background.color
 				end
-				-- Wiped rather than reset to false: the indicator pass only ever writes true, and every
-				-- reader tests truthiness.
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
 				wipe(manaBarTargets)
 				wipe(iciclesBarTargets)
 				wipe(shatterBarTargets)

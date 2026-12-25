@@ -154,8 +154,19 @@ function hooks.afterEvents(ctx)
 	local ID, KEY, OTHER_ID, OTHER_KEY = 990031, "driverSteady", 990032, "driverOther"
 	local power = desktop.Enum.PowerType.Energy
 	TRB.Data.resource = TRB.Data.resource or power
-	local spell = SpellThreshold:New({ id = ID, settingKey = KEY, primaryResourceType = power, hasCooldown = true, isSnowflake = true })
-	local other = SpellThreshold:New({ id = OTHER_ID, settingKey = OTHER_KEY, primaryResourceType = power, isSnowflake = true })
+	local spell = SpellThreshold:New({
+		id = ID,
+		settingKey = KEY,
+		primaryResourceType = power,
+		hasCooldown = true,
+		isSnowflake = true,
+	})
+	local other = SpellThreshold:New({
+		id = OTHER_ID,
+		settingKey = OTHER_KEY,
+		primaryResourceType = power,
+		isSnowflake = true,
+	})
 	local settings = Character:GetActiveSpecCache().settings
 	local thresholds = settings.thresholds
 	thresholds.behavior.trackCooldowns = true
@@ -277,7 +288,11 @@ function hooks.afterEvents(ctx)
 	world.usable[ID] = nil
 	local LATE_ID, LATE_KEY = 990034, "driverLate"
 	thresholds.thresholdDictionary[LATE_KEY] = { enabled = true }
-	local late = SpellThreshold:New({ id = LATE_ID, settingKey = LATE_KEY, primaryResourceType = power })
+	local late = SpellThreshold:New({
+		id = LATE_ID,
+		settingKey = LATE_KEY,
+		primaryResourceType = power,
+	})
 	local bothSpells = data.thresholdSpells
 	data.thresholdSpells = { spell }
 	world.now = world.now + 5
@@ -561,9 +576,9 @@ function hooks.afterEvents(ctx)
 	Pass()
 	-- Nothing but a dropped record tells the cooldown's end from the line's last hold, since no version moved.
 	cooldown.onCooldown = true
-	check("nor does a cooldown with no new version", Pass() == 1 and Pass() == 1)
+	check("A cooldown with no new version has every pass run them too", Pass() == 1 and Pass() == 1)
 	cooldown.onCooldown = false
-	check("whose end runs them once more, then stops", Pass() == 1 and Pass() == 0)
+	check("and its end runs them once more, then stops", Pass() == 1 and Pass() == 0)
 	check("and colors it Over", LineColor() == colors.over.color, LineColor())
 	world.ends[ID], spell.attributes.cooldownWindowColor, snowflakes = nil, nil, steady
 	attributes.gcdDuration = savedGcd
@@ -697,7 +712,13 @@ function hooks.afterEvents(ctx)
 	world.usable[OTHER_ID] = nil
 	ThresholdLine.ColorByUsable = colorByUsable
 	-- A cost the client hasn't given yet.
-	local costless, givenCost = SpellThreshold:New({ id = 990033, settingKey = "driverCostless", primaryResourceType = power, isSnowflake = true }), nil
+	local costless = SpellThreshold:New({
+		id = 990033,
+		settingKey = "driverCostless",
+		primaryResourceType = power,
+		isSnowflake = true,
+	})
+	local givenCost = nil
 	costless.GetPrimaryResourceCost = function() return givenCost end
 	thresholds.thresholdDictionary.driverCostless = { enabled = true }
 	data.thresholdSpells = { costless }
@@ -725,6 +746,18 @@ function hooks.afterEvents(ctx)
 			__newindex = function(_, key) error("a write to " .. name .. "." .. tostring(key), 0) end,
 		})
 	end
+	---A spell's plain fields, without anything it has to be asked for.
+	---@param from table
+	---@return table
+	local function Definition(from)
+		return setmetatable({}, { __index = function(_, key)
+			local value = from[key]
+			if type(value) == "function" then
+				return nil
+			end
+			return value
+		end })
+	end
 	---Runs one steady rule on a line that raises when anything else is read.
 	---@param handler fun(line: table)
 	---@param lineSpell table
@@ -734,15 +767,11 @@ function hooks.afterEvents(ctx)
 	---@return boolean ok
 	---@return any err
 	local function RunGuarded(handler, lineSpell, entrySettings, spells, case)
-		local plainFields = setmetatable({}, { __index = function(_, key)
-			local value = lineSpell[key]
-			if type(value) == "function" then
-				return nil
-			end
-			return value
+		local ownSpells = setmetatable({}, { __index = function(_, key)
+			return spells[key] ~= nil and Guard("line.data.spells." .. tostring(key), Definition(spells[key])) or nil
 		end })
 		local fields = {
-			spell = Guard("line.spell", plainFields),
+			spell = Guard("line.spell", Definition(lineSpell)),
 			key = lineSpell.settingKey,
 			resourceAmount = 30,
 			frameLevel = constants.frameLevels.thresholdOver,
@@ -751,7 +780,7 @@ function hooks.afterEvents(ctx)
 			pass = { overColor = "over", underColor = "under", unusableColor = "unusable", frameLevels = constants.frameLevels, settings = entrySettings },
 			bar = Guard("line.bar", { maxResource = 100 }),
 			state = Guard("line.state", { settings = entrySettings }),
-			data = Guard("line.data", { spells = spells, talents = Guard("line.data.talents", { IsTalentActive = function() return case.talented == true end }) }),
+			data = Guard("line.data", { spells = ownSpells, talents = Guard("line.data.talents", { IsTalentActive = function() return case.talented == true end }) }),
 			IsUsable = function() return case.usable == true end,
 			IsCooldownUnusable = function()
 				if not lineSpell.hasCooldown then
@@ -783,11 +812,14 @@ function hooks.afterEvents(ctx)
 		["a snapshot"] = function(line) return line.snapshot.cooldown end,
 		["another snapshot"] = function() return TRB.Data.snapshotData.snapshots end,
 		["whether its spell is free"] = function(line) return line.spell:IsFree() end,
+		["whether another spell is free"] = function(line) return line.data.spells.other:IsFree() end,
+		["another spell's cost"] = function(line) return line.data.spells.other:GetPrimaryResourceCost() end,
 		["stealth"] = function(line) return line.state.isStealthed end,
 	}) do
-		check("A steady rule that reads " .. label .. " is caught", not RunGuarded(handler, spell, settings, {}, {}))
+		check("A steady rule that reads " .. label .. " is caught", not RunGuarded(handler, spell, settings, { other = other }, {}))
 	end
 	check("and one that doesn't isn't", RunGuarded(ThresholdLine.ColorByCooldown, spell, settings, {}, {}))
+	check("nor is one that reads another spell's ID", RunGuarded(function(line) line.color = line.data.spells.other.id end, spell, settings, { other = other }, {}))
 
 	-- Every specialization's real update: what it shows after leaving lines alone is what running every rule shows.
 	local taken, asked = {}, {}

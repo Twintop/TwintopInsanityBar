@@ -453,7 +453,7 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
 				-- Only combo points charge; a buff's stacks never do.
-				local charged = spec.secondary.buff == nil and GetUnitChargedPowerPoints("player") or nil
+				local charged = spec.secondary.buff == nil and TRB.Functions.Castbar:GetChargedPoints() or nil
 				if not Bar:IsGroupHeld(barGroups.secondary, max, current, charged) then
 					-- An element an indicator owns keeps the indicator's color over the per-point colors.
 					local gradientTargets = Color:GetResolvedGradients("comboPointsBar")

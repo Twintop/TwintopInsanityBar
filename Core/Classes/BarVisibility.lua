@@ -243,9 +243,7 @@ TRB.Functions.BarVisibility.hasResourceCurve = false
 TRB.Functions.BarVisibility.curveDirty = false
 -- When true, a self-driven bar showed or hid since the last pass; ProcessBars decides whether its entries can stand.
 TRB.Functions.BarVisibility.selfDrivenDirty = false
--- The entries the last full pass handed to the curve, so a value change can re-apply just their alphas.
--- valid is false until a full pass records it, and after any pass that doesn't.
--- entriesShowing is whether that pass left an entry showing; nil once a later pass may have moved what it left.
+-- What the last full pass handed to the curve and, in entriesShowing, whether it left an entry showing; nil once that may be out of date.
 TRB.Functions.BarVisibility.curveReplay = { count = 0, valid = false, settings = nil, barGroups = nil, entriesShowing = nil }
 -- Inputs NewFromGameState reads live that no event marks dirty, as the last full or kept pass saw them.
 TRB.Functions.BarVisibility.curveRecheck = {}
@@ -856,8 +854,8 @@ function TRB.Functions.BarVisibility:Settle()
 	self.settled = not self.fading and not self.curveDirty and not self.selfDrivenDirty and self.dirtyToken == self.lastAppliedToken
 end
 
----The HideResourceBar gate: true when ProcessBars has to run. A value change alone re-applies the recorded
----curve alphas instead; anything else gets the full pass a curve change always forced.
+---The HideResourceBar gate: true when ProcessBars has to run. A value change alone re-applies the recorded curve alphas
+---instead, a self-driven bar's mark is left to ProcessBars, and anything else gets a full pass.
 ---@param force boolean|nil # If true, always returns true
 ---@return boolean
 function TRB.Functions.BarVisibility:NeedsFullPass(force)
@@ -1650,8 +1648,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 		end
 	end
 
-	-- A fade-only pass gives a bar its Hide conditions collapsed its layout size back until the next full one, so nothing
-	-- is kept over it.
+	-- A fade-only pass can leave a collapsed bar at its layout size, so nothing is kept over it.
 	curveReplay.entriesShowing = nil
 	if recordPass then
 		curveReplay.entriesShowing = anyShowing

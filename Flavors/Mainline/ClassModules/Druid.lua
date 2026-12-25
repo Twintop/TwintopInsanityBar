@@ -358,7 +358,6 @@ local function UpdateResourceValue(powerToken)
 	if read ~= nil then
 		attributes[read.raw] = UnitPower("player", read.powerType, true)
 		attributes[read.modified] = UnitPower("player", read.powerType, false)
-		-- Character's handler for this same event writes the spec resource's percent.
 		if read.powerType == TRB.Data.resource then
 			attributes.resource = attributes[read.raw]
 			attributes.resourceModified = attributes[read.modified]
@@ -757,8 +756,6 @@ local function RefreshLookupData_Balance()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local specSettings = TRB.Data.settings.druid.balance
 	local sharedSettings = TRB.Data.specCache["druid_balance"].settings
-	---@type TRB.Classes.Target
-	local target = snapshotData.targetData.targets[snapshotData.targetData.currentTargetGuid]
 	local currentTime = GetTime()
 
 	local lookup = TRB.Data.lookup or {}
@@ -2462,7 +2459,7 @@ local function UpdateResourceBar()
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.feral, spells, talents)
 			-- Halazzi's Fury comes from the Midnight Season 2 two-piece set bonus.
 			Color:MarkIndicatorUnavailable(scratch.gateState1, "halazzisFury", not TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason2SetKey, 2))
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then
@@ -2640,7 +2637,7 @@ local function UpdateResourceBar()
 
 			-- Apply flat indicator colors (priority order, last writer wins)
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.guardian, spells, talents)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then
@@ -2733,7 +2730,7 @@ local function UpdateResourceBar()
 
 			-- Apply flat indicator colors (priority order, last writer wins)
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.restoration, spells, talents)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then

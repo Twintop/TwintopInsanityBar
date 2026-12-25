@@ -1,5 +1,4 @@
--- Checks which passes draw a custom threshold line again, and that one a pass leaves alone had nothing left to write
--- (harness/README.md).
+-- Checks which passes draw a custom threshold line again, and that the others had nothing to write (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -104,10 +103,9 @@ function hooks.afterEvents(ctx)
 	TRB.Frames.optionsFrame = optionsFrame
 	desktop.ColorPickerFrame:Hide()
 
-	-- The player's resource and health, which only the client's own curve functions read, how often they are asked, how
-	-- often a pass reads a node's value, and which bars' definitions it looks up.
+	-- The player's resource and health, and counts of what a pass asks for, reads, and looks up.
 	local rage, points = desktop.Enum.PowerType.Rage, desktop.Enum.PowerType.ComboPoints
-	local world = { power = 0.2, health = 0.9, asked = "", reads = 0, resolved = "", powerMax = 5, liveMax = 5, firstNodes = 1, castMax = 20 }
+	local world = { power = 0.2, health = 0.9, asked = "", reads = 0, resolved = "", powerMax = 5, liveMax = 5, firstNodes = 1, secondNodes = 2, castMax = 20 }
 	desktop.UnitPowerPercent = function(_, powerType, _, curve)
 		if world.colorless and curve ~= nil and rawget(curve, "__isColor") then
 			return nil
@@ -143,7 +141,7 @@ function hooks.afterEvents(ctx)
 		lineKinds = {
 			isAmalgamation = true,
 			nodeColors = { { key = "first" }, { key = "second" } },
-			getNodeCountForKey = function(key) return key == "first" and world.firstNodes or 2 end,
+			getNodeCountForKey = function(key) return key == "first" and world.firstNodes or world.secondNodes end,
 			GetColors = function() return {} end,
 			GetOrderedNodeKeys = function() return { "first", "second" } end,
 		},
@@ -488,7 +486,8 @@ function hooks.afterEvents(ctx)
 	Rests("A percentage that stopped moving")
 	Redraws("A percentage falling under its line", "percent", function() groups.linePercent.nodes[1].value = 10 end)
 	local percentNode = groups.linePercent.nodes[1]
-	check("A percentage moving short of its line is read without a look at its bar", (function() percentNode.value = 20 return Pass() end)() == "" and world.resolved == "", world.resolved)
+	check("A percentage moving short of its line is read without a look at its bar", (function() percentNode.value = 20 return Pass() end)() == ""
+		and world.resolved == "" and world.reads > 0, world.resolved .. world.reads)
 	percentNode.hasTimerDuration, percentNode.movesAlone = true, true
 	Stamp(groups.linePercent, percentNode)
 	Pass()
@@ -554,6 +553,16 @@ function hooks.afterEvents(ctx)
 		world.firstNodes = 1
 		TRB.Data.cache.thresholdLearnedVersion = TRB.Data.cache.thresholdLearnedVersion + 1
 	end)
+	Redraws("That kind losing its nodes", "", function()
+		world.secondNodes = 0
+		TRB.Data.cache.thresholdLearnedVersion = TRB.Data.cache.thresholdLearnedVersion + 1
+	end)
+	check("which hides the line", FrameOf("kind"):IsShown() == false)
+	Redraws("That kind having them again", "kind", function()
+		world.secondNodes = 2
+		TRB.Data.cache.thresholdLearnedVersion = TRB.Data.cache.thresholdLearnedVersion + 1
+	end)
+	check("which shows it", FrameOf("kind"):IsShown() == true)
 	RemoveLine("kind")
 	Pass()
 
@@ -578,6 +587,12 @@ function hooks.afterEvents(ctx)
 	Redraws("Such a bar reaching the line", "power", function() groups.primary.nodes[1].value = 1 end)
 	check("which puts it in the Over color", ColorOf("power") == OVER, ColorOf("power"))
 	Redraws("Such a bar falling under the line", "power", function() groups.primary.nodes[1].value = 0 end)
+	TRB.Data.resource = desktop.Enum.PowerType.Mana
+	check("Mana on it draws its line, which asks for its colors and no percent", Pass() == "power" and world.asked == "power power ", world.asked)
+	Settled("Mana on it")
+	Redraws("Another maximum of Mana, under a line that goes by percent", "", function() character.maxResourceUnmodified = 130 end)
+	Rests("Mana at rest")
+	character.maxResourceUnmodified = 120
 	Redraws("The resource it had", "power", function() TRB.Data.resource = rage end)
 	Redraws("A primary bar built again", "power", function() groups.primary = NewGroup(1) end)
 	Redraws("A Health bar built again", "health", function() groups.health = NewGroup(1) end)
@@ -609,6 +624,11 @@ function hooks.afterEvents(ctx)
 	Redraws("Nodes that span uneven ranges", "stacks", function() groups.lineStacks.nodeBounds = { 0, 1, 2, 6, 8, 10 } end)
 	Redraws("Nodes that span other ranges", "stacks", function() groups.lineStacks.nodeBounds = { 0, 2, 5, 6, 8, 10 } end)
 	Redraws("Even nodes again", "stacks", function() groups.lineStacks.nodeBounds = nil end)
+	local stackGroup = groups.lineStacks
+	Redraws("A bar that goes away", "", function() groups.lineStacks = nil end)
+	check("which hides its line", FrameOf("stacks"):IsShown() == false)
+	Redraws("The bar coming back", "stacks", function() groups.lineStacks = stackGroup end)
+	check("which shows it", FrameOf("stacks"):IsShown() == true)
 
 	-- Stacks folded back onto the nodes they share.
 	AddLine("low", "secondary", 2)
@@ -904,6 +924,55 @@ function hooks.afterEvents(ctx)
 		entries.power.enabled = true
 		Edit()
 	end)
+	-- The spell lines' pass gives their node's layout its settings, though it has no line of its own to draw here.
+	local spellBar, spellState = TRB.Classes.ThresholdBar:New(), TRB.Classes.ThresholdState:New()
+	local spellData = { thresholdSpells = {}, spells = {}, talents = TRB.Data.talents, requireKnown = false }
+	---@param from table # The settings the spell lines are drawn with
+	local function SpellPass(from)
+		spellBar:Set(groups.primary.nodes[1], 100)
+		spellState:Refresh(from)
+		Threshold:UpdateSpellThresholds(spellBar, spellState, spellData, nil)
+	end
+	---How many of the two icons show, and whether one of them moved over.
+	---@return string
+	local function Overlap()
+		local shown = (FrameOf("power").icon:IsShown() and 1 or 0) + (FrameOf("nearby").icon:IsShown() and 1 or 0)
+		return shown .. " " .. tostring(IsShifted("power") ~= IsShifted("nearby"))
+	end
+	---@param mode string
+	---@return table
+	local function IconsWith(mode)
+		local other = {}
+		for key, value in pairs(icons) do
+			other[key] = value
+		end
+		other.overlapMode = mode
+		return other
+	end
+	SpellPass(settings)
+	Pass()
+	check("Two icons in the same place stagger", Overlap() == "2 true", Overlap())
+	---Swaps the icon settings as Use Global does: a redraw, whose custom lines come before the spell lines' pass.
+	---@param swapped table
+	local function SwapIcons(swapped)
+		thresholds.icons = swapped
+		TRB.Data.cache.values.threshold = {}
+		Edit()
+		Pass()
+		SpellPass(settings)
+	end
+	SwapIcons(IconsWith(overlapModes.TOP_ONLY))
+	check("Other icon settings lay them out again", Overlap() == "1 false", Overlap())
+	SwapIcons(icons)
+	check("and so do the first ones", Overlap() == "2 true", Overlap())
+	-- A form draws the spell lines with another specialization's settings, on a bar whose lines never drew yet.
+	groups.primary = NewGroup(1)
+	SpellPass({ thresholds = setmetatable({ icons = IconsWith(overlapModes.TOP_ONLY) }, { __index = thresholds }), colors = settings.colors, bar = settings.bar })
+	Pass()
+	check("Custom lines on a new bar follow a form's settings from their first draw", Overlap() == "1 false", Overlap())
+	SpellPass(settings)
+	check("and the specialization's own once the form is gone", Overlap() == "2 true", Overlap())
+	Pass()
 	icons.overlapMode = overlapModes.OFF
 	Edit()
 	check("Turning the overlap layout off draws every line, then once more for the levels", Pass() == WITH_NEARBY and Pass() == WITH_NEARBY and Pass() == "")
@@ -944,6 +1013,15 @@ function hooks.afterEvents(ctx)
 	world.colorless = false
 	CurveMemo:Clear()
 	check("and both stop a pass after it gives one", Pass() == "points power" and Pass() == "", table.concat(drawn, " "))
+	-- Nothing counts the points while a curve colors their line.
+	Fill("secondary", 1)
+	Pass()
+	world.colorless = true
+	CurveMemo:Clear()
+	check("A line on points that loses its color goes by the points there are now", Pass() == "points power" and ColorOf("points") == UNDER, ColorOf("points"))
+	world.colorless = false
+	CurveMemo:Clear()
+	Pass()
 
 	TRB.Data.cache.values.threshold = {}
 	thresholds.customThresholds = {}

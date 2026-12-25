@@ -831,7 +831,6 @@ local function UpdateResourceBar()
 	local classSettings = TRB.Data.settings.hunter
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
-	local target = snapshotData.targetData.targets[snapshotData.targetData.currentTargetGuid]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
 	-- Always call HideResourceBar first to ensure visibility is correctly determined

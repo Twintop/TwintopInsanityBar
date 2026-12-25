@@ -267,7 +267,7 @@ function hooks.afterEvents(ctx)
 		---The test bar's colors after a resolve with this condition and the unlearned set.
 		local function ResolveUnlearned(met)
 			local barColorMap = { testBar = {}, otherBar = {} }
-			try("resolve unlearned", function() Color:ApplyIndicatorColors(shared, { builtIn = met }, barColorMap, nil, unlearned) end)
+			try("resolve unlearned", function() Color:ApplyIndicatorColors(shared, { builtIn = met }, barColorMap, unlearned) end)
 			return barColorMap.testBar
 		end
 		check("and the resolve paints neither while it isn't met", ResolveUnlearned(false).border == nil)

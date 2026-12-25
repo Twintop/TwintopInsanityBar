@@ -190,6 +190,20 @@ function hooks.afterEvents(ctx)
 		check(label .. " leaves the node alone", not Paint())
 	end
 	local red = { GetRGBA = function() return 1, 0, 0, 1 end }
+	---What a widget's setter was last given.
+	---@param widget table
+	---@param name string
+	---@return string?
+	local function LastGiven(widget, name)
+		return (given.values[widget] or {})[name]
+	end
+	local function CapColor()
+		return LastGiven(node.overlaySlots.endCap:GetEndCapFrame().texture, "SetVertexColor")
+	end
+	---@param color string
+	local function AsGiven(color)
+		return table.concat({ Color:GetRGBAFromString(color, true) }, ",")
+	end
 
 	check("The first pass paints the node", Paint() and IsWorn())
 	check("A pass with nothing changed leaves it alone", not Paint())
@@ -222,10 +236,16 @@ function hooks.afterEvents(ctx)
 	endCap.width = 4
 	Repaints("New End Cap settings", function() node:ApplyEndCap(endCap, OTHER) end)
 	Keeps("The same End Cap settings", function() node:ApplyEndCap(endCap, OTHER) end)
-	Repaints("An End Cap colored by something else", function() node:ApplyEndCapIndicator(OTHER, nil) end)
-	check("and the cap follows the border again", node.endCapIndicatorActive == false)
-	Repaints("An End Cap colored by a curve", function() node:ApplyEndCapIndicator(nil, red) end)
-	check("and the cap follows the border after it", node.endCapIndicatorActive == false)
+	Repaints("An End Cap colored by something else", function()
+		node:ApplyEndCapIndicator(OTHER, nil)
+		check("Its color shows on the cap", CapColor() == AsGiven(OTHER), CapColor())
+	end)
+	check("and the cap wears the border's color again", CapColor() == AsGiven(BORDER), CapColor())
+	Repaints("An End Cap colored by a curve", function()
+		node:ApplyEndCapIndicator(nil, red)
+		check("Its color shows on the cap too", CapColor() == "1,0,0,1", CapColor())
+	end)
+	check("and the cap wears the border's color after it", CapColor() == AsGiven(BORDER), CapColor())
 	local function IsIconWorn()
 		return node._iconBorderR ~= nil and node._iconBorderR == colorCache.border[node.borderKey].r
 			and node._iconBackgroundR ~= nil and node._iconBackgroundR == colorCache.backdrop[node.backgroundKey].r
@@ -431,7 +451,7 @@ function hooks.afterEvents(ctx)
 		for key, isMet in pairs(met) do
 			conditionMap[key] = isMet
 		end
-		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap, nil, nil)
+		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap)
 	end
 	TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
 	Pass()
@@ -446,6 +466,19 @@ function hooks.afterEvents(ctx)
 		Pass()
 	end)
 	check("and both are gone", node.frame.trbGlows == nil and node.endCapIndicatorActive == false)
+	-- A border that follows the resource leaves no plain color for the cap to go back to.
+	rows, rowOf.max = { border = { color = OTHER } }, 100
+	met.flat = true
+	Pass()
+	PaintCurved()
+	check("A flat row on the End Cap shows over a border that follows the resource", CapColor() == AsGiven(CLAIMED), CapColor())
+	met.flat = nil
+	Pass()
+	PaintCurved()
+	check("and the cap wears that border's color on the pass it turns off", BorderSource() == nil and CapColor() ~= AsGiven(CLAIMED)
+		and CapColor() == LastGiven(node.frame, "SetBackdropBorderColor"), CapColor())
+	rows = nil
+	PaintCurved()
 	Repaints("A pass made to resolve again", function()
 		Color:InvalidateIndicatorPass()
 		Pass()
@@ -650,6 +683,12 @@ function hooks.afterEvents(ctx)
 		check(label .. " draws the casting overlay once", settled == 0 and first > 0 and second == 0,
 			settled .. " " .. first .. " " .. second .. " " .. tostring(last))
 	end
+	---What the overlays of a gain and a cost were last given.
+	---@return string
+	local function OverlayValues()
+		local slot = node.overlaySlots.casting
+		return tostring(LastGiven(slot:GetAppendedOverlayFrame(), "SetValue")) .. " " .. tostring(LastGiven(slot:GetInsetOverlayFrame(), "SetValue"))
+	end
 	node.frame.GetMinMaxValues = function() return 0, 100 end
 	node:SetValue(50)
 	-- Each overlay waits a frame off screen once it is made.
@@ -666,7 +705,7 @@ function hooks.afterEvents(ctx)
 	DrawCast()
 	cast.amount = 20
 	DrawCast()
-	check("A cast's gain shows after the fill", node.overlaySlots.casting ~= nil and node.overlaySlots.casting.drawnAmount == 20)
+	check("A cast's gain shows after the fill, and no cost over it", OverlayValues() == "20 0", OverlayValues())
 	Redraws("A new gain", function() cast.amount = 30 end)
 	Redraws("A new maximum", function() cast.max = 120 end)
 	Redraws("A fill run empty", function() node:SetValue(0) end)
@@ -679,15 +718,15 @@ function hooks.afterEvents(ctx)
 		Pass()
 	end)
 	Redraws("A cost", function() cast.amount = -30 end)
+	check("and it shows over the fill, with no gain after it", OverlayValues() == "0 30", OverlayValues())
 	Redraws("A fill edge at the end of the bar", function() node:SetValue(100) end)
 	Redraws("Another spending color", function() cast.spending = { enabled = true, color = OTHER, gradientDirection = "disabled" } end)
 	Redraws("The cast's end", function() cast.amount = 0 end)
-	check("and both overlays are empty", node.overlaySlots.casting.drawnAmount == 0)
+	check("and both overlays are empty", OverlayValues() == "0 0", OverlayValues())
 	Redraws("The next cast", function() cast.amount = 30 end)
 	Redraws("Both colors turned off", function() cast.casting, cast.spending = { enabled = false, color = OTHER }, { enabled = false, color = OTHER } end)
 
-	-- Every specialization's real update: a node it leaves alone must have nothing left to paint, by the calls that painted
-	-- one on every pass before there was a record to compare.
+	-- Every specialization's real update: a node it leaves alone must have nothing left to paint.
 	local audit = { passes = 0, unpassed = 0, held = 0, painted = 0, curves = 0, curved = 0, curvesHeld = 0, late = nil }
 	---@param label string
 	---@param paint fun()
@@ -734,7 +773,7 @@ function hooks.afterEvents(ctx)
 		end
 		return nil
 	end
-	-- A spec that changes its map after the pass seeds it on every tick, so there is nothing kept to compare.
+	-- A spec that calls ApplyIndicatorColors seeds on every tick, so there is nothing kept to compare.
 	local applyIndicatorColors, isWholePass = Color.ApplyIndicatorColors, false
 	Color.ApplyIndicatorColors = function(...)
 		isWholePass = true
@@ -946,7 +985,8 @@ function hooks.afterEvents(ctx)
 			Update()
 			Update()
 			Reseed()
-			power = 20 + (power + 35) % 80
+			-- The default curves step at a full bar.
+			power = power == 100 and 40 or 100
 			CurveMemo:Clear()
 			Update()
 		end

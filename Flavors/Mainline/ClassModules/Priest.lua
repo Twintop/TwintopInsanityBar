@@ -47,13 +47,11 @@ local isHolyWordEndCapElement = {
 	endCapChastise = true,
 }
 
--- The previous Holy Word mapping, compared against the rebuilt one each tick; reused so the tick allocates nothing.
+-- The previous Holy Word mapping, compared against the rebuilt one; reused so the tick allocates nothing.
 local holyWordMappingSnapshot = {}
 
---- Builds (or refreshes) the Holy Word node mapping that maps e.g. "holyWordSerenity1" → physical node index.
---- This is used by GetBarTextFrame to anchor bar text to the correct Holy Word node.
---- Safe to call any time after SwitchSpec has populated talents/spells; the mapping is also
---- refreshed every tick by UpdateResourceBar.
+--- Builds the Holy Word node mapping, e.g. "holyWordSerenity1" → physical node index, which GetBarTextFrame anchors by.
+--- Safe to call any time after SwitchSpec has filled talents and spells; drawing the bar rebuilds it too.
 local function BuildHolyWordNodeMapping()
 	local specCache = TRB.Data.specCache
 	local holyTalents = specCache and specCache.priest_holy and specCache.priest_holy.talents
@@ -1394,8 +1392,6 @@ local function RefreshLookupData_Shadow()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
 	local currentTime = GetTime()
 
 	local lookup = TRB.Data.lookup or {}
@@ -1408,7 +1404,6 @@ local function RefreshLookupData_Shadow()
 		or activeVars["$insanityMax"] or activeVars["$resourceMax"]
 		or activeVars["$shadowWordMadnessUsable"] then
 
-		-- Use the pre-formatted resource string (consumes secret at event time, normal here)
 		local insanityFormatted = snapshotData.formatted.resource or ""
 		local currentInsanityColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 		local castingInsanityColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
@@ -3044,8 +3039,7 @@ local function UpdateResourceBar()
 					wipe(nodeColors)
 				end
 
-				-- Holy's own bars are resolved by this node-aware walk, not the shared resolver: several of its
-				-- indicators apply to one node of a bar rather than the whole bar. Priority order, last writer wins.
+				-- Not the shared resolver: several indicators color one node of a bar, not all of it. The highest priority writes last.
 				local indicatorColors = sharedColors and sharedColors.indicatorColors
 				local nodeOrder = sharedColors and sharedColors.nodeOrder
 				if nodeOrder and indicatorColors then

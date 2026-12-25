@@ -821,8 +821,7 @@ local maxEngineFailures = 3
 -- What the bar text passes draw from; nil builds it again on the next pass, and with it what every entry last drew.
 ---@type TRB.Classes.BarTextDisplayList?
 local displayList = nil
--- Set when the active variables change, as the shared refreshers skip what nothing shows, or when the lookup tables are
--- replaced: each refresher writes everything again.
+-- Set when the active variables change or the lookup tables are replaced, so each refresher writes everything again.
 local refreshersStale = true
 
 ---Returns true if the value or color has changed for this key, indicating the
@@ -2631,8 +2630,7 @@ end
 
 -- $inCombat's text by combat state; anything else falls back to tostring, as before.
 local inCombatTexts = { [true] = "true", [false] = "false" }
--- What the shared values were last written from, and the tables they went into: the stats and health versions, the speed
--- percent (false before the first), and the combat second.
+-- What the shared values were last written from, and into which tables; speed is false before its first write.
 local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil, speed = false, combatSecond = nil }
 
 -- "%.Nf" strings memoized by precision so per-tick refreshes skip rebuilding them.
@@ -2806,9 +2804,6 @@ function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
 	local lookup = TRB.Data.lookup
 	for _, u in ipairs(targetCastbarLookupUnits) do
 		local model = TRB.Data[u.modelKey]
-		local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
-		local remFmt = GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1)
-		local durFmt = GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1)
 		local nameVar = u.nameVar
 		local timeVar = u.timeVar
 		local remVar = u.remVar
@@ -2821,17 +2816,18 @@ function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
 		lookup[timeVar] = ""
 		lookup[iconVar] = ""
 		if model ~= nil and model:IsActive() then
+			local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
 			local name = model.spellName
 			if name ~= nil then
 				lookup[nameVar] = name
 			end
 			local rem = model:GetRemainingSeconds()
 			if rem ~= nil then
-				lookup[remVar] = string.format(remFmt, rem)
+				lookup[remVar] = string.format(GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1), rem)
 			end
 			local total = model:GetTotalSeconds()
 			if total ~= nil then
-				lookup[timeVar] = string.format(durFmt, total)
+				lookup[timeVar] = string.format(GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1), total)
 			end
 			-- Inline icon texture; icon id may be secret (%d works on secret numbers, %s may not).
 			local iconId = model.spellIconId
@@ -2849,7 +2845,6 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	local data = TRB.Data
 	local snapshotData = data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local lookup, lookupLogic = data.lookup, data.lookupLogic
-	data.prevLookupState = data.prevLookupState or {}
 
 	-- Read each stat bucket that hasn't been read since it was last invalidated (or ever).
 	local character = TRB.Functions.Character
@@ -2893,7 +2888,7 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 		lookupLogic["$healthMax"] = attributes.healthMax
 		lookupLogic["$healthPercent"] = attributes.healthPercent
 
-		-- Use pre-formatted strings from event time (see UpdateHealthValues)
+		-- UpdateHealthValues formatted these.
 		lookup["$health"] = formatted.health or ""
 		lookup["$healthMax"] = formatted.healthMax or ""
 		lookup["$healthPercent"] = formatted.healthPercent or ""
@@ -3680,7 +3675,7 @@ for var in pairs(totemVars) do
 	selfDrivenBarVariables[var] = true
 end
 
--- Each satellite refresher's variables, by the group GetRefreshersInUse checks.
+-- Each satellite refresher's variables, by refresher group.
 for _, unit in ipairs(castbarLookupUnits) do
 	for field, var in pairs(unit) do
 		if field ~= "modelKey" and type(var) == "string" then
@@ -3804,7 +3799,6 @@ end
 
 ---The entries on one anchor that are limited to a share of the width of the frame they are bound to.
 ---@class TRB.Classes.BarTextWidthLimit
----@field public anchor TRB.Classes.BarTextDisplayAnchor
 ---@field public parent Frame
 ---@field public records TRB.Classes.BarTextDisplayRecord[]
 ---@field public width number? # The parent's width the limits were last worked out from
@@ -3868,7 +3862,7 @@ local function BuildDisplayList(barTextList, frameCaches)
 			if parent ~= nil and parent ~= UIParent then
 				local widthLimit = widthLimitOf[name]
 				if widthLimit == nil or widthLimit.parent ~= parent then
-					widthLimit = { anchor = anchor, parent = parent, records = {} }
+					widthLimit = { parent = parent, records = {} }
 					widthLimitOf[name] = widthLimit
 					widthLimits[#widthLimits + 1] = widthLimit
 				end
@@ -4004,23 +3998,22 @@ local function UpdateAnchorStates(list, strataLevel)
 	list.visibilityVersion, list.barGroups, list.strata = visibilityVersion, barGroups, strataLevel
 end
 
----Works out the width limits again on every bound frame that changed width. A hidden bar's wait until it shows.
+---Works out the width limits again on every bound frame that changed width.
 ---@param widthLimits TRB.Classes.BarTextWidthLimit[]
 local function ApplyWidthLimits(widthLimits)
 	for w = 1, #widthLimits do
 		local widthLimit = widthLimits[w]
-		if widthLimit.anchor.state ~= ANCHOR_STATE_HIDDEN then
-			local parent = widthLimit.parent
-			local width = parent:GetWidth()
-			if widthLimit.width ~= width then
-				widthLimit.width = width
-				local records = widthLimit.records
-				for r = 1, #records do
-					local record = records[r]
-					local font = record.textFrame.font
-					if font ~= nil then
-						ApplyBarTextWidthConstraint(font, record.entry, parent)
-					end
+		local parent = widthLimit.parent
+		local width = parent:GetWidth()
+		-- A collapsed bar can show between ticks, so its text keeps the width it had.
+		if widthLimit.width ~= width and width >= 1 then
+			widthLimit.width = width
+			local records = widthLimit.records
+			for r = 1, #records do
+				local record = records[r]
+				local font = record.textFrame.font
+				if font ~= nil then
+					ApplyBarTextWidthConstraint(font, record.entry, parent)
 				end
 			end
 		end
@@ -4306,7 +4299,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 	local classTimersEnded = classTimersWereActive and not classTimersActive
 	classTimersWereActive = classTimersActive
 	if not visibilityRefresh and not selfDrivenBarEnded and not classTimersEnded and not TRB.Data.lookupDirty and not combatNeedsTick and not selfDrivenBarInUse and not classTimersActive then
-		-- Custom threshold lines are redrawn on every tick in combat, and out of it while no bar text was ever shown.
+		-- Custom threshold lines are checked on every tick in combat, and out of it while no bar text was ever shown.
 		if inCombat or TRB.Frames.textFrames[1] == nil then
 			TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, TRB.Frames.barGroups)
 		end
@@ -4958,8 +4951,7 @@ function TRB.Functions.BarText:Show(settings)
 		list.framesVersion, list.framesGroups = visibilityVersion, barGroups
 	end
 
-	-- Text that was hidden holds what it last showed, or nothing after a rebuild, so a pass that draws every entry has
-	-- to follow. This catches a bar coming back while others were already tracking.
+	-- Text that was hidden can hold a stale value, so a pass that draws every entry has to follow.
 	if anyBecameVisible then
 		self:InvalidateLookupMemoization()
 		TRB.Data.barTextVisibilityRefreshNeeded = true

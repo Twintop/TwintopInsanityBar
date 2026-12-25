@@ -1,5 +1,4 @@
--- Checks which visibility passes keep what the bars came to, and that keeping it leaves the screen as a full pass would
--- (harness/README.md).
+-- Checks which visibility passes keep what the bars came to, and that the screen is as a full pass leaves it (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -518,7 +517,8 @@ function hooks.afterEvents(ctx)
 	character.inCombat = false
 	BarVisibility:MarkDirty()
 	Pass()
-	check("And hides what is on a bar that hid", writes > 0, writes)
+	check("And hides what is on a bar that hid, with another still showing", writes > 0 and castGroup.isVisible and not primary.isVisible
+		and not IsTextShown("Resource") and IsTextShown(castAnchor), writes)
 	invalidated = 0
 	BarText.InvalidateLookupMemoization = CountInvalidation
 	character.inCombat = true
@@ -573,8 +573,7 @@ function hooks.afterEvents(ctx)
 	TRB.Data.activeVariables = nil
 	Rest()
 
-	-- What a kept pass still has to ask about, and what has it go through every entry of the text again. Drawn first, as
-	-- the tick after an edit does, since a pass knows only drawn text by its anchors.
+	-- Drawn first, since a pass knows only drawn text by its anchors.
 	BarText:RenderNow()
 	local castNode = castbar:GetNode() --[[@as TRB.Classes.BarNode]]
 	local icon, wrongIcon = castNode:EnsureIcon(), nil
@@ -782,8 +781,7 @@ function hooks.afterEvents(ctx)
 		collapsed .. " " .. expanded)
 	settings.displayBar.health.neverShow = false
 	Rest()
-	-- The Totems bar lays itself out on a tick, after that tick's pass, when the highest slot in use changes. A Druid's is
-	-- its own specialization's in every form.
+	-- The Totems bar lays itself out after a tick's pass. A Druid's is its own specialization's in every form.
 	local totems, ownSettings = barGroups.totems, TRB.Data.specCache[character.compositeKey].settings
 	if totems ~= nil and functions.Totems:GetSlotCount() > 4 then
 		local totemVisibility = ownSettings.displayBar.totems
