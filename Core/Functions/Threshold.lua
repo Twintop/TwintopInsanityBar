@@ -143,15 +143,20 @@ local function ClaimThresholdCache(cache, frame)
 end
 
 ---Starts an icon cooldown swipe unless it already shows this start and duration.
----@param cooldown TRB.Classes.ThresholdFrame.Cooldown
+---@param icon TRB.Classes.ThresholdFrame.Icon
 ---@param startTime number
 ---@param duration number
-local function SetIconCooldown(cooldown, startTime, duration)
+local function SetIconCooldown(icon, startTime, duration)
+	local cooldown = icon.cooldown
 	if issecretvalue(startTime) or issecretvalue(duration)
 		or cooldown.trbStart ~= startTime or cooldown.trbDuration ~= duration then
 		cooldown:SetCooldown(startTime, duration)
 		cooldown.trbStart = startTime
 		cooldown.trbDuration = duration
+		-- Addons that restyle cooldowns, such as CDM Dark Mode, color the icon under one as it is set.
+		if icon.texture.trbDesaturated then
+			icon.texture:SetDesaturated(true)
+		end
 	end
 end
 
@@ -3037,7 +3042,7 @@ function TRB.Functions.Threshold:ResetCustomThresholdLine(threshold, settings, t
 	threshold.icon.cooldown:SetAllPoints(threshold.icon)
 	threshold.icon.cooldown:SetFrameLevel(TRB.Data.constants.frameLevels.thresholdBase - TRB.Data.constants.frameLevels.thresholdOffsetCooldown)
 	threshold.icon.cooldown:SetFrameStrata(TRB.Data.settings.core.strata.level)
-	SetIconCooldown(threshold.icon.cooldown, 0, 0)
+	SetIconCooldown(threshold.icon, 0, 0)
 
 	SetThresholdIconSizeAndPosition(settings, threshold, targetInfo.fillDirection)
 	TRB.Functions.Color:SetThresholdColor(threshold, settings.colors.threshold.over.color, true)
@@ -4339,12 +4344,12 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 			if cache.swipeVersion ~= swipeVersion then
 				cache.swipeVersion = swipeVersion
 				if cooldownState == nil or swipeVersion == nil then
-					SetIconCooldown(threshold.icon.cooldown, 0, 0)
+					SetIconCooldown(threshold.icon, 0, 0)
 				elseif cooldownState.rechargeDurationObject ~= nil then
 					-- With no charges left, the recharge is the cooldown too.
 					SetIconCooldownFromDuration(threshold.icon.cooldown, cooldownState.rechargeDurationObject)
 				elseif cooldownState:HasPlainTiming() then
-					SetIconCooldown(threshold.icon.cooldown, cooldownState.startTime, cooldownState.duration)
+					SetIconCooldown(threshold.icon, cooldownState.startTime, cooldownState.duration)
 				else
 					local durationObject = cooldownState:GetDurationObject()
 					if durationObject ~= nil then
