@@ -254,6 +254,8 @@ TRB.Classes.Mainline.Warrior.ArmsSpells.thresholdSnowflakes = {
 	spells = {
 		executeMinimum = ExecuteMinimum,
 		executeMaximum = ExecuteMaximum,
+	},
+	steadySpells = {
 		whirlwind = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells]]
 			if line.data.talents:IsTalentActive(spells.cleave) then
@@ -500,7 +502,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Warrior.FurySpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		execute = FuryExecute,
 		executeMinimum = FuryExecute,
 		-- Improved Execute frees Execute's base cost but not the extra Rage it spends, so only this line stays, while Execute is usable.

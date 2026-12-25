@@ -20,6 +20,8 @@ TRB.Classes.Mainline.DemonHunter.HavocSpells = setmetatable({}, {__index = TRB.C
 TRB.Classes.Mainline.DemonHunter.HavocSpells.__index = TRB.Classes.Mainline.DemonHunter.HavocSpells
 
 function TRB.Classes.Mainline.DemonHunter.HavocSpells:New()
+	-- Abilities replaced during Metamorphosis hide in the form they don't exist in.
+	local normalForm, demonForm = { normal = true }, { metamorphosis = true }
 	---@type TRB.Classes.SpecializationSpellsBase
 	local base = TRB.Classes.SpecializationSpellsBase
 	self = setmetatable(base:New(), TRB.Classes.Mainline.DemonHunter.HavocSpells) --[[@as TRB.Classes.Mainline.DemonHunter.HavocSpells]]
@@ -62,7 +64,7 @@ function TRB.Classes.Mainline.DemonHunter.HavocSpells:New()
 		settingKey = "bladeDance",
 		category = "offensive",
 		hasCooldown = true,
-		demonForm = false,
+		stances = normalForm,
 		isTalent = false,
 		baseline = true,
 		isSnowflake = true,
@@ -75,7 +77,7 @@ function TRB.Classes.Mainline.DemonHunter.HavocSpells:New()
 		category = "offensive",
 		hasCooldown = false,
 		isSnowflake = true,
-		demonForm = false,
+		stances = normalForm,
 		isTalent = false,
 		baseline = true
 	})
@@ -85,7 +87,7 @@ function TRB.Classes.Mainline.DemonHunter.HavocSpells:New()
 		settingKey = "annihilation",
 		category = "metamorphosis",
 		hasCooldown = false,
-		demonForm = true,
+		stances = demonForm,
 		isTalent = false,
 		baseline = true
 	})
@@ -96,7 +98,7 @@ function TRB.Classes.Mainline.DemonHunter.HavocSpells:New()
 		settingKey = "deathSweep",
 		category = "metamorphosis",
 		hasCooldown = true,
-		demonForm = true,
+		stances = demonForm,
 		isTalent = false,
 		baseline = true,
 		isSnowflake = true,
@@ -218,19 +220,12 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.DemonHunter.HavocSpells.thresholdSnowflakes = {
-	-- Abilities replaced during Metamorphosis hide in the form they don't exist in.
-	before = function(line)
-		local demonForm = line.spell.attributes.demonForm
-		if demonForm ~= nil and demonForm ~= (line.state --[[@as TRB.Classes.Mainline.DemonHunter.ThresholdState]]).metamorphosis then
-			line:Hide()
-			return true
-		end
-		return false
-	end,
-	spells = {
+	steadySpells = {
 		chaosStrike = TRB.Classes.ThresholdLine.ColorByUsable,
 		bladeDance = TRB.Classes.ThresholdLine.ColorByCooldown,
 		deathSweep = TRB.Classes.ThresholdLine.ColorByCooldown,
+	},
+	spells = {
 		eyeBeam = function(line)
 			if line.state.snapshotData.attributes.eyeBeamOverride then
 				line:Hide()
@@ -405,7 +400,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.DemonHunter.VengeanceSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		soulCleave = TRB.Classes.ThresholdLine.ColorByUsable,
 		spiritBomb = TRB.Classes.ThresholdLine.ColorByCooldown,
 	},

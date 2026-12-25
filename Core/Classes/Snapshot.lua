@@ -1709,6 +1709,18 @@ function TRB.Classes.SnapshotCooldown:IsUsable()
 	return not self.onCooldown
 end
 
+---The cooldown's state as one number, which moves with everything a reader can draw from it except the time left.
+---@return integer
+function TRB.Classes.SnapshotCooldown:GetStateKey()
+	local onCooldown = self.onCooldown
+	-- The flags too: a cooldown can end, and a hand-counted charge can be spent, with no new version.
+	local key = self.version * 8 + (onCooldown and 4 or 0) + (self.isActive and 2 or 0)
+	if (onCooldown or self.secretOnCooldown) and self:IsUnusable() then
+		key = key + 1
+	end
+	return key
+end
+
 ---Initializes manual charge tracking mode. When enabled, charges are tracked via events
 ---instead of reading from C_Spell.GetSpellCharges() (which may return secret values).
 ---@param maxCharges integer # Maximum charges for this spell

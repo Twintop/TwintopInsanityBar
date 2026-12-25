@@ -228,9 +228,11 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Hunter.BeastMasterySpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		blackArrow = TRB.Classes.ThresholdLine.ColorByUsable,
 		killCommand = TRB.Classes.ThresholdLine.ColorByCooldown,
+	},
+	spells = {
 		wailingArrow = function(line)
 			WailingArrow(line, (line.data.spells --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells]]).bestialWrath)
 		end,
@@ -467,7 +469,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		aimedShot = function(line)
 			if line:IsCooldownUnusable() then
 				line:Unusable()
@@ -484,6 +486,8 @@ TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
 			end
 		end,
 		blackArrow = UsableOrHidden,
+	},
+	spells = {
 		wailingArrow = function(line)
 			WailingArrow(line, (line.data.spells --[[@as TRB.Classes.Mainline.Hunter.MarksmanshipSpells]]).trueshot)
 		end,

@@ -1011,9 +1011,8 @@ end
 
 ---The second and third Shadow Word: Madness lines step their color on a curve at that cast's multiple of the cost.
 ---@param line TRB.Classes.ThresholdLine
----@param maxResource number
-local function ShadowWordMadnessMulticast(line, maxResource)
-	if line.resourceAmount > maxResource or line.state.settings.thresholds.specProperties.shadowWordMadnessThresholdOnlyOverShow then
+local function ShadowWordMadnessMulticast(line)
+	if line.resourceAmount > line.bar.maxResource or line.state.settings.thresholds.specProperties.shadowWordMadnessThresholdOnlyOverShow then
 		line:Hide()
 		return
 	end
@@ -1038,12 +1037,10 @@ TRB.Classes.Mainline.Priest.ShadowSpells.thresholdSnowflakes = {
 				line:ColorByUsable()
 			end
 		end,
-		shadowWordMadness2 = function(line)
-			ShadowWordMadnessMulticast(line, TRB.Data.character.maxResource)
-		end,
-		shadowWordMadness3 = function(line)
-			ShadowWordMadnessMulticast(line, line.bar.maxResource)
-		end,
+	},
+	steadySpells = {
+		shadowWordMadness2 = ShadowWordMadnessMulticast,
+		shadowWordMadness3 = ShadowWordMadnessMulticast,
 	},
 }
 

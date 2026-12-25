@@ -47,42 +47,22 @@ function hooks.afterEvents(ctx)
 		end
 	end
 
-	-- The Core rule on its own: only a finisher, and only with no combo points, turns Unusable.
+	-- The Core rule on its own: only with no combo points does it turn a line Unusable.
 	local powerType = G.Enum.PowerType.Energy
-	local finisher = TRB.Classes.SpellComboPointThreshold:New({
-		id = 990021,
-		settingKey = "driverFinisher",
-		primaryResourceType = powerType,
-		comboPoints = true,
-	})
-	local builder = TRB.Classes.SpellComboPointThreshold:New({
-		id = 990022,
-		settingKey = "driverBuilder",
-		primaryResourceType = powerType,
-		comboPoints = false,
-	})
-	local plain = TRB.Classes.SpellThreshold:New({
-		id = 990023,
-		settingKey = "driverPlain",
-		primaryResourceType = powerType,
-	})
 	local rulePass = { frameLevels = TRB.Data.constants.frameLevels, overColor = "over", underColor = "under", unusableColor = "unusable" }
 	---The color the rule leaves on a line that came to it Under.
-	---@param spell table
 	---@param comboPoints integer?
 	---@return string?
-	local function RuleColor(spell, comboPoints)
+	local function RuleColor(comboPoints)
 		local line = TRB.Classes.ThresholdLine:New()
-		line.spell = spell
 		line.pass = rulePass
 		line.state = { snapshotData = { attributes = { resource2 = comboPoints } } }
 		line.color = "under"
 		line:UnusableWithoutComboPoints()
 		return line.color
 	end
-	check("The rule turns a finisher with no combo points Unusable", RuleColor(finisher, 0) == "unusable" and RuleColor(finisher, nil) == "unusable")
-	check("The rule leaves a finisher with combo points to its own color", RuleColor(finisher, 1) == "under" and RuleColor(finisher, 5) == "under")
-	check("The rule leaves a line that spends no combo points alone", RuleColor(builder, 0) == "under" and RuleColor(plain, 0) == "under")
+	check("The rule turns a line with no combo points Unusable", RuleColor(0) == "unusable" and RuleColor(nil) == "unusable")
+	check("The rule leaves a line with combo points to its own color", RuleColor(1) == "under" and RuleColor(5) == "under")
 
 	-- Every finisher line of every specialization of the class, through its own rules.
 	local costs = {}
@@ -110,6 +90,35 @@ function hooks.afterEvents(ctx)
 		local isDrawn = adjust(self, spell, key, threshold, showThreshold, frameLevel, pairOffset, color, ...)
 		drawn[key] = (showThreshold and isDrawn) and (color or "curve") or false
 		return isDrawn
+	end
+
+	-- Only a spell that spends combo points gets the rule.
+	do
+		local spells = {
+			TRB.Classes.SpellComboPointThreshold:New({ id = 990021, settingKey = "driverFinisher", primaryResourceType = powerType, comboPoints = true }),
+			TRB.Classes.SpellComboPointThreshold:New({ id = 990022, settingKey = "driverBuilder", primaryResourceType = powerType, comboPoints = false }),
+			TRB.Classes.SpellThreshold:New({ id = 990023, settingKey = "driverPlain", primaryResourceType = powerType }),
+		}
+		local settings = Character:GetActiveSpecCache().settings
+		for _, spell in ipairs(spells) do
+			settings.thresholds.thresholdDictionary[spell.settingKey] = { enabled = true }
+		end
+		local bar = TRB.Classes.ThresholdBar:New(spells[1].barTarget)
+		bar:Set(node, 1000000)
+		state:Refresh(settings)
+		state.snapshotData = { snapshots = {}, attributes = { resource2 = 0 } }
+		world.usable, world.short = true, false
+		SpellBase.InvalidateSpellUsable()
+		Threshold:UpdateSpellThresholds(bar, state, { thresholdSpells = spells, spells = {}, talents = talents, requireKnown = false },
+			{ finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints })
+		local colors = settings.colors.threshold
+		check("With no combo points, a finisher's line is Unusable", drawn.driverFinisher == colors.unusable.color, drawn.driverFinisher)
+		check("and a line that spends none keeps its own color", drawn.driverBuilder == colors.over.color and drawn.driverPlain == colors.over.color,
+			tostring(drawn.driverBuilder) .. ", " .. tostring(drawn.driverPlain))
+		for _, spell in ipairs(spells) do
+			settings.thresholds.thresholdDictionary[spell.settingKey] = nil
+			drawn[spell.settingKey] = nil
+		end
 	end
 
 	local entries = {}

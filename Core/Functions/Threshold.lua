@@ -4267,6 +4267,34 @@ end
 ---@field public direction trbFillDirection?
 ---@field public border number?
 ---@field public rangeInfo table?
+---@field public rules integer # Moves with any of the fields below, which every line's rules share
+---@field public rulesScale integer?
+---@field public isStealthed boolean?
+---@field public stance string?
+---@field public hasFinishers boolean # Whether any line has a finisher rule
+---@field public hasNoComboPoints boolean?
+---@field public usableGeneration integer? # The SpellBase usability generation its lines last asked in
+---@field public usableUntil number # When the first of their usability answers is due to be read again
+
+-- Stands in for the snowflakes of a spec with none.
+---@type TRB.Classes.ThresholdSnowflakes
+local NO_SNOWFLAKES = {}
+
+---The spec's rule for an attribute the spell has. No spell has two attributes with the same kind of rule.
+---@generic T: function
+---@param rules table<string, T>?
+---@param spell TRB.Classes.SpellThreshold|TRB.Classes.SpellComboPointThreshold
+---@return T?
+local function GetAttributeRule(rules, spell)
+	if rules ~= nil then
+		for attribute, rule in pairs(rules) do
+			if spell.attributes[attribute] ~= nil then
+				return rule
+			end
+		end
+	end
+	return nil
+end
 
 ---Lists the spell lines a node can draw with these settings. The rest are hidden here, and nothing shows them before
 ---the next build.
@@ -4283,7 +4311,7 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	local list = node.spellLines
 	if list == nil then
 		---@diagnostic disable-next-line: missing-fields
-		list = { scale = 0 }
+		list = { scale = 0, rules = 0 }
 	end
 	node.spellLines = nil
 	local caches = TRB.Data.cache
@@ -4292,9 +4320,11 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	local snapshots = state.snapshotData.snapshots
 	local offsets = thresholdIconPairOffsets[settings]
 	local learned = caches.thresholdSpellsByKey
-	local handlers = snowflakes ~= nil and snowflakes.spells or nil
+	local rules = snowflakes or NO_SNOWFLAKES
+	local handlers, steadyHandlers = rules.spells, rules.steadySpells
 	local nodeFrame, frames = node:GetFrame(), node:GetThresholds()
 	local index, count = 0, 0
+	list.hasFinishers = false
 	for _, spell in ipairs(data.thresholdSpells) do
 		if spell.barTarget == bar.barTarget then
 			index = index + 1
@@ -4336,12 +4366,26 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 				elseif spell.hasCooldown and line.snapshot ~= nil then
 					line.cooldown = line.snapshot.cooldown
 				end
-				line.handler = spell.isSnowflake and handlers ~= nil and handlers[key] or nil
+				local steadyHandler = spell.isSnowflake and steadyHandlers ~= nil and steadyHandlers[key] or nil
+				line.handler = steadyHandler or (spell.isSnowflake and handlers ~= nil and handlers[key]) or nil
+				line.before = GetAttributeRule(rules.before, spell)
+				line.finisher = spell--[[@as TRB.Classes.SpellComboPointThreshold]].comboPoints == true and rules.finisher or nil
+				line.whileOnCooldown = line.cooldown ~= nil and GetAttributeRule(rules.whileOnCooldown, spell) or nil
+				-- Any other rule of the spec's own can read things nothing here compares.
+				line.isSteady = line.before == nil and line.handler == steadyHandler
+					and (line.finisher == nil or line.finisher == TRB.Classes.ThresholdLine.UnusableWithoutComboPoints)
+				list.hasFinishers = list.hasFinishers or line.finisher ~= nil
 				line.isUntaken = spell.isTalent and not spell.isPvp and not data.talents:IsTalentActive(spell)
 				line.isGated = line.isUntaken or data.requireKnown or spell.attributes.stealth or spell.attributes.stances ~= nil
+				line.costKey = spell:GetCacheKey()
 				line.checksRange = spell.rangeCheck == true
 				line.rangeId = spell.rankIds == nil and spell.id or nil
-				line.drawnScale = nil
+				line.hidesOnCooldown = line.cooldown ~= nil and Threshold:GetCooldownHideWindow(behavior, dictEntry) ~= nil
+				line.drawnScale, line.heldRules = nil, nil
+				line.usable, line.known, line.hasCostCurve = nil, nil, nil
+				if line.costCurve ~= nil then
+					line.costCurve.multiplier = nil
+				end
 			else
 				SetLineShown(frame, false)
 				UntrackIconLayout(frame, cache)
@@ -4351,7 +4395,7 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	for i = #list, count + 1, -1 do
 		list[i] = nil
 	end
-	list.count, list.passVersion = count, pass.version
+	list.count, list.passVersion, list.usableUntil = count, pass.version, 0
 	list.spells, list.learnedVersion = data.thresholdSpells, caches.thresholdLearnedVersion
 	list.frames, list.caches, list.snapshots = frames, caches.values.threshold, snapshots
 	list.bar, list.state, list.data, list.snowflakes = bar, state, data, snowflakes
@@ -4364,14 +4408,18 @@ end
 ---@param line TRB.Classes.ThresholdLine
 ---@param state TRB.Classes.ThresholdState
 ---@param data TRB.Classes.ThresholdData
----@return boolean?
+---@return boolean
 local function IsSpellLineGated(line, state, data)
 	local attributes = line.spell.attributes
-	return (attributes.stealth and not state.isStealthed)
-		or (attributes.stances ~= nil and not attributes.stances[state.stance])
-		or line.isUntaken
-		-- Asked on every pass: a rank can resolve after the spellbook event that announced it.
-		or (data.requireKnown and not line.spell:IsKnown())
+	line.known = nil
+	if (attributes.stealth and not state.isStealthed) or (attributes.stances ~= nil and not attributes.stances[state.stance]) or line.isUntaken then
+		return true
+	elseif not data.requireKnown then
+		return false
+	end
+	-- Asked on every pass: a rank can resolve after the spellbook event that announced it.
+	line.known = line.spell:IsKnown()
+	return not line.known
 end
 
 ---A tracked cooldown's state as a line's draw reads it, or nil while the draw follows its timer and must run.
@@ -4379,11 +4427,23 @@ end
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return integer?
 local function GetCooldownDrawKey(line, cooldown)
-	local onCooldown, isActive = cooldown.onCooldown, cooldown.isActive
-	if issecretvalue(onCooldown) or issecretvalue(isActive) or line:IsCooldownUnusable() then
+	if line.hidesOnCooldown and line:IsCooldownUnusable() then
 		return nil
 	end
-	return cooldown.version * 4 + (onCooldown and 2 or 0) + (isActive and 1 or 0)
+	return cooldown:GetStateKey()
+end
+
+---Whether a spell is still as usable as the line's rule found it, reading it again when that's due.
+---@param line TRB.Classes.ThresholdLine
+---@param spell TRB.Classes.SpellThreshold|TRB.Classes.SpellComboPointThreshold
+---@return boolean
+local function HoldsUsable(line, spell)
+	if line.usable == nil then
+		-- Only the floor's re-read notices a change that fired no event, so a line no rule asked about keeps it.
+		spell:RefreshStaleUsable()
+		return true
+	end
+	return spell:IsUsable() == line.usable
 end
 
 ---Draws a spell line its rules show, and records what the draw read.
@@ -4402,6 +4462,10 @@ local function DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
 	if pass.layoutActive then
 		TrackIconLayout(frame, nodeFrame, key, isDrawn, line.dictEntry.icon, cache)
 	end
+	if line.costCurve ~= nil then
+		-- The draw can write over what a curve painted, so the next pass applies it again.
+		line.costCurve.power = nil
+	end
 	if cooldownKey == nil or scale == 0 then
 		-- This draw goes unrecorded, so no earlier one describes the line.
 		line.drawnScale = nil
@@ -4413,7 +4477,7 @@ local function DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
 end
 
 ---Draws one bar's built-in spell threshold lines. Spell data drives the generic rules; spells flagged
----`isSnowflake`, and rules that span a spec, go through the snowflakes the spec passes in.
+---`isSnowflake`, and rules that go by a spell's attribute, go through the snowflakes the spec passes in.
 ---@param bar TRB.Classes.ThresholdBar
 ---@param state TRB.Classes.ThresholdState
 ---@param data TRB.Classes.ThresholdData
@@ -4436,7 +4500,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 
 	local count, maxResource = list.count, bar.maxResource
 	if count > 0 then
-		local ranges = caches.values.range
+		local ranges, costs = caches.values.range, caches.values.resource
 		-- Positioning falls back to the character's maximum without one, which no record follows.
 		local scale = 0
 		local barBlock = bar.barSettings or settings.bar
@@ -4449,77 +4513,112 @@ function TRB.Functions.Threshold:UpdateSpellThresholds(bar, state, data, snowfla
 			end
 			scale = list.scale
 		end
-		local before = snowflakes and snowflakes.before
-		local after = snowflakes and snowflakes.after
+		local hasNoComboPoints = list.hasFinishers and (state.snapshotData.attributes.resource2 or 0) == 0
+		if list.rulesScale ~= scale or list.isStealthed ~= state.isStealthed or list.stance ~= state.stance or list.hasNoComboPoints ~= hasNoComboPoints then
+			list.rulesScale, list.isStealthed, list.stance, list.hasNoComboPoints = scale, state.isStealthed, state.stance, hasNoComboPoints
+			list.rules = list.rules + 1
+		end
+		local rules = list.rules
+		-- Until an event or the floor calls for a new read, every line's last answer stands.
+		local usableGeneration = TRB.Classes.SpellBase.GetUsableGeneration()
+		local usableStands = list.usableGeneration == usableGeneration and state.currentTime < list.usableUntil
+		local usableUntil = math.huge
 		local overColor, overLevel = pass.overColor, pass.frameLevels.thresholdOver
 
 		for i = 1, count do
 			local line = list[i]
-			local spell = line.spell
-			line.resourceAmount = spell:GetPrimaryResourceCost()
-			line.usable, line.cooldownUnusable = nil, nil
-			line.show = true
-			line.color, line.frameLevel = overColor, overLevel
+			local spell, frame, cooldown, heldRange = line.spell, line.frame, line.cooldown, line.heldRange
+			-- A line is left alone until something its rules or its last draw read changes.
+			if line.heldRules ~= rules
+				or (costs[line.costKey] ~= line.heldCost and spell:GetPrimaryResourceCost() ~= line.heldCost)
+				or (cooldown ~= nil and cooldown:GetStateKey() ~= line.heldCooldown)
+				or (heldRange ~= nil and ranges[line.rangeId] ~= heldRange and spell:GetRangeResult() ~= heldRange)
+				or frame.trbShown ~= line.heldShown or (line.heldDrawn and line.cache.frameLevel == nil)
+				or (line.known ~= nil and spell:IsKnown() ~= line.known)
+				or not (usableStands or HoldsUsable(line, spell))
+				or (line.hasCostCurve and not line:HoldsCostCurve()) then
+				local cost = spell:GetPrimaryResourceCost()
+				line.resourceAmount = cost
+				line.usable, line.cooldownUnusable, line.hasCostCurve = nil, nil, nil
+				line.show = true
+				line.color, line.frameLevel = overColor, overLevel
 
-			if before == nil or not before(line) then
-				local handler = line.handler
-				if line.isGated and IsSpellLineGated(line, state, data) then
-					line.show = false
-				elseif handler ~= nil then
-					handler(line)
-				elseif line.resourceAmount == 0 then
-					line.show = false
-				elseif spell.hasCooldown then
-					line:ColorByCooldown()
-				else
-					line:ColorByUsable()
-				end
-			end
-
-			if line.resourceAmount == nil or line.resourceAmount > maxResource then
-				line.show = false
-			end
-
-			if after ~= nil then
-				after(line)
-			end
-
-			-- Only the floor's re-read notices a change that fired no event, so a line no rule asked about keeps it.
-			if line.usable == nil then
-				spell:RefreshStaleUsable()
-			end
-
-			local cache = line.cache
-			if line.show and line.canDraw then
-				local cooldown = line.cooldown
-				---@type integer|boolean?
-				local cooldownKey = false
-				if cooldown ~= nil then
-					cooldownKey = GetCooldownDrawKey(line, cooldown)
-				end
-				local range = true
-				if line.checksRange then
-					range = ranges[line.rangeId]
-					if range == nil then
-						range = spell:GetRangeResult()
+				local before = line.before
+				if before == nil or not before(line) then
+					local handler = line.handler
+					if line.isGated and IsSpellLineGated(line, state, data) then
+						line.show = false
+					elseif handler ~= nil then
+						handler(line)
+					elseif line.resourceAmount == 0 then
+						line.show = false
+					elseif spell.hasCooldown then
+						line:ColorByCooldown()
+					else
+						line:ColorByUsable()
 					end
 				end
-				-- An unchanged line's last draw still stands. The overlap layout hands a drawn line's levels back by clearing frameLevel.
-				if line.drawnScale ~= scale or line.drawnColor ~= line.color or line.drawnLevel ~= line.frameLevel
-					or line.drawnAmount ~= line.resourceAmount or line.drawnCooldown ~= cooldownKey or line.drawnRange ~= range
-					or line.drawnShown ~= line.frame.trbShown or (line.isDrawn and cache.frameLevel == nil) then
-					DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
+
+				if line.resourceAmount == nil or line.resourceAmount > maxResource then
+					line.show = false
 				end
-			else
-				if line.color == nil then
-					-- A curve owned the color, so the next plain one is written again.
-					cache.color = nil
+
+				local finisher, whileOnCooldown, followsCooldown = line.finisher, line.whileOnCooldown, false
+				if finisher ~= nil then
+					finisher(line)
 				end
-				if line.frame.trbShown ~= false or cache.layoutDrawn then
-					SetLineShown(line.frame, false)
-					UntrackIconLayout(line.frame, cache)
+				if whileOnCooldown ~= nil and cooldown ~= nil and cooldown.onCooldown then
+					followsCooldown = whileOnCooldown(line)
+				end
+
+				if line.usable == nil and not usableStands then
+					-- The floor's re-read, as in HoldsUsable.
+					spell:RefreshStaleUsable()
+				end
+
+				local cache = line.cache
+				local isShowing, range = line.show and line.canDraw, nil
+				if isShowing then
+					---@type integer|boolean?
+					local cooldownKey = false
+					if cooldown ~= nil then
+						cooldownKey = GetCooldownDrawKey(line, cooldown)
+					end
+					range = line:GetRange()
+					-- An unchanged line's last draw still stands. The overlap layout hands a drawn line's levels back by clearing frameLevel.
+					if line.drawnScale ~= scale or line.drawnColor ~= line.color or line.drawnLevel ~= line.frameLevel
+						or line.drawnAmount ~= line.resourceAmount or line.drawnCooldown ~= cooldownKey or line.drawnRange ~= range
+						or line.drawnShown ~= frame.trbShown or (line.isDrawn and cache.frameLevel == nil) then
+						DrawSpellLine(line, nodeFrame, scale, cooldownKey, range)
+					end
+				else
+					if line.color == nil then
+						-- A curve owned the color, so the next plain one is written again.
+						cache.color = nil
+					end
+					if frame.trbShown ~= false or cache.layoutDrawn then
+						SetLineShown(frame, false)
+						UntrackIconLayout(frame, cache)
+					end
+				end
+
+				-- A spell with no known cost is asked again on every pass.
+				if line.isSteady and cost ~= nil and scale ~= 0 and not followsCooldown and line.hasCostCurve ~= false
+					and (not isShowing or line.drawnScale == scale) then
+					line.heldRules, line.heldCost, line.heldRange = rules, cost, range
+					line.heldCooldown = cooldown ~= nil and cooldown:GetStateKey() or nil
+					line.heldShown, line.heldDrawn = frame.trbShown, isShowing and line.isDrawn
+				else
+					line.heldRules = nil
 				end
 			end
+
+			if not usableStands and spell.usableUntil < usableUntil then
+				usableUntil = spell.usableUntil
+			end
+		end
+		if not usableStands then
+			list.usableGeneration, list.usableUntil = usableGeneration, usableUntil
 		end
 	end
 

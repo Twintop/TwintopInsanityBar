@@ -121,7 +121,7 @@ end
 ---@field protected classTypes trbSpellType[] # List of types that this class implements. Used for checking if a specific class implements some derived class, e.g. SpellThreshold 
 ---@field private _lastNonZeroPrimaryResourceValue number? # What was the last non-zero primary resource value seen
 ---@field private _isFreeCurrently boolean # Is this ability free now when it usually has a resource cost?
----@field private _lastSpellUsableCheck number? # Timestamp of the last time a spell usability check was done
+---@field public usableUntil number # When the cached usability is due to be read again with no event asking for it
 ---@field private _spellUsableGeneration number? # SPELL_UPDATE_USABLE generation the cached usability was read at
 ---@field private _isUsable boolean # Is the spell usable currently
 ---@field private _insufficientPower boolean # Is there insufficient power to cast the spell currently
@@ -231,6 +231,7 @@ function TRB.Classes.SpellBase:New(spellAttributes)
 	self.texture = ""
 
 	self._isFreeCurrently = false
+	self.usableUntil = 0
 	self._lastCastTimeCheck = 0
 	self._lastCastTimeValue = 0
 	self._baseCastTime = nil
@@ -498,6 +499,12 @@ function TRB.Classes.SpellBase.InvalidateSpellUsable()
 	spellUsableGeneration = spellUsableGeneration + 1
 end
 
+---A number that moves whenever every spell's cached usability turns stale.
+---@return integer
+function TRB.Classes.SpellBase.GetUsableGeneration()
+	return spellUsableGeneration
+end
+
 ---Whether the player has learned the spell (its highest known rank on flavors with ranks).
 ---@return boolean
 function TRB.Classes.SpellBase:IsKnown()
@@ -520,7 +527,7 @@ end
 
 ---Re-reads usability once its floor has passed, for a caller with no use for the answer this tick.
 function TRB.Classes.SpellBase:RefreshStaleUsable()
-	if (self._lastSpellUsableCheck or 0) + spellUsableFloorTimespan <= (tickTime or GetTime()) then
+	if self.usableUntil <= (tickTime or GetTime()) then
 		self:UpdateIsSpellUsable()
 	end
 end
@@ -528,9 +535,8 @@ end
 ---Updates IsSpellUsable cache.
 function TRB.Classes.SpellBase:UpdateIsSpellUsable()
 	local currentTime = tickTime or GetTime()
-	-- A cache hit must not re-stamp _lastSpellUsableCheck, or the floor never expires.
-	if self._spellUsableGeneration == spellUsableGeneration
-		and (self._lastSpellUsableCheck or 0) + spellUsableFloorTimespan > currentTime then
+	-- A cache hit must not move usableUntil, or the floor never expires.
+	if self._spellUsableGeneration == spellUsableGeneration and self.usableUntil > currentTime then
 		return
 	end
 
@@ -554,8 +560,8 @@ function TRB.Classes.SpellBase:UpdateIsSpellUsable()
 	--We previously only cared about insufficient power, but since we are not doing a check based on just primary and secondary resources we might as well use the full usability.
 	self._isUsable = isUsable
 	self._insufficientPower = insufficientPower
-	-- The read's time, not this call's, or a spell that joins a read late would hold it past the floor.
-	self._lastSpellUsableCheck = read.time
+	-- From the read's time, not this call's, or a spell that joins a read late would hold it past the floor.
+	self.usableUntil = read.time + spellUsableFloorTimespan
 	self._spellUsableGeneration = spellUsableGeneration
 end
 

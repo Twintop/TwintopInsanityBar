@@ -58,8 +58,10 @@ function hooks.afterEvents(ctx)
 		barTarget = bar.barTarget,
 		hasCooldown = false,
 		rangeCheck = true,
-		attributes = {},
+		attributes = { driver = true },
+		usableUntil = 0,
 		texture = 136000,
+		GetCacheKey = function() return KEY end,
 		GetPrimaryResourceCost = function() return world.cost end,
 		RefreshStaleUsable = function() end,
 		GetRangeResult = function() return world.range end,
@@ -90,10 +92,12 @@ function hooks.afterEvents(ctx)
 	state:Refresh(settings)
 	local data = { thresholdSpells = { spell }, spells = {}, talents = TRB.Data.talents, requireKnown = false }
 	local snowflakes = {
-		before = function(line)
-			line.show, line.color, line.frameLevel = world.show, world.color, world.level
-			return true
-		end,
+		before = {
+			driver = function(line)
+				line.show, line.color, line.frameLevel = world.show, world.color, world.level
+				return true
+			end,
+		},
 	}
 
 	local draws = 0
@@ -256,26 +260,33 @@ function hooks.afterEvents(ctx)
 	end)
 	Redraws("A recharge starting over with a charge left", function() cooldown.version = cooldown.version + 1 end)
 	Redraws("That recharge ending with no other change", function() cooldown.onCooldown = false end)
-	cooldown.charges = 0
-	cooldown.onCooldown = true
-	cooldown.version = cooldown.version + 1
-	check("While its cooldown runs with no charges, every pass draws", Pass() == 1 and Pass() == 1 and Pass() == 1)
-	cooldown.onCooldown = false
-	cooldown.version = cooldown.version + 1
-	check("Once it ends, one more pass draws, then none", Pass() == 1 and Pass() == 0)
+	Redraws("The cooldown starting with no charges left", function()
+		cooldown.charges = 0
+		cooldown.onCooldown = true
+		cooldown.version = cooldown.version + 1
+	end)
+	Redraws("A charge back while it runs", function() cooldown.charges = 1 end)
+	Redraws("and spent again", function() cooldown.charges = 0 end)
+	Redraws("That cooldown ending", function()
+		cooldown.onCooldown = false
+		cooldown.version = cooldown.version + 1
+	end)
 	Redraws("A recharge flag set with no other change", function() cooldown.isActive = true end)
 	Redraws("That flag clearing", function() cooldown.isActive = false end)
-	-- A cooldown that starts and ends without its version moving looks, afterward, like it never ran.
-	cooldown.onCooldown = true
-	check("A cooldown that starts with no version change still draws on every pass", Pass() == 1 and Pass() == 1)
-	local unusableColor = TRB.Data.cache.values.threshold[KEY].color
-	world.color = "FF0000FF"
+	Redraws("A cooldown starting with no version change", function() cooldown.onCooldown = true end)
+	Redraws("and ending the same way", function() cooldown.onCooldown = false end)
+	-- A line hidden until a window of its cooldown goes by the time left.
+	local hideOnCooldown = thresholds.behavior.hideOnCooldown
+	Edited(function() hideOnCooldown.enabled = true end)()
 	Pass()
-	world.color = "FFFF0000"
-	cooldown.onCooldown = false
-	check("and when it ends the same way, the line still redraws once", Pass() == 1 and Pass() == 0)
-	check("back in the color its rule gives", TRB.Data.cache.values.threshold[KEY].color == "FFFF0000" and unusableColor ~= nil,
-		TRB.Data.cache.values.threshold[KEY].color)
+	check("A line that hides on cooldown is left alone while none runs", Pass() == 0 and Pass() == 0)
+	cooldown.onCooldown = true
+	check("and drawn on every pass while one does", Pass() == 1 and Pass() == 1 and Pass() == 1)
+	cooldown.charges = 1
+	check("but not with a charge left", Pass() == 1 and Pass() == 0)
+	cooldown.charges, cooldown.onCooldown = 0, false
+	check("Once it ends, one more pass draws, then none", Pass() == 1 and Pass() == 0)
+	Redraws("Turning that hiding off", Edited(function() hideOnCooldown.enabled = false end))
 	-- A curve writes the line's color itself, so the plain color it had is written again once the curve lets go.
 	world.color = nil
 	Pass()
@@ -304,8 +315,10 @@ function hooks.afterEvents(ctx)
 			barTarget = "primary",
 			hasCooldown = false,
 			attributes = {},
+			usableUntil = 0,
 			texture = 136000,
 			primaryResourceType = 3,
+			GetCacheKey = function() return key end,
 			GetPrimaryResourceCost = function()
 				asked[key] = true
 				if costs[key] == false then
@@ -525,12 +538,11 @@ function hooks.afterEvents(ctx)
 	Shown()
 	check("With nothing moving, no line draws", draws == 0, draws)
 	-- A curve that may hide its line leaves the layout, which hands the icon's level back for the next pass to write.
-	local curved = { before = function(line)
-		if line.key == order[winner] then
-			line.color = nil
-			return true
-		end
-	end }
+	spells[winner].attributes.curved = true
+	local curved = { before = { curved = function(line)
+		line.color = nil
+		return true
+	end } }
 	local raisedLevel = listNode:GetThresholds()[winner].icon:GetFrameLevel()
 	Edited(function() thresholds.thresholdDictionary[order[winner]].colors = { under = { mode = "hidden" } } end)()
 	for _ = 1, 2 do
@@ -573,7 +585,7 @@ function hooks.afterEvents(ctx)
 		painted = string.format("%02X%02X%02X%02X", a * 255 + 0.5, r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
 		return innerCurve(self, threshold, result, ...)
 	end
-	snowflakes.before = function(line)
+	snowflakes.before.driver = function(line)
 		line:ApplyCostCurve(2, 30)
 		return true
 	end

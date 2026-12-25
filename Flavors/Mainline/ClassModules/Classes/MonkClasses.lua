@@ -252,7 +252,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Monk.BrewmasterSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		tigerPalm = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
 			-- Press the Advantage is passive and replaces Tiger Palm, so there's nothing left to cast.
@@ -669,7 +669,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Monk.WindwalkerSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		expelHarm = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
 			if line.data.talents:IsTalentActive(spells.combatWisdom) then
@@ -679,7 +679,7 @@ TRB.Classes.Mainline.Monk.WindwalkerSpells.thresholdSnowflakes = {
 			end
 		end,
 	},
-	after = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
+	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
 }
 
 
