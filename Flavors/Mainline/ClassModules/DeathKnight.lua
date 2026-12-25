@@ -397,8 +397,8 @@ local function RefreshLookupData_Blood()
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
-		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 
 		local resourceAbbrevFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
@@ -413,8 +413,8 @@ local function RefreshLookupData_Blood()
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
-		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResourceUnmodified, currentRunicPowerColor) then
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end
@@ -535,8 +535,8 @@ local function RefreshLookupData_Frost()
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
-		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 
 		local resourceAbbrevFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
@@ -551,8 +551,8 @@ local function RefreshLookupData_Frost()
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
-		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResourceUnmodified, currentRunicPowerColor) then
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end
@@ -605,8 +605,8 @@ local function RefreshLookupData_Unholy()
 
 		lookupLogic["$runicPower"] = normalizedRunicPower
 		lookupLogic["$resource"] = normalizedRunicPower
-		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$runicPowerMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 
 		local resourceAbbrevFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$runicPower", resourceAbbrevFormatted, currentRunicPowerColor) then
@@ -621,8 +621,8 @@ local function RefreshLookupData_Unholy()
 			lookup["$runicPower"] = rp
 			lookup["$resource"] = rp
 		end
-		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResource, currentRunicPowerColor) then
-			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+		if lookupChanged(prevState, "$runicPowerMax", TRB.Data.character.maxResourceUnmodified, currentRunicPowerColor) then
+			local rpMax = Color:WrapText(currentRunicPowerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResourceUnmodified))
 			lookup["$runicPowerMax"] = rpMax
 			lookup["$resourceMax"] = rpMax
 		end

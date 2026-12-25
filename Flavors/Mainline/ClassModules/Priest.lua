@@ -1419,15 +1419,15 @@ local function RefreshLookupData_Shadow()
 
 		local _castingInsanity = snapshotData.casting.resourceFinal
 
-		lookupLogic["$insanityMax"] = TRB.Data.character.maxResource
+		lookupLogic["$insanityMax"] = TRB.Data.character.maxResourceUnmodified
 		lookupLogic["$insanity"] = snapshotData.attributes.resourceModified
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 		lookupLogic["$resource"] = snapshotData.attributes.resourceModified
 		lookupLogic["$casting"] = _castingInsanity
 		lookupLogic["$shadowWordMadnessUsable"] = _shadowWordMadnessUsable
 
-		lookup["$insanityMax"] = TRB.Data.character.maxResource
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
+		lookup["$insanityMax"] = TRB.Data.character.maxResourceUnmodified
+		lookup["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 		lookup["$shadowWordMadnessUsable"] = ""
 
 		-- insanityFormatted is a normal string so lookupChanged can memoize (no isSecret)

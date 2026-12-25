@@ -389,8 +389,8 @@ local function RefreshLookupData_Arms()
 			castingRageColor = Color:GetResolvedTextColor("spending", sharedSettings.colors.text.spending.color)
 		end
 
-		lookupLogic["$rageMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$rageMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 		lookupLogic["$resource"] = normalizedRage
 		lookupLogic["$rage"] = normalizedRage
 		lookupLogic["$casting"] = snapshotData.casting.resourceFinal
@@ -417,8 +417,8 @@ local function RefreshLookupData_Arms()
 			lookup["$rage"] = currentRage
 			lookup["$casting"] = castingRage
 		end
-		lookup["$rageMax"] = TRB.Data.character.maxResource
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
+		lookup["$rageMax"] = TRB.Data.character.maxResourceUnmodified
+		lookup["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 	end
 
 	TRB.Data.lookup = lookup
@@ -469,8 +469,8 @@ local function RefreshLookupData_Fury()
 
 		local _currentRage = normalizedRage
 
-		lookupLogic["$rageMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
+		lookupLogic["$rageMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 		lookupLogic["$resource"] = normalizedRage
 		lookupLogic["$rage"] = normalizedRage
 		lookupLogic["$casting"] = snapshotData.casting.resourceFinal
@@ -496,8 +496,8 @@ local function RefreshLookupData_Fury()
 			lookup["$rage"] = currentRage
 			lookup["$casting"] = castingRage
 		end
-		lookup["$rageMax"] = TRB.Data.character.maxResource
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
+		lookup["$rageMax"] = TRB.Data.character.maxResourceUnmodified
+		lookup["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
 	end
 
 	-- Block B: Whirlwind ($wwCharges, $whirlwindCharges, $wwTime, $whirlwindTime)
@@ -603,8 +603,8 @@ local function RefreshLookupData_Protection()
 
 		lookupLogic["$resource"] = normalizedRage
 		lookupLogic["$rage"] = normalizedRage
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$rageMax"] = TRB.Data.character.maxResource
+		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
+		lookupLogic["$rageMax"] = TRB.Data.character.maxResourceUnmodified
 		lookupLogic["$casting"] = snapshotData.casting.resourceFinal
 
 		local resourceFormatted = snapshotData.formatted.resource or ""
@@ -629,8 +629,8 @@ local function RefreshLookupData_Protection()
 			lookup["$rage"] = currentRage
 			lookup["$casting"] = castingRage
 		end
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
-		lookup["$rageMax"] = TRB.Data.character.maxResource
+		lookup["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
+		lookup["$rageMax"] = TRB.Data.character.maxResourceUnmodified
 	end
 
 	-- Block B: Ignore Pain ($ignorePainAbsorb, $ignorePainTime)
