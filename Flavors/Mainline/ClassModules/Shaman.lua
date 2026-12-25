@@ -645,15 +645,16 @@ local function RefreshLookupData_Enhancement()
 		lookupLogic["$manaPercent"] = _manaPercent
 		lookupLogic["$resourcePercent"] = _manaPercent
 
-		-- RAW assignments (unmemoized)
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
-		lookup["$manaMax"] = TRB.Data.character.maxResource
-
 		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
 		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
 			local f = Color:WrapText(currentManaColor, manaFormatted)
 			lookup["$mana"] = f
 			lookup["$resource"] = f
+		end
+		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
+			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
+			lookup["$manaMax"] = f
+			lookup["$resourceMax"] = f
 		end
 		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
 		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
