@@ -280,6 +280,39 @@ function hooks.afterEvents(ctx)
 	end
 	Threshold.AdjustThresholdDisplay = adjust
 
+	-- Where the resource bar is hidden no line reads usability, so text that takes its color from it has to.
+	local lines = TRB.Data.cache.thresholdSpells
+	---@param usable boolean
+	local function SetLines(usable)
+		for _, line in ipairs(lines) do
+			world.usable[line:GetRankedId()] = { usable, not usable }
+		end
+	end
+	for _, line in ipairs(lines) do
+		settings.thresholds.thresholdDictionary[line.settingKey].enabled = true
+	end
+	G.C_SpellBook.IsSpellKnown = function() return true end
+	settings.colors.text.overThreshold.enabled = true
+	TRB.Data.character.inCombat = true
+	TRB.Data.activeVariables = { ["$resource"] = true }
+	SetLines(false)
+	NewGeneration()
+	TRB.Functions.RefreshLookupData(true)
+	TRB.Data.lookupDirty = false
+	world.now = world.now + 1.05
+	TRB.Functions.RefreshLookupData(false)
+	check("Over-threshold text with the same answers stays clean", TRB.Data.lookupDirty == false)
+	SetLines(true)
+	world.now = world.now + 1.05
+	TRB.Functions.RefreshLookupData(false)
+	check("It is marked dirty once an ability can be used, with no event and no line on screen", TRB.Data.lookupDirty == true)
+	settings.colors.text.overThreshold.enabled = false
+	SetLines(false)
+	world.now = world.now + 1.05
+	TRB.Data.lookupDirty = false
+	TRB.Functions.RefreshLookupData(false)
+	check("Turned off, it asks nothing", TRB.Data.lookupDirty == false)
+
 	print(string.format("DRIVER spell-usable: %d failures", errors))
 	return errors
 end

@@ -101,6 +101,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public value boolean
 ---@field public max boolean
 ---@field public percent boolean
+---@field public resource boolean # any of those three
 ---@field public casting boolean
 ---@field public secondary boolean
 ---@field public stealth boolean
@@ -134,6 +135,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public secondaryTarget string # and the secondary bar
 ---@field public secondaryColorsKey string? # the colors.bars key of the secondary's colors; nil is colors.comboPoints
 ---@field public secondaryBuff TRB.Classes.SnapshotBuff? # the buff whose stacks fill the secondary bar
+---@field public hasPet boolean # whether it can have the pet bars
 ---@field public coloredBars TRB.Templates.ColoredBar[]
 ---@field public powerBars TRB.Templates.PowerBar[]
 ---@field public powerTokens table<string, boolean>? # the powers those show
@@ -358,6 +360,7 @@ local function NewSpecRuntime(runtime, spec)
 		primaryTarget = primaryTarget,
 		secondaryTarget = secondaryTarget,
 		secondaryColorsKey = secondaryTraits ~= nil and secondaryTraits.colorsBarKey or nil,
+		hasPet = TRB.Classes.BarTypeRegistry:SpecHasPet(runtime.classDef.classId, spec.entry.specId),
 		coloredBars = coloredBars,
 		powerBars = powerBars,
 		powerTokens = next(powerTokens) ~= nil and powerTokens or nil,
@@ -418,6 +421,7 @@ local function ResolveVariableUse(active, activeVars)
 	use.value = IsAnyInUse(activeVars, { variables.value, "$resource" })
 	use.max = IsAnyInUse(activeVars, { variables.max, "$resourceMax" })
 	use.percent = variables.percent ~= nil and IsAnyInUse(activeVars, { variables.percent, "$resourcePercent" })
+	use.resource = use.value or use.max or use.percent
 	use.casting = variables.casting ~= nil and IsAnyInUse(activeVars, { variables.casting })
 	use.secondary = secondary ~= nil and (IsAnyInUse(activeVars, secondary.values) or IsAnyInUse(activeVars, secondary.maxes))
 	use.stealth = spec.stealth == true and IsAnyInUse(activeVars, { "$inStealth" })
@@ -801,15 +805,16 @@ function TRB.Templates.Runtime:Install(className)
 		local values, maxes = variables.values, variables.maxes
 		local count = GetSecondaryCount(active, TRB.Data.snapshotData)
 		local max = TRB.Data.character.maxResource2 or active.spec.secondary.maxNodes
-		local isCountChanged = lookupChanged(prevState, values[1], count)
-		local isMaxChanged = lookupChanged(prevState, maxes[1], max)
-		for i = 1, #values do
-			lookupLogic[values[i]], lookupLogic[maxes[i]] = count, max
-			if isCountChanged then
-				lookup[values[i]] = tostring(count)
+		if lookupChanged(prevState, values[1], count) then
+			local text = tostring(count)
+			for i = 1, #values do
+				lookupLogic[values[i]], lookup[values[i]] = count, text
 			end
-			if isMaxChanged then
-				lookup[maxes[i]] = tostring(max)
+		end
+		if lookupChanged(prevState, maxes[1], max) then
+			local text = tostring(max)
+			for i = 1, #maxes do
+				lookupLogic[maxes[i]], lookup[maxes[i]] = max, text
 			end
 		end
 	end
@@ -892,47 +897,52 @@ function TRB.Templates.Runtime:Install(className)
 	end
 
 	---Refreshes lookup/lookupLogic for the variables the active spec declares, then the class module's own.
-	local function RefreshLookupData()
+	---@param isDirty boolean? # false when only time has passed since the last refresh
+	local function RefreshLookupData(isDirty)
 		local active = Active()
 		if active == nil then
 			return
 		end
-		local prevState = TRB.Data.prevLookupState or {}
-		local lookup = TRB.Data.lookup or {}
-		local lookupLogic = TRB.Data.lookupLogic or {}
-		local activeVars = TRB.Data.activeVariables
-		local use = active.use
+		local data, use = TRB.Data, active.use
+		local prevState, lookup, lookupLogic, activeVars = data.prevLookupState, data.lookup, data.lookupLogic, data.activeVariables
 		-- Core makes a new set whenever the bar text in use changes.
 		if use.activeVars ~= activeVars then
 			ResolveVariableUse(active, activeVars)
+			isDirty = true
 		end
 
-		if use.value or use.max or use.percent then
-			RefreshResourceLookupData(active, use, lookup, lookupLogic, prevState)
+		-- Powers, casts, and stealth change with an event, which marks the lookup dirty; a buff or a class's own count may not.
+		if isDirty ~= false then
+			if use.resource then
+				RefreshResourceLookupData(active, use, lookup, lookupLogic, prevState)
+			end
+			if use.casting then
+				RefreshCastingLookupData(active, lookup, lookupLogic, prevState)
+			end
+			for i = 1, #use.powers do
+				RefreshPowerLookupData(active, use.powers[i], lookup, lookupLogic, prevState)
+			end
+			if use.stealth then
+				lookup["$inStealth"] = ""
+				lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
+			end
+		elseif use.resource and data.character.inCombat then
+			-- What can be used may change without an event, and only a line on screen reads it by itself. Reading it marks the text.
+			local overThreshold = active.cache.settings.colors.text.overThreshold
+			if overThreshold ~= nil and overThreshold.enabled and active.IsOverThreshold == nil then
+				AnyThresholdUsable(active.cache.settings)
+			end
 		end
-		if use.casting then
-			RefreshCastingLookupData(active, lookup, lookupLogic, prevState)
-		end
-		if use.secondary then
+		if use.secondary and (isDirty ~= false or active.secondaryBuff ~= nil or active.GetSecondaryCount ~= nil) then
 			RefreshSecondaryLookupData(active, lookup, lookupLogic, prevState)
 		end
 		if use.buffs[1] ~= nil then
 			RefreshBuffLookupData(use.buffs, lookup, lookupLogic, prevState)
 		end
-		for i = 1, #use.powers do
-			RefreshPowerLookupData(active, use.powers[i], lookup, lookupLogic, prevState)
-		end
-		if use.stealth then
-			lookup["$inStealth"] = ""
-			lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
-		end
 
 		if active.RefreshClassLookupData ~= nil then
 			active.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
 		end
-
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = lookupLogic
 	end
 
 	-- Reused for every secondary node drawn, so an update allocates nothing.
@@ -1198,9 +1208,7 @@ function TRB.Templates.Runtime:Install(className)
 		local spec, pass = active.spec, active.pass
 		local specSettings, settings = TRB.Data.settings[className][spec.entry.specName], active.cache.settings
 		local displayBar = specSettings.displayBar
-		pass.currentTime = GetTime()
-		pass.spells, pass.snapshots = TRB.Data.spellsData.spells, snapshotData.snapshots
-		pass.snapshotData, pass.barGroups = snapshotData, barGroups
+		pass.currentTime, pass.barGroups = GetTime(), barGroups
 		pass.specSettings, pass.settings = specSettings, settings
 		if active.UpdateClassSnapshot ~= nil then
 			active.UpdateClassSnapshot(pass.currentTime)
@@ -1229,8 +1237,9 @@ function TRB.Templates.Runtime:Install(className)
 					UpdateSecondaryBar(active, pass, secondaryCount)
 				end
 			end
-			for _, bar in ipairs(spec.bars) do
-				local paint, display, group = active.barPainters[bar.key], displayBar[bar.key], barGroups[bar.key]
+			for i = 1, #spec.bars do
+				local barKey = spec.bars[i].key
+				local paint, display, group = active.barPainters[barKey], displayBar[barKey], barGroups[barKey]
 				if paint ~= nil and group ~= nil and display ~= nil and not display.neverShow then
 					refreshText = true
 					paint(pass, group)
@@ -1242,7 +1251,9 @@ function TRB.Templates.Runtime:Install(className)
 			refreshText = true
 			Bar:UpdateHealthBar(barGroups, snapshotData, settings)
 		end
-		refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
+		if active.hasPet then
+			refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
+		end
 		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, settings) or refreshText
 
 		-- Threshold line sounds (independent of bar visibility)
@@ -1272,6 +1283,8 @@ function TRB.Templates.Runtime:Install(className)
 			runtime.talents = cache.talents
 			runtime.FillSpellData[spec.entry.specName]()
 			Character:LoadFromSpecializationCache(cache)
+			local pass = active.pass
+			pass.spells, pass.snapshots, pass.snapshotData = cache.spellsData.spells, cache.snapshotData.snapshots, cache.snapshotData
 
 			---@type TRB.Classes.TargetData
 			TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
@@ -1550,13 +1563,16 @@ function TRB.Templates.Runtime:Install(className)
 		if active == nil then
 			return false
 		end
+		if active.HasClassTimers ~= nil and active.HasClassTimers() then
+			return true
+		end
 		local timerBuffs = active.timerBuffs
 		for i = 1, #timerBuffs do
 			if timerBuffs[i].isActive then
 				return true
 			end
 		end
-		return active.HasClassTimers ~= nil and active.HasClassTimers() or false
+		return false
 	end
 
 	function TRB.Functions.Class:TriggerResourceBarUpdates()

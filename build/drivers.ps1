@@ -51,8 +51,8 @@
 	mounted-conditions checks the Mounted visibility conditions in the Live probe's states and TBC's, and that the Steady Flight
 	split evaluates exactly as before, runs once per save, splits old imports, and keeps presets linked; it runs once per flavor.
 	spell-usable checks that spells sharing an ID share one usability read, that a threshold line reads usability only
-	when a rule asks, that neither loses the one-second floor or the bar text repaint, and that a cost is read once; it
-	runs once per flavor.
+	when a rule asks, that neither loses the one-second floor or the bar text repaint, that a cost is read once, and that
+	text colored by what can be used follows it with no line on screen; it runs once per flavor.
 	finisher-lines checks that a combo point finisher's threshold line is Under with combo points but too little power,
 	and Unusable only with none, on every specialization that has one; it runs once per class.
 	shatter-charges checks the Live Frost Mage Shatter bar's Ice Lance charges: nodes by Polished Focus, the full charge and

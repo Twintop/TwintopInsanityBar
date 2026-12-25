@@ -4290,6 +4290,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 		end
 		return
 	end
+	local isDirty = TRB.Data.lookupDirty
 	TRB.Data.lookupDirty = false
 	lastCombatSecond = combatSecond
 
@@ -4304,7 +4305,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 
 	--Always refresh the lookup data as this also updates the global variable used by other addons/WAs
 	TRB.Functions.BarText:RefreshLookupDataBase(settings)
-	TRB.Functions.RefreshLookupData()
+	TRB.Functions.RefreshLookupData(isDirty)
 
 	--Only parse bar text if we need to refresh the text (or if there are Screen-bound entries)
 	if settings ~= nil and settings.displayText ~= nil then
