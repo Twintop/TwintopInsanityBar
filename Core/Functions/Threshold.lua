@@ -2095,6 +2095,21 @@ local function GetGroupNodeCount(group)
 	return GetPositivePlainNumber(group.nodeCount, GetPositivePlainNumber(group.maxNodes, 1))
 end
 
+---A value as a fill from 0 to 1 of its own range.
+---@param value number
+---@param low number
+---@param high number
+---@return number
+local function GetFillShare(value, low, high)
+	if high > low then
+		value = (value - low) / (high - low)
+	end
+	if value < 0 then
+		return 0
+	end
+	return value > 1 and 1 or value
+end
+
 ---Sums the live fill of a contiguous run of bar-group nodes as a count in node-count units.
 ---Each node's fill is normalized against its OWN min/max range (0..1 per node), so this works
 ---for both node fill models: "1 per filled node" bars (Angelic Feather, Holy Words: range 0..1)
@@ -2109,21 +2124,24 @@ end
 ---@return number total
 ---@return boolean sawSecret
 ---@return boolean sawPlain
+---@return boolean isMoving # Whether a bound timer, or a smoothed SetValue still on its way, moves a node's fill, which no write tells of
 local function SumNodeValues(group, fromIndex, count, stopOnSecret)
 	local issecretvalue = issecretvalue
 	local total = 0
 	local sawSecret = false
 	local sawPlain = false
+	local isMoving = false
 	local nodes = group.nodes
 	for i = fromIndex, fromIndex + count - 1 do
 		local node = nodes[i]
 		if node ~= nil then
 			local frame = node.frame
 			local value = frame:GetValue()
+			isMoving = isMoving or node.hasTimerDuration == true
 			if issecretvalue(value) then
 				sawSecret = true
 				if stopOnSecret then
-					return total, true, sawPlain
+					return total, true, sawPlain, isMoving
 				end
 			else
 				local low, high = frame:GetMinMaxValues()
@@ -2131,21 +2149,29 @@ local function SumNodeValues(group, fromIndex, count, stopOnSecret)
 					sawSecret = true
 					low, high = 0, 1
 				end
-				-- The value as this node's own 0..1 fill.
-				if high > low then
-					value = (value - low) / (high - low)
-				end
-				if value < 0 then
-					value = 0
-				elseif value > 1 then
-					value = 1
+				value = GetFillShare(value, low, high)
+				local easedValue = node.easedValue
+				if easedValue ~= nil and (issecretvalue(easedValue) or GetFillShare(easedValue, low, high) ~= value) then
+					isMoving = true
 				end
 				total = total + value
 				sawPlain = true
 			end
 		end
 	end
-	return total, sawSecret, sawPlain
+	return total, sawSecret, sawPlain, isMoving
+end
+
+---A single bar's value on another scale, or nil while Lua can't read it.
+---@param rawValue any # As GetStatusBarValues read it
+---@param rawMax any
+---@param maxValue number
+---@return number?
+local function ScaleBarValue(rawValue, rawMax, maxValue)
+	if IsSecretValue(rawValue) or type(rawValue) ~= "number" or IsSecretValue(rawMax) or type(rawMax) ~= "number" or rawMax <= 0 then
+		return nil
+	end
+	return (rawValue / rawMax) * maxValue
 end
 
 -- Per bar target, so two targets resolved in one tick never share a list or result.
@@ -2155,7 +2181,92 @@ local targetInfoByTarget = {}
 -- The settings block a kept target's bar draws from; any other bar's is settings.bars[key].
 local barSettingsKeys = { primary = "bar", health = "healthBar", secondary = "comboPoints" }
 
----Whether a kept target still resolves as it did under the same settings read. Reads its count again when its lines
+---Whether a target counted over a run of nodes still sits on them. Counts again once one of them was written.
+---@param info table
+---@param group TRB.Classes.BarGroup
+---@return boolean
+local function HoldsNodeCount(info, group)
+	local first, count = info.nodeStartIndex, info.nodeCount
+	-- A group replaces nodes from its end, so the last one stands for them all.
+	if group.nodeCount ~= info.groupNodeCount or group.nodeBounds ~= nil or group.nodes[first + count - 1].frame ~= info.lastNodeFrame then
+		return false
+	end
+	if info.countAttribute ~= nil then
+		info.currentValue = GetPlainNumber(TRB.Data.snapshotData.attributes[info.countAttribute], 0)
+	elseif info.countsNodes then
+		local valueEpoch = group.hold.valueEpoch
+		if info.valueEpoch ~= valueEpoch or info.isMoving then
+			local total, sawSecret, sawPlain, isMoving = SumNodeValues(group, first, count)
+			if (sawPlain or not sawSecret) ~= info.supportsValueComparison then
+				return false
+			end
+			info.valueEpoch, info.currentValue, info.isMoving = valueEpoch, total, isMoving
+		end
+	end
+	return true
+end
+
+---Whether a target on a single bar still measures it the same way. Reads the bar again once it was written.
+---@param info table
+---@param group TRB.Classes.BarGroup
+---@return boolean
+local function HoldsBarValue(info, group)
+	local node = group.nodes[1]
+	local valueEpoch = node.valueEpoch
+	if info.valueEpoch == valueEpoch and not node.hasTimerDuration then
+		return true
+	end
+	local _, frameMax, rawValue, rawMax = GetStatusBarValues(node.frame)
+	if info.scalesWithFrame and frameMax ~= info.frameMax then
+		return false
+	end
+	local value = info.comparesFrame and ScaleBarValue(rawValue, rawMax, info.maxValue) or nil
+	if (value ~= nil) ~= info.supportsValueComparison then
+		return false
+	end
+	-- A smoothed fill is read again until it is where its last write sent it.
+	local easedValue = node.easedValue
+	local isMoving = value ~= nil and easedValue ~= nil and (issecretvalue(easedValue) or easedValue ~= rawValue)
+	info.valueEpoch = not isMoving and valueEpoch or nil
+	info.currentValue = value or 0
+	return true
+end
+
+---Whether a target on a resource of the spec's own still has the same maximum, and Lua can still read or not read it.
+---@param info table
+---@param group TRB.Classes.BarGroup
+---@return boolean
+local function HoldsResourceCount(info, group)
+	local attributes = TRB.Data.snapshotData.attributes
+	if GetPositivePlainNumber(attributes.maxResource2, 0) ~= info.countMax then
+		return false
+	elseif info.usesSecretValue then
+		-- Its lines take one color whatever the count.
+		return true
+	end
+	local value = attributes.resource2
+	if IsSecretValue(value) or type(value) ~= "number" then
+		return not info.comparesCount and HoldsBarValue(info, group)
+	end
+	info.currentValue = value
+	return info.comparesCount
+end
+
+---Whether the same node of a target measured in seconds still recharges, and for as long.
+---@param info table
+---@param group TRB.Classes.BarGroup
+---@return boolean
+local function HoldsRecharge(info, group)
+	local offset, elapsed, duration = info.rechargeFunc()
+	local node = group.nodes[info.rechargeIndex]
+	if offset ~= info.rechargeOffset or duration ~= info.rechargeDuration or node == nil or node.frame ~= info.parentFrame then
+		return false
+	end
+	info.currentValue = GetPlainNumber(elapsed, info.maxValue)
+	return true
+end
+
+---Whether a kept target still resolves as it did under the same settings read. Reads its live value again when its lines
 ---compare one; where a curve or a fixed color paints them, currentValue isn't kept up.
 ---@param info table
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -2187,24 +2298,15 @@ local function IsTargetHeld(info, settings, barGroups)
 	if (resourceKey ~= nil and TRB.Data[resourceKey] ~= info.liveResource) or (maxKey ~= nil and TRB.Data.character[maxKey] ~= info.liveMax) then
 		return false
 	end
-
-	if info.isNodeMapped then
-		local count = info.nodeCount
-		-- A group replaces nodes from its end, so the last one stands for them all.
-		if group.nodeCount ~= count or group.nodeBounds ~= nil or group.nodes[count].frame ~= info.nodes[count] then
-			return false
-		end
-		if info.countAttribute ~= nil then
-			info.currentValue = GetPlainNumber(TRB.Data.snapshotData.attributes[info.countAttribute], 0)
-		elseif info.countsNodes then
-			local total, sawSecret, sawPlain = SumNodeValues(group, 1, count)
-			if (sawPlain or not sawSecret) ~= info.supportsValueComparison then
-				return false
-			end
-			info.currentValue = total
-		end
+	local powerToken, runtimeMaxFunc = info.powerToken, info.runtimeMaxFunc
+	if (powerToken ~= nil and GetPlainNumber(TRB.Functions.Character:GetAdditionalPowerValues(powerToken).max, 0) ~= info.powerMax)
+		or (runtimeMaxFunc ~= nil and GetPlainNumber(runtimeMaxFunc(), 0) ~= info.runtimeMax)
+		or (info.learnedVersion ~= nil and TRB.Data.cache.thresholdLearnedVersion ~= info.learnedVersion) then
+		return false
 	end
-	return true
+
+	local holdsLive = info.holdsLive
+	return holdsLive == nil or holdsLive(info, group)
 end
 
 ---Returns this target's reused node list, filled with the node frames of a contiguous run.
@@ -2337,7 +2439,11 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 	local rechargeScaled = false
 	-- The bar a kept target reads and what else IsTargetHeld checks. Without a key, the target resolves on every pass.
 	local keptKey, resourceKey, maxKey, contextAttribute, countAttribute = nil, nil, nil, nil, nil
-	local countsNodes = false
+	local countsNodes, holdsLive, lastNodeFrame, learnedVersion = false, nil, nil, nil
+	-- What the live value was measured by, where it isn't a count of nodes.
+	local scalesWithFrame, frameMax, comparesCount, countMax = false, nil, false, nil
+	local rechargeFunc, rechargeIndex, rechargeOffset, rechargeDuration = nil, nil, nil, nil
+	local powerToken, powerMax, runtimeMaxFunc, runtimeMax = nil, nil, nil, nil
 
 	local primarySub = baseKey == "primary" and FindContextSubTarget(classId, specId, "primary", nodeKey, settings) or nil
 	if primarySub ~= nil then
@@ -2436,6 +2542,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			-- while this sub-target's context is live (gated by contextActive).
 			contextActive = IsContextSubTargetActive(sub)
 			local liveMax = GetPositivePlainNumber(attributes.maxResource2, 0)
+			countMax = liveMax
 			if contextActive and liveMax > 0 then
 				maxValue = liveMax
 			else
@@ -2449,15 +2556,14 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			if liveResource2 ~= nil and not IsSecretValue(liveResource2) and type(liveResource2) == "number" then
 				currentValue = liveResource2
 				supportsValueComparison = true
+				comparesCount = true
 			else
 				currentValue = GetPlainNumber(liveResource2, 0)
 			end
 			fillDirection = settings.comboPoints and settings.comboPoints.fillDirection or fillDirection
 			border = settings.comboPoints and settings.comboPoints.border or 0
 			resourceType = TRB.Data.resource2
-			if contextActive == false then
-				keptKey, contextAttribute = "secondary", sub.contextAttribute
-			end
+			keptKey, resourceKey, contextAttribute, holdsLive = "secondary", "resource2", sub.contextAttribute, HoldsResourceCount
 		else
 			-- Multi-node secondary bars (combo points, soul shards, etc.) are mapped node-by-node:
 			-- the value scale is the visible node count, NOT the raw resource max. This keeps the
@@ -2531,7 +2637,8 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				isNodeMapped = true
 				nodes = FillNodeList(barTarget, group, 1, nodeCount)
 				if not compressedView then
-					keptKey, resourceKey, countAttribute = "secondary", "resource2", valueAttribute
+					keptKey, resourceKey, countAttribute, holdsLive = "secondary", "resource2", valueAttribute, HoldsNodeCount
+					lastNodeFrame = group.nodeCount == nodeCount and nodes[nodeCount] or nil
 					countsNodes = type(resourceType) ~= "number"
 				end
 			end
@@ -2555,6 +2662,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 
 		local barTypeDef = GetBarTypeDefinition(baseKey)
 		if barTypeDef ~= nil then
+			keptKey, holdsLive, scalesWithFrame, frameMax = baseKey, HoldsBarValue, true, maxValue
 			if barTypeDef.isAmalgamation and nodeKey ~= nil then
 				-- Amalgamation sub-target (e.g. "holyWords:holyWordSerenity"): position the line
 				-- onto the contiguous node run that this type occupies. Live count is the node sum
@@ -2566,14 +2674,18 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				end
 				nodeStartIndex = startIndex
 				nodeCount = runCount
+				-- Talents decide which nodes a type has.
+				learnedVersion = TRB.Data.cache.thresholdLearnedVersion
 				local nodeConfig = GetAmalgamationNodeConfig(barTypeDef, nodeKey)
-				local rechargeFunc = nodeConfig and nodeConfig.thresholdRechargeFunc
+				rechargeFunc = nodeConfig and nodeConfig.thresholdRechargeFunc
 				if rechargeFunc ~= nil then
 					-- Charge recharge timer (e.g. a Holy Word): the value is seconds into the recharge, so the
 					-- line sits on the recharging node alone and compares against its elapsed time.
 					local offset, elapsed, duration = rechargeFunc()
+					rechargeOffset, rechargeDuration, holdsLive = offset, duration, HoldsRecharge
 					offset = math.max(1, math.min(runCount, GetPlainNumber(offset, runCount)))
-					local nodeFrame = GetNodeFrame(group, startIndex + offset - 1)
+					rechargeIndex = startIndex + offset - 1
+					local nodeFrame = GetNodeFrame(group, rechargeIndex)
 					if nodeFrame == nil then
 						return nil
 					end
@@ -2595,6 +2707,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 					end
 					isNodeMapped = true
 					nodes = FillNodeList(barTarget, group, startIndex, runCount)
+					countsNodes, holdsLive, lastNodeFrame = true, HoldsNodeCount, nodes[runCount]
 				end
 			elseif barTypeDef.isMultiNode then
 				nodeCount = GetGroupNodeCount(group)
@@ -2621,11 +2734,11 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				if nodeCount > 1 then
 					isNodeMapped = true
 					nodes = FillNodeList(barTarget, group, 1, nodeCount)
-					if barSettings ~= nil and barTypeDef.powerType == nil and barTypeDef.thresholdRuntimeMaxFunc == nil then
-						keptKey, countsNodes = baseKey, true
-					end
 				end
+				countsNodes, holdsLive = barTypeDef.powerType == nil, HoldsNodeCount
+				lastNodeFrame = group.nodeCount == nodeCount and GetNodeFrame(group, nodeCount) or nil
 			elseif barTypeDef.minMaxMode == "percentage" then
+				scalesWithFrame = false
 				maxValue = GetPositivePlainNumber(barTypeDef.maxThresholdPercent, 100)
 				-- Percentage bars with a maxScale (e.g. Brewmaster Stagger displays 0..maxScale*100%)
 				-- position thresholds against the LIVE visible scale, not the slider's absolute max.
@@ -2641,14 +2754,17 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				-- 0-manaMax, so a percent threshold lines up with the matching fill fraction.
 				resourceType = Enum.PowerType.Mana
 				maxValue = 100
+				scalesWithFrame = false
 			end
 
 			-- A custom bar filled by a player power compares through that power's secret-safe curve.
 			if barTypeDef.powerType ~= nil then
 				resourceType = barTypeDef.powerType
-				local power = TRB.Functions.Character:GetAdditionalPowerValues(TRB.Functions.Character:GetPowerToken(barTypeDef.powerType) --[[@as string]])
-				local liveMax = GetPlainNumber(power.max, 0)
+				powerToken = TRB.Functions.Character:GetPowerToken(barTypeDef.powerType) --[[@as string]]
+				local liveMax = GetPlainNumber(TRB.Functions.Character:GetAdditionalPowerValues(powerToken).max, 0)
+				powerMax = liveMax
 				if liveMax > 0 then
+					scalesWithFrame = false
 					resourceMaxValue = liveMax
 					maxValue = TRB.Functions.Bar:GetCustomBarMaxValue(barSettings, liveMax)
 				end
@@ -2665,15 +2781,19 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 				-- in GetCustomThresholdTargetRange); the runtime scale stays the live bar max.
 				if not barTypeDef.thresholdScaleFromLiveMax then
 					maxValue = maxOverride
+					scalesWithFrame = false
 				end
 			end
 
 			-- Bars whose frame min/max reads secret (the stack count taints it) cannot use
 			-- thresholdScaleFromLiveMax, so they hand over a plain live max instead.
-			if barTypeDef.thresholdRuntimeMaxFunc ~= nil then
-				local liveMax = GetPlainNumber(barTypeDef.thresholdRuntimeMaxFunc(), 0)
+			runtimeMaxFunc = barTypeDef.thresholdRuntimeMaxFunc
+			if runtimeMaxFunc ~= nil then
+				local liveMax = GetPlainNumber(runtimeMaxFunc(), 0)
+				runtimeMax = liveMax
 				if liveMax > 0 then
 					maxValue = liveMax
+					scalesWithFrame = false
 				end
 			end
 
@@ -2683,9 +2803,6 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			if barTypeDef.thresholdActiveAttribute ~= nil then
 				contextActive = attributes[barTypeDef.thresholdActiveAttribute] == true
 				contextAttribute = barTypeDef.thresholdActiveAttribute
-				if not contextActive then
-					keptKey = baseKey
-				end
 			end
 		end
 	end
@@ -2707,13 +2824,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 		if not barRead then
 			_, _, rawBarValue, rawBarMax = GetStatusBarValues(valueFrame)
 		end
-		local rawValue = rawBarValue
-		if rawValue ~= nil and not IsSecretValue(rawValue) and type(rawValue) == "number" then
-			local rawMax = rawBarMax
-			if rawMax ~= nil and not IsSecretValue(rawMax) and type(rawMax) == "number" and rawMax > 0 then
-				currentValue = (rawValue / rawMax) * maxValue
-				supportsValueComparison = true
-			end
+		local scaledValue = ScaleBarValue(rawBarValue, rawBarMax, maxValue)
+		if scaledValue ~= nil then
+			currentValue = scaledValue
+			supportsValueComparison = true
 		end
 	end
 
@@ -2767,6 +2881,23 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 	info.contextState = attributes[contextAttribute]
 	info.countAttribute = countAttribute
 	info.countsNodes = countsNodes and not info.usesSecretValue
+	info.groupNodeCount = group.nodeCount
+	info.lastNodeFrame = lastNodeFrame
+	info.learnedVersion = learnedVersion
+	-- A bar a curve or a fixed color paints has nothing to read again, unless its lines go by its own maximum.
+	local comparesFrame = type(resourceType) ~= "number"
+	if holdsLive == HoldsBarValue and not scalesWithFrame and (info.usesSecretValue or not comparesFrame) then
+		holdsLive = nil
+	end
+	info.scalesWithFrame, info.frameMax = scalesWithFrame, frameMax
+	info.comparesFrame = comparesFrame
+	info.comparesCount = comparesCount
+	info.countMax = countMax
+	info.rechargeFunc, info.rechargeIndex, info.rechargeOffset, info.rechargeDuration = rechargeFunc, rechargeIndex, rechargeOffset, rechargeDuration
+	info.powerToken, info.powerMax, info.runtimeMaxFunc, info.runtimeMax = powerToken, powerMax, runtimeMaxFunc, runtimeMax
+	info.holdsLive = holdsLive
+	-- The next pass reads the live value once more, and later ones only after a write.
+	info.valueEpoch = nil
 	info.heldVersion = keptKey ~= nil and version or nil
 	return info
 end
