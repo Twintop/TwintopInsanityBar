@@ -108,8 +108,6 @@ end
 
 for _, spec in pairs(runtime.specs) do
 	spec.validVariables["$runesReadyCount"] = function() return (TRB.Data.snapshotData.attributes.runesReadyCount or 0) > 0 end
-	-- Recharging Runes have colors of their own in the Color Indicators.
-	spec.pass.colors.runesBarRegenerating, spec.pass.claimed.runesBarRegenerating = {}, {}
 end
 
 ---@param lookup table

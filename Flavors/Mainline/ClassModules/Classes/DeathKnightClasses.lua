@@ -238,23 +238,92 @@ local function UnholyBarTextValues()
 	})
 end
 
----@type TRB.Templates.ArchetypeSecondary
-local runes = {
-	resourceType = "Runes",
-	powerType = Enum.PowerType.Runes,
-	colorTarget = "runesBar",
-	name = L["ResourceRunes"],
-	nodeLabels = { L["Rune1"], L["Rune2"], L["Rune3"], L["Rune4"], L["Rune5"], L["Rune6"] },
-	maxNodes = 6,
-	endCapMode = "all",
-	descriptor = { thresholdValueAttribute = "runesReadyCount" },
-}
+---The Runes, in a specialization's own default colors.
+---@param color string
+---@param borderColor string
+---@return TRB.Templates.ArchetypeSecondary
+local function Runes(color, borderColor)
+	return {
+		resourceType = "Runes",
+		powerType = Enum.PowerType.Runes,
+		name = L["ResourceRunes"],
+		colorTarget = {
+			key = "runesBar",
+			label = L["BarNameRunesBar"],
+			nodes = { { key = "runesBarRegenerating", label = L["BarNameRunesBarRegenerating"] } },
+		},
+		colorLabels = {
+			header = L["DeathKnightRunesColorsHeader"],
+			border = L["DeathKnightColorPickerRunesBorderHeader"],
+			background = L["DeathKnightRunesColorPickerBackground"],
+		},
+		borderColor = borderColor,
+		colors = {
+			{
+				key = "base",
+				color = color,
+				checkbox = { key = "sortRunes", default = true, label = L["DeathKnightRunesCheckboxSortRunes"], tooltip = L["DeathKnightRunesCheckboxSortRunesTooltip"] },
+			},
+			{
+				key = "cooldown",
+				color = "FFCCCCCC",
+				label = L["DeathKnightRunesColorPickerCooldown"],
+				checkbox = { key = "cooldownEnabled", default = true, label = L["DeathKnightRunesCheckboxShowCooldown"], tooltip = L["DeathKnightRunesCheckboxShowCooldownTooltip"] },
+			},
+		},
+		nodeLabels = { L["Rune1"], L["Rune2"], L["Rune3"], L["Rune4"], L["Rune5"], L["Rune6"] },
+		maxNodes = 6,
+		endCapMode = "all",
+		descriptor = { thresholdValueAttribute = "runesReadyCount" },
+	}
+end
 
 -- Built-in Color Indicators that more than one spec has.
 ---@type TRB.Templates.SpecIndicator
-local runeRegenOvercap = { key = "runeRegenOvercap", gate = true }
+local runeRegenOvercapIndicator = {
+	key = "runeRegenOvercap",
+	gate = true,
+	color = "FFFF4500",
+	targets = { runesBar = { bar = true } },
+	modifiers = { onlyInCombat = true },
+	label = L["DeathKnightIndicatorRuneRegenOvercap"],
+	tooltip = L["DeathKnightIndicatorRuneRegenOvercapTooltip"],
+	colorLabel = L["DeathKnightIndicatorRuneRegenOvercapColor"],
+}
+
 ---@type TRB.Templates.SpecIndicator
-local vampiricStrike = { key = "vampiricStrike", gate = "vampiricStrike" }
+local vampiricStrikeIndicator = {
+	key = "vampiricStrike",
+	gate = "vampiricStrike",
+	color = "FFFF7ECE",
+	targets = { runicPowerBar = { border = true } },
+	label = L["DeathKnightIndicatorVampiricStrike"],
+	tooltip = L["DeathKnightIndicatorVampiricStrikeTooltip"],
+	colorLabel = L["DeathKnightIndicatorVampiricStrikeColor"],
+}
+
+---@type TRB.Templates.SpecIndicator
+local runeRegenOvercapIndicator = {
+	key = "runeRegenOvercap",
+	gate = true,
+	color = "FFFF4500",
+	targets = { runesBar = { bar = true } },
+	modifiers = { onlyInCombat = true },
+	label = L["DeathKnightIndicatorRuneRegenOvercap"],
+	tooltip = L["DeathKnightIndicatorRuneRegenOvercapTooltip"],
+	colorLabel = L["DeathKnightIndicatorRuneRegenOvercapColor"],
+}
+
+---@type TRB.Templates.SpecIndicator
+local vampiricStrikeIndicator = {
+	key = "vampiricStrike",
+	gate = "vampiricStrike",
+	color = "FFFF7ECE",
+	targets = { runicPowerBar = { border = true } },
+	label = L["DeathKnightIndicatorVampiricStrike"],
+	tooltip = L["DeathKnightIndicatorVampiricStrikeTooltip"],
+	colorLabel = L["DeathKnightIndicatorVampiricStrikeColor"],
+}
 
 TRB.Templates.Classes:DefineClass("deathknight", {
 	blood = {
@@ -262,15 +331,37 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 		spells = FillBloodSpells,
 		icons = { "boneShield", "coagulatingBlood" },
 		barTextValues = BloodBarTextValues,
-		indicators = { runeRegenOvercap, vampiricStrike },
-		secondary = runes,
+		indicators = { runeRegenOvercapIndicator, vampiricStrikeIndicator },
+		secondary = Runes("FFC41E3A", "FF600000"),
 		bars = {
 			{
 				key = "boneShield",
 				frameName = "TwintopResourceBarFrame_BoneShield",
 				maxNodes = 12,
 				resourceType = "BoneShield",
-				colorTarget = "boneShield",
+				colorTarget = { key = "boneShield", elements = { "bar", "border", "background" }, plainFill = true },
+				colors = {
+					{
+						key = "ossuary",
+						label = L["DeathKnightBloodColorPickerBoneShieldOssuaryRange"],
+						checkbox = {
+							key = "enabled",
+							inColor = true,
+							label = L["DeathKnightBloodCheckboxBoneShieldOssuaryRange"],
+							tooltip = L["DeathKnightBloodCheckboxBoneShieldOssuaryRangeTooltip"],
+						},
+					},
+					{
+						key = "ossuaryThreshold",
+						label = L["DeathKnightBloodColorPickerBoneShieldOssuaryThreshold"],
+						checkbox = {
+							key = "enabled",
+							inColor = true,
+							label = L["DeathKnightBloodCheckboxBoneShieldOssuaryThreshold"],
+							tooltip = L["DeathKnightBloodCheckboxBoneShieldOssuaryThresholdTooltip"],
+						},
+					},
+				},
 				nodeLabels = {
 					L["BoneShield1"], L["BoneShield2"], L["BoneShield3"], L["BoneShield4"], L["BoneShield5"], L["BoneShield6"],
 					L["BoneShield7"], L["BoneShield8"], L["BoneShield9"], L["BoneShield10"], L["BoneShield11"], L["BoneShield12"],
@@ -283,6 +374,7 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 				maxNodes = 1,
 				resourceType = "CoagulatingBlood",
 				colorTarget = "coagulatingBlood",
+				smooth = true,
 				anchors = { { label = L["CoagulatingBloodBar"], frame = "CoagulatingBloodBar" } },
 			},
 		},
@@ -292,8 +384,8 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 		archetype = "runicPower",
 		spells = FillFrostSpells,
 		barTextValues = FrostBarTextValues,
-		indicators = { runeRegenOvercap },
-		secondary = runes,
+		indicators = { runeRegenOvercapIndicator },
+		secondary = Runes("FF368BC1", "FF00426A"),
 	},
 	unholy = {
 		archetype = "runicPower",
@@ -301,8 +393,22 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 		icons = { "runicCorruption" },
 		buffs = { "runicCorruption" },
 		barTextValues = UnholyBarTextValues,
-		indicators = { runeRegenOvercap, { key = "runicCorruption", buff = "runicCorruption", gate = true }, vampiricStrike },
-		secondary = runes,
+		indicators = {
+			runeRegenOvercapIndicator,
+			{
+				key = "runicCorruption",
+				buff = "runicCorruption",
+				gate = true,
+				color = "FFFF00FF",
+				targets = { runesBarRegenerating = { bar = true } },
+				label = L["DeathKnightIndicatorRunicCorruption"],
+				tooltip = L["DeathKnightIndicatorRunicCorruptionTooltip"],
+				colorLabel = L["DeathKnightIndicatorRunicCorruptionColor"],
+				cdm = TRB.Data.constants.cdmDependency.REQUIRED,
+			},
+			vampiricStrikeIndicator,
+		},
+		secondary = Runes("FFA6FF49", "FF12721A"),
 		descriptor = { pet = { power = "ENERGY" } },
 	},
 })
