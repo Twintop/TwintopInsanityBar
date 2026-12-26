@@ -158,6 +158,7 @@ local L = TRB.Localization
 ---@field public color string # default color
 ---@field public label string # localized
 ---@field public plain boolean? # takes no gradient indicator
+---@field public ownOptions boolean? # its class's options file offers the color, not the Font & Text tab's list
 
 ---An #icon bar text variable with more than one name or a description of its own.
 ---@class TRB.Templates.SpecIcon

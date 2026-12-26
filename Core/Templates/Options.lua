@@ -30,6 +30,7 @@ TRB.Templates.Options = {}
 ---@field public label string # localized
 ---@field public checkbox { name: string, controlKey: string, tooltip: string }? # turns it on and off
 ---@field public plain boolean? # takes no gradient indicator
+---@field public ownOptions boolean? # Font & Text leaves its picker to the class's options file
 
 -- What a bar offers Color Indicators, by the names a declaration gives them.
 local elementLabels = {
@@ -79,7 +80,7 @@ local function ListTextColors(spec, namePrefix)
 	end
 	for _, bar in ipairs(spec.bars) do
 		if bar.textColor ~= nil then
-			rows[#rows + 1] = { key = bar.textColor.key, label = bar.textColor.label, plain = bar.textColor.plain }
+			rows[#rows + 1] = { key = bar.textColor.key, label = bar.textColor.label, plain = bar.textColor.plain, ownOptions = bar.textColor.ownOptions }
 		end
 	end
 	return rows
@@ -365,8 +366,13 @@ local function BuildFontTextPanel(context, parent, controls, settings, yCoord)
 	controls.textDisplaySection = OptionsUi.Primitives:BuildSectionHeader(parent, labels ~= nil and labels.header or L["TemplateTextColorsHeader"], oUi.xCoord, yCoord)
 	yCoord = OptionsUi.Text:GenerateUseDefaultTextColors(parent, controls, settings, classId, specId, yCoord)
 
+	local textColors = {}
+	for _, row in ipairs(context.textColors) do
+		if not row.ownOptions then
+			textColors[#textColors + 1] = row
+		end
+	end
 	-- Two to a row, with their checkboxes in a row of their own right below.
-	local textColors = context.textColors
 	for i = 1, #textColors, 2 do
 		yCoord = yCoord - 30
 		local hasCheckbox = false
