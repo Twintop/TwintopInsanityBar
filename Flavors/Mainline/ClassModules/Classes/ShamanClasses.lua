@@ -160,6 +160,7 @@ local function FillElementalSpells(spells)
     })
     spells.powerOfTheMaelstrom = TRB.Classes.SpellBase:New({
         id = 191877,
+        simpleBuff = "always",
         isTalent = true
     })
     spells.elementalBlast = TRB.Classes.SpellThreshold:New({
@@ -170,13 +171,16 @@ local function FillElementalSpells(spells)
         category = "offensive"
     })
     spells.elementalBlastCriticalStrike = TRB.Classes.SpellBase:New({
-        id = 118522
+        id = 118522,
+        simpleBuff = "always"
     })
     spells.elementalBlastHaste = TRB.Classes.SpellBase:New({
-        id = 173183
+        id = 173183,
+        simpleBuff = "always"
     })
     spells.elementalBlastMastery = TRB.Classes.SpellBase:New({
-        id = 173184
+        id = 173184,
+        simpleBuff = "always"
     })
     spells.echoesOfGreatSundering = TRB.Classes.SpellBase:New({
         id = 384088,
@@ -208,17 +212,17 @@ local function ElementalBarTextValues()
 		{ variable = "$mana", description = L["ShamanElementalBarTextVariable_mana"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$manaPercent", description = L["ShamanElementalBarTextVariable_manaPercent"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$manaMax", description = L["ShamanElementalBarTextVariable_manaMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$ascendanceTime", description = L["ShamanElementalBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
-		{ variable = "$stormkeeperStacks", description = L["ShamanElementalBarTextVariable_stormkeeperStacks"], printInSettings = true, color = false },
+		{ variable = "$ascendanceTime", timer = "ascendance", description = L["ShamanElementalBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
+		{ variable = "$stormkeeperStacks", stacks = "stormkeeper", description = L["ShamanElementalBarTextVariable_stormkeeperStacks"], printInSettings = true, color = false },
 		{ variable = "$stormkeeperStacksMax", description = L["ShamanElementalBarTextVariable_stormkeeperStacksMax"], printInSettings = true, color = false },
-		{ variable = "$stormkeeperTime", description = L["ShamanElementalBarTextVariable_stormkeeperTime"], printInSettings = true, color = false },
+		{ variable = "$stormkeeperTime", timer = "stormkeeper", description = L["ShamanElementalBarTextVariable_stormkeeperTime"], printInSettings = true, color = false },
 		-- Stacks are plain: the override says it is up and CDM's stack text only says whether it is at two.
 		{ variable = "$tempestStacks", description = L["ShamanBarTextVariable_tempestStacks"], printInSettings = true, color = false, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$tempestStacksMax", description = L["ShamanBarTextVariable_tempestStacksMax"], printInSettings = true, color = false },
 		{ variable = "$tempestTime", description = L["ShamanBarTextVariable_tempestTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$ebCritTime", description = L["ShamanElementalBarTextVariable_ebCritTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$ebHasteTime", description = L["ShamanElementalBarTextVariable_ebHasteTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$ebMasteryTime", description = L["ShamanElementalBarTextVariable_ebMasteryTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$ebCritTime", timer = "elementalBlastCriticalStrike", description = L["ShamanElementalBarTextVariable_ebCritTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$ebHasteTime", timer = "elementalBlastHaste", description = L["ShamanElementalBarTextVariable_ebHasteTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$ebMasteryTime", timer = "elementalBlastMastery", description = L["ShamanElementalBarTextVariable_ebMasteryTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$earthShockUsable", description = L["ShamanElementalBarTextVariable_earthShockUsable"], printInSettings = true, color = false },
 		{ variable = "$elementalBlastUsable", description = L["ShamanElementalBarTextVariable_elementalBlastUsable"], printInSettings = true, color = false },
 		{ variable = "$earthquakeUsable", description = L["ShamanElementalBarTextVariable_earthquakeUsable"], printInSettings = true, color = false },
@@ -292,7 +296,7 @@ end
 ---@return table[]
 local function EnhancementBarTextValues()
 	return {
-		{ variable = "$ascendanceTime", description = L["ShamanEnhancementBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
+		{ variable = "$ascendanceTime", timer = "ascendance", description = L["ShamanEnhancementBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
 		{ variable = "$tempestStacks", description = L["ShamanBarTextVariable_tempestStacks"], printInSettings = true, color = false, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$tempestStacksMax", description = L["ShamanBarTextVariable_tempestStacksMax"], printInSettings = true, color = false },
 		{ variable = "$tempestTime", description = L["ShamanBarTextVariable_tempestTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
@@ -332,7 +336,7 @@ end
 ---@return table[]
 local function RestorationBarTextValues()
 	return {
-		{ variable = "$ascendanceTime", description = L["ShamanRestorationBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
+		{ variable = "$ascendanceTime", timer = "ascendance", description = L["ShamanRestorationBarTextVariable_ascendanceTime"], printInSettings = true, color = false },
 	}
 end
 
@@ -414,6 +418,18 @@ TRB.Templates.Classes:DefineClass("shaman", {
 			{ spell = "echoesOfGreatSundering", names = { "eogs" } },
 			"frostShock", "icefury", "lavaBurst", "lightningBolt", "stormkeeper", "tempest",
 		},
+		buffs = {
+			"ascendance", "chainLightning", "echoesOfGreatSundering", "elementalBlastCriticalStrike", "elementalBlastHaste",
+			"elementalBlastMastery", "icefury", "powerOfTheMaelstrom", "stormkeeper",
+		},
+		indicators = {
+			{ key = "ascendanceEnd", buff = "ascendance", endOf = { key = "ascendance" } },
+			{ key = "ascendance", buff = "ascendance" },
+			{ key = "earthShock", gate = { "earthShock", "elementalBlast" } },
+			{ key = "earthquake", gate = { "earthquake", "earthquakeTargeted" } },
+			{ key = "tempest", gate = "tempest" },
+			{ key = "tempest2", gate = "tempest" },
+		},
 		barTextValues = ElementalBarTextValues,
 		tickProfiles = ElementalTickProfiles,
 		thresholdSnowflakes = elementalSnowflakes,
@@ -422,6 +438,10 @@ TRB.Templates.Classes:DefineClass("shaman", {
 				key = "mana",
 				frameName = "TwintopResourceBarFrame_Mana",
 				maxNodes = 1,
+				powerToken = "MANA",
+				variable = "mana",
+				textColor = "manaBar",
+				colorTarget = "manaBar",
 				anchors = { { label = L["ManaBar"], frame = "ManaBar" } },
 			},
 			{
@@ -456,6 +476,14 @@ TRB.Templates.Classes:DefineClass("shaman", {
 		archetype = "mana",
 		spells = FillEnhancementSpells,
 		icons = { "ascendance", "tempest" },
+		buffs = { "ascendance", "maelstromWeapon" },
+		-- Doom Winds also starts Ascendance.
+		indicators = {
+			{ key = "ascendanceEnd", buff = "ascendance", gate = { "ascendance", "doomWinds" }, endOf = { key = "ascendance" } },
+			{ key = "ascendance", buff = "ascendance", gate = { "ascendance", "doomWinds" } },
+			{ key = "tempest", gate = "tempest" },
+			{ key = "tempest2", gate = "tempest" },
+		},
 		castingLabel = false,
 		barTextValues = EnhancementBarTextValues,
 		tickProfiles = EnhancementTickProfiles,
@@ -467,6 +495,7 @@ TRB.Templates.Classes:DefineClass("shaman", {
 				L["Maelstrom6"], L["Maelstrom7"], L["Maelstrom8"], L["Maelstrom9"], L["Maelstrom10"],
 			},
 			maxNodes = 10,
+			colorTarget = "maelstromWeaponBar",
 			variable = "maelstromWeapon",
 			aliases = { "comboPoints" },
 			labels = { value = L["ShamanEnhancementBarTextVariable_maelstromWeapon"], max = L["ShamanEnhancementBarTextVariable_maelstromWeaponMax"] },
@@ -479,6 +508,11 @@ TRB.Templates.Classes:DefineClass("shaman", {
 		archetype = "mana",
 		spells = FillRestorationSpells,
 		icons = { "ascendance" },
+		buffs = { "ascendance" },
+		indicators = {
+			{ key = "ascendanceEnd", buff = "ascendance", endOf = { key = "ascendance" } },
+			{ key = "ascendance", buff = "ascendance" },
+		},
 		barTextValues = RestorationBarTextValues,
 		tickProfiles = RestorationTickProfiles,
 	},
