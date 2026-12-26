@@ -55,6 +55,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public castCostEvents table<string, boolean>? # the cast events that read a mana cast's cost; nil is its start and pushback
 ---@field public percentLogicCurve LuaCurveObject? # what bar text conditions read the resource's percent through; nil is a fraction of 1
 ---@field public thresholdAudioTarget string? # the only bar whose threshold lines play their sounds; nil is every bar
+---@field public restsFormHiddenBars boolean? # leaves a bar that its shapeshift form hides as it was drawn last until the form shows it; nil keeps it current
 ---@field public OnSettingsLoaded fun(settings: table)? # as the bootstrap's hook of that name
 ---@field public OnReady fun()? # as the bootstrap's hook of that name
 ---@field public InitializeCache fun(cache: TRB.Classes.SpecCache, spells: TRB.Classes.SpecializationSpellsBase)? # a new spec cache: its character defaults, attributes, and snapshots beyond the spec's buffs
@@ -1468,11 +1469,12 @@ function TRB.Templates.Runtime:Install(className)
 			if TRB.Data.cache.thresholdSpells[1] ~= nil then
 				RefreshThresholdRules(active, pass)
 			end
-			local standIn = barGroups.standIn
-			if standIn == nil and not displayBar.primary.neverShow then
+			-- A bar that rests stays as it was drawn last while its shapeshift form hides it.
+			local standIn, rests = barGroups.standIn, runtime.restsFormHiddenBars
+			if standIn == nil and not displayBar.primary.neverShow and not (rests and barGroups.primary.hiddenByForm) then
 				UpdatePrimaryBar(active, pass, primaryNode)
 			end
-			if secondaryShown and barGroups.secondary and not displayBar.secondary.neverShow then
+			if secondaryShown and barGroups.secondary and not displayBar.secondary.neverShow and not (rests and barGroups.secondary.hiddenByForm) then
 				if active.PaintSecondary ~= nil then
 					active.PaintSecondary(pass, secondaryCount)
 				else
@@ -1487,7 +1489,7 @@ function TRB.Templates.Runtime:Install(className)
 				if key == standIn then
 					group = barGroups.primary
 				end
-				if group ~= nil and not group.parked and display ~= nil and not display.neverShow then
+				if group ~= nil and not group.parked and not (rests and group.hiddenByForm) and display ~= nil and not display.neverShow then
 					bar.paint(pass, group)
 					if key == standIn then
 						-- The resource's own casts show on whichever bar has its place.

@@ -1706,6 +1706,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	for _, entry in ipairs(entries) do
 		if entry.barGroup ~= nil and entry.barGroup.containerFrame then
 			if entry.barGroup.currentAlpha > 0 then
+				entry.barGroup.hiddenByForm = false
 				if entry.barGroup.layoutHeight and entry.barGroup.layoutHeight > 0 then
 					entry.barGroup.containerFrame:SetHeight(entry.barGroup.layoutHeight)
 				end
@@ -1715,12 +1716,14 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 			else
 				-- Determine if this bar is permanently hidden (collapse) or
 				-- dynamically hidden (maintain height as invisible scaffold).
+				local hiddenByForm = self:IsHiddenByForm(entry.visibilitySettings)
+				entry.barGroup.hiddenByForm = hiddenByForm
 				local isPermanentlyHidden = not entry.enabled
 					or entry.visibilitySettings == nil
 					or entry.visibilitySettings.neverShow == true
 					or entry.forceHideCached == true
 					-- A fade-only pass doesn't look at the conditions, and a shapeshift form hides as Never Show does.
-					or self:IsHiddenByForm(entry.visibilitySettings)
+					or hiddenByForm
 				if isPermanentlyHidden then
 					entry.barGroup.containerFrame:SetHeight(0.001)
 					entry.barGroup.containerFrame:SetWidth(0.001)
