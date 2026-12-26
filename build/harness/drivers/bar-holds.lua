@@ -462,7 +462,7 @@ function hooks.afterEvents(ctx)
 	local expected = ({
 		mainline = {
 			deathknight_blood = "boneShield secondary", deathknight_frost = "secondary", deathknight_unholy = "secondary",
-			demonhunter_vengeance = "secondary",
+			demonhunter_devourer = "secondary", demonhunter_vengeance = "secondary",
 			evoker_devastation = "secondary", evoker_preservation = "secondary", evoker_augmentation = "secondary",
 			hunter_survival = "secondary",
 			mage_arcane = "arcaneSalvo secondary", mage_frost = "secondary shatter",

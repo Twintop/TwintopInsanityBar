@@ -150,10 +150,10 @@ end
 ---@return table[]
 local function HavocBarTextValues()
 	return {
-		{ variable = "$metaTime", description = L["DemonHunterHavocBarTextVariable_metaTime"], printInSettings = true, color = false },
-		{ variable = "$metamorphosisTime", description = "", printInSettings = false, color = false },
-		{ variable = "$voidMetaTime", description = "", printInSettings = false, color = false },
-		{ variable = "$voidMetamorphosisTime", description = "", printInSettings = false, color = false },
+		{ variable = "$metaTime", description = L["DemonHunterHavocBarTextVariable_metaTime"], printInSettings = true, color = false, timer = "metamorphosis" },
+		{ variable = "$metamorphosisTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
+		{ variable = "$voidMetaTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
+		{ variable = "$voidMetamorphosisTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
 	}
 end
 
@@ -183,9 +183,6 @@ local function HavocTickModifiers()
 		[452497] = { blindFury },
 	}
 end
-
----@class TRB.Classes.Mainline.DemonHunter.ThresholdState : TRB.Classes.ThresholdState
----@field public metamorphosis boolean
 
 ---@type TRB.Classes.ThresholdSnowflakes
 local havocSnowflakes = {
@@ -317,10 +314,10 @@ end
 ---@return table[]
 local function VengeanceBarTextValues()
 	return {
-		{ variable = "$metaTime", description = L["DemonHunterVengeanceBarTextVariable_metaTime"], printInSettings = true, color = false },
-		{ variable = "$metamorphosisTime", description = "", printInSettings = false, color = false },
-		{ variable = "$voidMetaTime", description = "", printInSettings = false, color = false },
-		{ variable = "$voidMetamorphosisTime", description = "", printInSettings = false, color = false },
+		{ variable = "$metaTime", description = L["DemonHunterVengeanceBarTextVariable_metaTime"], printInSettings = true, color = false, timer = "metamorphosis" },
+		{ variable = "$metamorphosisTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
+		{ variable = "$voidMetaTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
+		{ variable = "$voidMetamorphosisTime", description = "", printInSettings = false, color = false, timer = "metamorphosis" },
 	}
 end
 
@@ -375,7 +372,8 @@ local function FillDevourerSpells(spells)
 		id = 1217607,
 		castId = 1217605,
 		isTalent = true,
-		baseline = true
+		baseline = true,
+		simpleBuff = "always"
 	})
 	spells.voidRay = TRB.Classes.SpellThreshold:New({
 		id = 473728,
@@ -383,6 +381,8 @@ local function FillDevourerSpells(spells)
 		settingKey = "voidRay",
 		category = "offensive",
 		hasCooldown = true,
+		-- Its line hides during Void Metamorphosis.
+		stances = { normal = true },
 		isTalent = true,
 		rangeCheck = false,
 		isSnowflake = true,
@@ -397,7 +397,8 @@ local function FillDevourerSpells(spells)
 	--})
 	spells.soulFragments = TRB.Classes.SpellBase:New({
 		id = 1225789,
-		maxResource = 50
+		maxResource = 50,
+		simpleBuff = "always"
 	})
 	spells.soulGlutton = TRB.Classes.SpellBase:New({
 		id = 1247534,
@@ -409,6 +410,7 @@ local function FillDevourerSpells(spells)
 		talentId = 1221167,
 		isTalent = true,
 		maxResource = 40,
+		simpleBuff = "always"
 	})
 	spells.collapsingStarThreshold = TRB.Classes.SpellThreshold:New({
 		id = 1221150,
@@ -449,6 +451,14 @@ end
 local function DevourerBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
+		{ variable = "$soulFragments", description = L["DemonHunterDevourerBarTextVariable_soulFragments"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$collapsingStar", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$collapsingStars", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$comboPoints", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$soulFragmentsMax", description = L["DemonHunterDevourerBarTextVariable_soulFragmentsMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$collapsingStarMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$collapsingStarsMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$comboPointsMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$metaTime", description = L["DemonHunterDevourerBarTextVariable_metaTime"], printInSettings = true, color = false },
 		{ variable = "$metamorphosisTime", description = "", printInSettings = false, color = false },
 		{ variable = "$voidMetaTime", description = "", printInSettings = false, color = false },
@@ -473,10 +483,6 @@ end
 local devourerSnowflakes = {
 	spells = {
 		voidRay = function(line)
-			if (line.state --[[@as TRB.Classes.Mainline.DemonHunter.ThresholdState]]).metamorphosis then
-				line:Hide()
-				return
-			end
 			line.resourceAmount = line.spell.resource
 			if line.state.snapshotData.casting.spellId == line.spell.id then
 				line:Unusable()
@@ -485,6 +491,13 @@ local devourerSnowflakes = {
 			end
 		end,
 	},
+}
+
+-- Havoc and Vengeance have the same Color Indicators.
+---@type TRB.Templates.SpecIndicator[]
+local metamorphosisIndicators = {
+	{ key = "metamorphosisEnd", buff = "metamorphosis", endOf = { key = "metamorphosis" }, gate = true },
+	{ key = "metamorphosis", buff = "metamorphosis", gate = true },
 }
 
 TRB.Templates.Classes:DefineClass("demonhunter", {
@@ -496,6 +509,8 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 			{ spell = "metamorphosis", names = { "metamorphosis", "meta", "voidMetamorphosis", "voidMeta" } },
 		},
 		barTextValues = HavocBarTextValues,
+		buffs = { "metamorphosis" },
+		indicators = metamorphosisIndicators,
 		tickProfiles = HavocTickProfiles,
 		tickModifiers = HavocTickModifiers,
 		thresholdSnowflakes = havocSnowflakes,
@@ -509,6 +524,8 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 			"soulFragments",
 		},
 		barTextValues = VengeanceBarTextValues,
+		buffs = { "metamorphosis", "artOfTheGlaive" },
+		indicators = metamorphosisIndicators,
 		tickProfiles = VengeanceTickProfiles,
 		thresholdSnowflakes = vengeanceSnowflakes,
 		secondary = {
@@ -520,6 +537,7 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 			aliases = { "comboPoints" },
 			labels = { value = L["DemonHunterVengeanceBarTextVariable_soulFragments"], max = L["DemonHunterVengeanceBarTextVariable_soulFragmentsMax"] },
 			secret = true,
+			colorTarget = "soulFragmentsBar",
 			-- The count is secret, so every node gets it and shows its own step of the range.
 			descriptor = { minMaxMode = "stepped" },
 			-- A custom threshold line can't follow a secret count, so it keeps one color.
@@ -535,6 +553,13 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 			"voidRay", "rollingTorment",
 		},
 		barTextValues = DevourerBarTextValues,
+		buffs = { "metamorphosis", "soulFragments", "collapsingStar", "rollingTorment" },
+		indicators = {
+			{ key = "voidMetamorphosisReady", gate = true },
+			{ key = "collapsingStarReady", gate = "collapsingStar" },
+			{ key = "voidMetamorphosis", buff = "metamorphosis", gate = true },
+			{ key = "voidRayReady", gate = "voidRay" },
+		},
 		tickProfiles = DevourerTickProfiles,
 		thresholdSnowflakes = devourerSnowflakes,
 		secondary = {
@@ -542,9 +567,7 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 			name = L["ResourceSoulFragments"],
 			nodeLabels = { L["SoulFragments"] },
 			maxNodes = 1,
-			variable = "soulFragments",
-			aliases = { "collapsingStar", "collapsingStars", "comboPoints" },
-			labels = { value = L["DemonHunterDevourerBarTextVariable_soulFragments"], max = L["DemonHunterDevourerBarTextVariable_soulFragmentsMax"] },
+			colorTarget = "soulFragmentsBar",
 			descriptor = { minMaxMode = "resource" },
 			configuration = {
 				-- Soul Fragments normally, and Collapsing Star's stacks while its buff is up. Custom thresholds target either one.
