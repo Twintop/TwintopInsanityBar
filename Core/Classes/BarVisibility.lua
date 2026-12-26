@@ -1715,6 +1715,8 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 					or entry.visibilitySettings == nil
 					or entry.visibilitySettings.neverShow == true
 					or entry.forceHideCached == true
+					-- A fade-only pass doesn't look at the conditions, and a shapeshift form hides as Never Show does.
+					or self:IsHiddenByForm(entry.visibilitySettings)
 				if isPermanentlyHidden then
 					entry.barGroup.containerFrame:SetHeight(0.001)
 					entry.barGroup.containerFrame:SetWidth(0.001)
