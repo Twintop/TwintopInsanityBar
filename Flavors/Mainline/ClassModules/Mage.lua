@@ -488,9 +488,6 @@ local COMBUSTION_WARNING = "|cFFFF8800TRB:|r Could not read Combustion's duratio
 local SPEND_SMOOTH_WINDOW = 0.5
 local spendSmoothUntil = 0
 
--- Each charge has a color of its own, so the bar's fill is only seeded when an indicator claims it.
-fire.secondaryColorsKey = "fireBlastCharges"
-
 ---@return TRB.Classes.SnapshotCooldown
 local function GetFireBlast()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
@@ -528,38 +525,11 @@ function fire.OnBarsBuilding()
 	TRB.Frames.barGroups.secondary:EnableChargeTracker()
 end
 
--- The last charge that was styled: a new maximum makes new nodes.
-local styledCharge = nil
-
----Gives the charges their textures and colors.
----@param settings table
+-- Core styles the nodes.
 ---@param group TRB.Classes.BarGroup
-local function StyleCharges(settings, group)
-	local textures, colors = settings.textures, settings.colors.bars.fireBlastCharges
-	for x = 1, group.maxNodes do
-		local node = group:GetNode(x) --[[@as TRB.Classes.BarNode]]
-		node:SetTextures(textures.comboPointsBar, textures.comboPointsBorder, textures.comboPointsBackground)
-		node:SetBorderColor(colors.border.color)
-		node:SetBackgroundColorFromString(colors.background.color)
-		Color:ApplyFillColor(node, colors.nodeColors[nodeKeys.charge[x]])
-		node:SetFrameLevel(Bar:GetBarFrameLevel("secondary"))
-	end
-	styledCharge = group:GetNode(TRB.Data.character.maxResource2)
-end
-
----@param settings table
----@param group TRB.Classes.BarGroup
-function fire.BuildSecondary(settings, group)
-	StyleCharges(settings, group)
+function fire.BuildSecondary(_, group)
 	if TRB.Data.character.maxResource2 == 0 then
 		group:Hide()
-	end
-end
-
-function fire.CheckClassCharacter()
-	local group = TRB.Frames.barGroups.secondary
-	if group:GetNode(TRB.Data.character.maxResource2) ~= styledCharge then
-		StyleCharges(fire.cache.settings, group)
 	end
 end
 

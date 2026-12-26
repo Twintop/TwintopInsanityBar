@@ -554,7 +554,7 @@ TRB.Templates.Classes:DefineClass("mage", {
 				{ label = L["MageFireFireBlastChargeRecharging"], frame = "FireBlastCharge_Recharging" },
 			},
 			-- The count is secret, so every node gets it and shows its own step of the range.
-			descriptor = { minMaxMode = "stepped" },
+			descriptor = { minMaxMode = "stepped", colorsBarKey = "fireBlastCharges" },
 			configuration = { usesSecretValue = true },
 		},
 		audioCues = {

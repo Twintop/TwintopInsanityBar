@@ -1696,7 +1696,17 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 		end
 	end
 
-	if barGroups.secondary and hasComboPointSettings then
+	local secondaryColors, secondaryFill = nil, nil
+	if hasComboPointSettings then
+		secondaryColors = effectiveSettings.colors.comboPoints
+		secondaryFill = secondaryColors.base
+	elseif secondaryColorsBarKey ~= nil and settings.colors and settings.colors.bars and settings.colors.bars[secondaryColorsBarKey] and settings.textures then
+		-- A secondary bar drawn with a custom bar's colors gets them here, so options changes reach its nodes.
+		secondaryColors = settings.colors.bars[secondaryColorsBarKey]
+		secondaryFill = secondaryColors.nodeColors[TRB.Classes.BarTypeRegistry:GetInstance():Get(secondaryColorsBarKey).nodeColors[1].key]
+	end
+
+	if barGroups.secondary and secondaryColors ~= nil then
 		local secondaryMinMaxMode = self:GetSecondaryMinMaxMode()
 		for i = 1, barGroups.secondary.maxNodes do
 			local node = barGroups.secondary:GetNode(i)
@@ -1714,33 +1724,11 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 					-- Stepped secret counts: the highest progressed node is unknowable, so no end cap
 					node:ApplyEndCap(nil)
 				else
-					node:ApplyEndCap(effectiveSettings.colors.comboPoints.endCap, effectiveSettings.colors.comboPoints.border.color)
+					node:ApplyEndCap(secondaryColors.endCap, secondaryColors.border.color)
 				end
-				node:SetBorderColor(effectiveSettings.colors.comboPoints.border.color)
-				node:SetBackgroundColorFromString(effectiveSettings.colors.comboPoints.background.color)
-				TRB.Functions.Color:ApplyFillColor(node, effectiveSettings.colors.comboPoints.base)
-				node:SetFrameLevel(self:GetBarFrameLevel("secondary"))
-			end
-		end
-	elseif barGroups.secondary and not hasComboPointSettings and secondaryColorsBarKey ~= nil
-		and settings.colors and settings.colors.bars and settings.colors.bars[secondaryColorsBarKey]
-		and settings.textures then
-		-- A secondary bar drawn with a custom bar's colors gets them here, so options changes reach its nodes.
-		local barColors = settings.colors.bars[secondaryColorsBarKey]
-		local firstNodeKey = TRB.Classes.BarTypeRegistry:GetInstance():Get(secondaryColorsBarKey).nodeColors[1].key
-		for i = 1, barGroups.secondary.maxNodes do
-			local node = barGroups.secondary:GetNode(i)
-			if node then
-				node:SetTextures(
-					settings.textures.comboPointsBar,
-					settings.textures.comboPointsBorder,
-					settings.textures.comboPointsBackground
-				)
-				node:SetMinMax(0, 1)
-				node:ApplyEndCap(barColors.endCap, barColors.border.color)
-				node:SetBorderColor(barColors.border.color)
-				node:SetBackgroundColorFromString(barColors.background.color)
-				TRB.Functions.Color:ApplyFillColor(node, barColors.nodeColors[firstNodeKey])
+				node:SetBorderColor(secondaryColors.border.color)
+				node:SetBackgroundColorFromString(secondaryColors.background.color)
+				TRB.Functions.Color:ApplyFillColor(node, secondaryFill)
 				node:SetFrameLevel(self:GetBarFrameLevel("secondary"))
 			end
 		end
