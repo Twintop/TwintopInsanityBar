@@ -71,13 +71,15 @@ function hooks.afterEvents(ctx)
 		return rng % count
 	end
 	local world = { now = 5000, power = 60, points = 2, partial = 0, stacks = 0, charged = nil, runes = {} }
+	-- Whole powers that bars show next to the specialization's own resource, by power type.
+	local otherPowers = { { token = "RAGE", type = desktop.Enum.PowerType.Rage }, { token = "ENERGY", type = desktop.Enum.PowerType.Energy } }
 	for i = 1, 6 do
 		world.runes[i] = 0
 	end
 	desktop.GetTime = function() return world.now end
 	desktop.UnitPower = function(_, powerType)
 		-- Every point resource, whose unmodified value some classes ask for in tenths.
-		return (powerType == TRB.Data.resource2 and world.points) or world.power
+		return (powerType == TRB.Data.resource2 and world.points) or (powerType ~= TRB.Data.resource and world[powerType]) or world.power
 	end
 	desktop.UnitPowerMax = function(_, powerType) return powerType == TRB.Data.resource2 and 5 or 100 end
 	desktop.UnitPartialPower = function() return world.partial end
@@ -428,6 +430,13 @@ function hooks.afterEvents(ctx)
 		stubs.fireEvents("RUNE_POWER_UPDATE", ctx.addonName)
 		stubs.fireEvents("UNIT_POWER_POINT_CHARGE", ctx.addonName)
 		if hasNewPower or R(2) == 0 then stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", "MANA") end
+		for _, other in ipairs(otherPowers) do
+			if R(3) == 0 then
+				-- Often full, where an Overcap gradient shows.
+				world[other.type] = R(2) == 0 and 100 or R(101)
+				stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", other.token)
+			end
+		end
 		for _, snapshot in pairs(TRB.Data.snapshotData.snapshots) do
 			local buff, cooldown = snapshot.buff, snapshot.cooldown
 			if R(3) == 0 and buff ~= nil then
@@ -453,6 +462,7 @@ function hooks.afterEvents(ctx)
 			met[key] = not met[key]
 		end
 		TRB.Data.character.inCombat = R(3) > 0
+		if R(4) == 0 then TRB.Data.character.isStealthed = not TRB.Data.character.isStealthed end
 		if R(12) == 0 then
 			TRB.Functions.Class:CheckCharacter()
 		end
@@ -468,9 +478,9 @@ function hooks.afterEvents(ctx)
 			mage_arcane = "arcaneSalvo secondary", mage_frost = "secondary shatter",
 			monk_brewmaster = "brews", monk_windwalker = "secondary",
 			paladin_holy = "secondary", paladin_protection = "secondary", paladin_retribution = "secondary",
-			priest_discipline = "secondary utility", priest_holy = "holyWords lightweaver utility", priest_shadow = "utility",
+			priest_discipline = "secondary utility", priest_holy = "holyWords lightweaver utility", priest_shadow = "mana utility",
 			rogue_assassination = "secondary", rogue_outlaw = "secondary", rogue_subtlety = "secondary",
-			shaman_enhancement = "secondary",
+			shaman_elemental = "mana", shaman_enhancement = "secondary",
 			warlock_affliction = "secondary", warlock_demonology = "secondary", warlock_destruction = "secondary",
 			warrior_fury = "secondary",
 		},

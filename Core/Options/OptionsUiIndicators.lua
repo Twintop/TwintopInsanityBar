@@ -481,8 +481,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		end
 		local allowed = {}
 		for _, barDef in ipairs(barTargetDefs) do
-			-- Text isn't a bar, so a row limited to some bars still offers it.
-			if barDef.isText then
+			-- Text isn't a bar, so a row limited to some bars still offers it unless its def says otherwise.
+			if barDef.isText and not def.excludesText then
 				allowed[#allowed + 1] = barDef
 			end
 			for _, barKey in ipairs(def.barKeys) do

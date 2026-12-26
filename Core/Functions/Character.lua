@@ -159,6 +159,8 @@ end
 
 -- "%.Nf" strings memoized by precision so repeated reformats skip rebuilding them.
 local precisionFormatCache = {}
+-- Shared across the powers, so a version read from one entry never matches another's.
+local additionalPowerVersion = 0
 
 ---Reads and pre-formats an additional power's values (e.g. Shadow's mana), so per-tick
 ---refreshers only read cached strings. Power events mark the entry dirty; the refresher pulls.
@@ -173,7 +175,7 @@ function TRB.Functions.Character:UpdateAdditionalPowerValues(powerToken, precisi
 	precision = precision or 1
 	local entry = store[powerToken]
 	if entry == nil then
-		entry = { current = 0, max = 0, percent = 0, currentFormatted = "", maxFormatted = "", percentFormatted = "", precision = precision, dirty = true }
+		entry = { current = 0, max = 0, percent = 0, currentFormatted = "", maxFormatted = "", percentFormatted = "", precision = precision, dirty = true, version = 0 }
 		store[powerToken] = entry
 	end
 
@@ -192,6 +194,8 @@ function TRB.Functions.Character:UpdateAdditionalPowerValues(powerToken, precisi
 	entry.percentFormatted = string.format(percentFormat, UnitPowerPercent("player", powerType, false, CurveConstants.ScaleTo100))
 	entry.precision = precision
 	entry.dirty = false
+	additionalPowerVersion = additionalPowerVersion + 1
+	entry.version = additionalPowerVersion
 end
 
 ---The UNIT_POWER_UPDATE token of a power type, e.g. Enum.PowerType.Rage -> "RAGE".
@@ -2263,6 +2267,7 @@ function TRB.Functions.Character:GetThresholdSpells(spells, talents)
 	---@type TRB.Classes.SpellThreshold[]
 	local thresholdSpells = {}
 	local thresholdId = 0
+	local lineCounts = {}
 	local stealthGated = false
 	for _, v in pairs(spells) do
 		local spell = v --[[@as TRB.Classes.SpellBase]]
@@ -2274,12 +2279,14 @@ function TRB.Functions.Character:GetThresholdSpells(spells, talents)
 				else
 					thresholdId = thresholdId + 1
 					thresholdSpells[thresholdId] = spell
+					lineCounts[spell.barTarget] = (lineCounts[spell.barTarget] or 0) + 1
 					stealthGated = stealthGated or spell.attributes.stealth == true
 				end
 			end
 		end
 	end
 	TRB.Data.cache.thresholdSpells = thresholdSpells
+	TRB.Data.cache.thresholdLineCounts = lineCounts
 	-- The threshold pass reads stealth only for these lines, so a spec without one skips the API call.
 	TRB.Data.cache.thresholdStealthGated = stealthGated
 	TRB.Functions.Character:RefreshThresholdSpellsLearned()
@@ -2315,11 +2322,11 @@ function TRB.Functions.Class:RecreateThresholds(settings, barGroups)
 		local primaryNode = barGroups.primary:GetNode(1)
 		if primaryNode then
 			local existingThresholds = primaryNode:GetThresholds()
-			local thresholdSpells = TRB.Data.cache.thresholdSpells
-			-- Also with no spell left, or the last ones' lines would stay on the bar.
-			if #existingThresholds ~= #thresholdSpells then
+			local lineCount = TRB.Data.cache.thresholdLineCounts.primary or 0
+			-- Also with no line left, or the last ones would stay on the bar.
+			if #existingThresholds ~= lineCount then
 				primaryNode:ClearThresholds()
-				for _ = 1, #thresholdSpells do
+				for _ = 1, lineCount do
 					local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
 					TRB.Functions.Threshold:ResetThresholdLine(thresholdFrame, settings, true)
 					primaryNode:RegisterThreshold(thresholdFrame)

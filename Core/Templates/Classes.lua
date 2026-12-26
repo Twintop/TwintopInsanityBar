@@ -49,6 +49,7 @@ local L = TRB.Localization
 ---@field public textOverThresholdTooltip string?
 ---@field public textOvercap string
 ---@field public textOvercapTooltip string
+---@field public pausedInStealth boolean? # its colors pause in stealth for a spec that cares about it, since the resource is saved up there
 
 ---@class TRB.Templates.ArchetypeColors
 ---@field public textCurrent string
@@ -131,12 +132,14 @@ local L = TRB.Localization
 ---@field public descriptor TRB.Classes.SpecDescriptor.Secondary? # its descriptor traits
 ---@field public configuration table? # more fields of its bar configuration, such as the sub-targets its thresholds offer
 
----One of a spec's bars besides its resource, secondary, and health bars.
+---One of a spec's bars besides its resource, secondary, and health bars. A power bar is one that shows another resource
+---whole: its archetype fills in whatever its declaration doesn't say about that resource.
 ---@class TRB.Templates.SpecBar
 ---@field public key string # bar type key
+---@field public archetype string? # the archetype of the resource a power bar shows
 ---@field public name string? # localized name of its tab and Color Indicator target; nil is its bar type's
 ---@field public frameName string
----@field public maxNodes integer
+---@field public maxNodes integer? # nil is 1 for a power bar
 ---@field public resourceType string? # nil leaves it out of the spec's bar configuration, so no threshold or other bar can use it
 ---@field public nodeLabels string[]? # localized bar text anchor label per node
 ---@field public nodeFrame string? # what those anchors' frame keys start with
@@ -144,13 +147,17 @@ local L = TRB.Localization
 ---@field public talent string? # spell field name of the talent the bar needs
 ---@field public powerToken string? # UNIT_POWER_UPDATE token of the power the runtime template fills it with, when that isn't the spec's own
 ---@field public variable string? # what that power's bar text variables start with, without the "$"
+---@field public percent boolean? # false leaves the percent out of a power bar's bar text variables
 ---@field public textColor TRB.Templates.BarTextColor? # without one its text takes the resource's
----@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil when they can't color it
+---@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil is its key and "Bar" for a power bar, and any other bar they can't color
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
 ---@field public colors TRB.Templates.BarColor[]? # more of its bar type's colors to offer, between its fill colors and its border
 ---@field public smooth boolean? # its fill moves smoothly by default
 ---@field public startsHidden boolean? # set to Never Show by default
 ---@field public sharesTextures boolean? # has no textures by default, which draws it with the resource bar's
+---@field public tabWidth string? # its tab's width, an oUi.tabWidth key; nil goes by its name
+---@field public resource TRB.Templates.Archetype? # DefineClass sets it from `archetype`
+---@field public variables TRB.Templates.ResourceVariables? # DefineClass names them from `variable`
 
 ---A text color of a bar's own.
 ---@class TRB.Templates.BarTextColor
@@ -192,6 +199,14 @@ local L = TRB.Localization
 ---@field public values string[]
 ---@field public maxes string[]
 
+---A resource that can overcap on one of a spec's bars, and what the settings of its options are called.
+---@class TRB.Templates.SpecOvercap
+---@field public barKey string
+---@field public archetype TRB.Templates.Archetype
+---@field public indicator string # its built-in Color Indicator
+---@field public overThresholdText string # colors.text key while one of the bar's threshold abilities can be used
+---@field public overcapText string # colors.text key while it overcaps
+
 ---@class TRB.Templates.SpecDefinition
 ---@field public entry TRB.Data.SpecRegistryEntry
 ---@field public archetype TRB.Templates.Archetype
@@ -208,10 +223,15 @@ local L = TRB.Localization
 ---@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's; `timer` or `stacks`, a buff's spell field name, makes one that buff's time left or stacks, with `cdm` as the Cooldown Manager reads them
 ---@field public indicators TRB.Templates.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
+---@field public secondaryAnchor string? # the bar its secondary bar sits on by default; nil is the resource bar
+---@field public secondaryResource TRB.Templates.Archetype # the resource of the bar its secondary bar sits on
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds
 ---@field public bars TRB.Templates.SpecBar[] # its bars besides the resource, secondary, and health bars
+---@field public hiddenWhen table<string, string[]> # the Always Hide Bar When conditions each bar starts out with, by bar key
+---@field public overcaps TRB.Templates.SpecOvercap[] # its resource's, then its power bars'
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes?
 ---@field public colorTargets TRB.Templates.SpecColorTarget[] # what its Color Indicators can color, in menu order
+---@field public barTargets table<string, string> # what they call each bar as a whole, by bar key
 
 ---One of the things a spec's Color Indicators can color, besides the bars every spec has.
 ---@class TRB.Templates.SpecColorTarget
@@ -284,7 +304,9 @@ local L = TRB.Localization
 ---@field public barTextValues (fun(): table[])?
 ---@field public indicators TRB.Templates.SpecIndicator[]?
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # a secondary bar of its own, for an archetype without one
+---@field public secondaryAnchor string? # the bar the secondary bar sits on by default; nil is the resource bar
 ---@field public bars TRB.Templates.SpecBar[]?
+---@field public hiddenWhen table<string, string[]>? # by bar key ("primary", "secondary", or a bar type's): the Always Hide Bar When conditions it starts out with
 ---@field public tickProfiles (fun(): table<integer, TRB.Classes.Settings.CastbarTickProfile>)? # fresh tables each call; nil reads them from the spells
 ---@field public tickModifiers (fun(): table<integer, TRB.Classes.CastbarTickModifier[]>)? # fresh tables each call
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes? # nil takes its archetype's
@@ -319,22 +341,80 @@ function TRB.Templates.Classes:CastbarTickProfilesFromSpells(spells)
 	return profiles
 end
 
----The names of a resource's bar text variables: which of them exist goes by the labels the flavor gave it.
----@param archetype TRB.Templates.Archetype
----@param castingLabel string|false|nil
+---The names of the bar text variables for how much of a power there is.
+---@param stem string
+---@param hasPercent boolean
 ---@return TRB.Templates.ResourceVariables
-local function NameResourceVariables(archetype, castingLabel)
-	local labels = archetype.labels
-	local value = "$" .. archetype.variable
-	---@type TRB.Templates.ResourceVariables
-	local variables = { value = value, max = value .. "Max" }
-	if labels == nil or labels.percent ~= nil then
-		variables.percent = value .. "Percent"
+local function NamePowerVariables(stem, hasPercent)
+	local value = "$" .. stem
+	return { value = value, max = value .. "Max", percent = hasPercent and value .. "Percent" or nil }
+end
+
+---Whether a resource has percent variables, which goes by the labels the flavor gave it.
+---@param archetype TRB.Templates.Archetype
+---@return boolean
+local function HasPercentVariables(archetype)
+	return archetype.labels == nil or archetype.labels.percent ~= nil
+end
+
+---Each bar declaration in its full form, with what a power bar's archetype knows about the resource it shows.
+---@param bars TRB.Templates.SpecBar[]?
+---@return TRB.Templates.SpecBar[]
+local function NormalizeBars(bars)
+	local normalized = {}
+	for i, declared in ipairs(bars or {}) do
+		local bar = {}
+		if declared.archetype ~= nil then
+			local archetype = TRB.Templates.Archetypes[declared.archetype]
+			assert(archetype ~= nil, "TwintopInsanityBar: bar '" .. declared.key .. "' shows unknown archetype '" .. declared.archetype .. "'")
+			local textColorLabels = archetype.textColorLabels
+			bar.resource = archetype
+			bar.maxNodes = 1
+			bar.name = archetype.resourceName
+			bar.resourceType = archetype.resourceType
+			bar.powerToken = archetype.powerToken
+			bar.variable = archetype.variable
+			bar.percent = HasPercentVariables(archetype)
+			bar.colorTarget = declared.key .. "Bar"
+			bar.tabWidth = "small"
+			bar.textColor = {
+				key = declared.key,
+				color = archetype.colors.textCurrent,
+				label = textColorLabels ~= nil and textColorLabels.current or string.format(L["TemplateColorPickerCurrentResource"], archetype.resourceName),
+			}
+		end
+		for key, value in pairs(declared) do
+			bar[key] = value
+		end
+		if bar.variable ~= nil then
+			bar.variables = NamePowerVariables(bar.variable, bar.percent ~= false)
+		end
+		normalized[i] = bar
 	end
-	if castingLabel ~= false then
-		variables.casting = "$casting"
+	return normalized
+end
+
+---Lists the resources that can overcap on a spec's bars, its own first.
+---@param archetype TRB.Templates.Archetype
+---@param bars TRB.Templates.SpecBar[]
+---@return TRB.Templates.SpecOvercap[]
+local function ListOvercaps(archetype, bars)
+	local overcaps = {}
+	if archetype.overcap ~= nil then
+		overcaps[1] = { barKey = "primary", archetype = archetype, indicator = "borderOvercap", overThresholdText = "overThreshold", overcapText = "overcap" }
 	end
-	return variables
+	for _, bar in ipairs(bars) do
+		if bar.resource ~= nil and bar.resource.overcap ~= nil then
+			overcaps[#overcaps + 1] = {
+				barKey = bar.key,
+				archetype = bar.resource,
+				indicator = bar.key .. "Overcap",
+				overThresholdText = bar.key .. "OverThreshold",
+				overcapText = bar.key .. "Overcap",
+			}
+		end
+	end
+	return overcaps
 end
 
 ---The names of a secondary bar's bar text variables.
@@ -361,12 +441,13 @@ local function ResourceValue(variable, description, secret)
 	return { variable = variable, description = description, printInSettings = description ~= "", color = false, secret = secret, category = TRB.Functions.BarText.VariableCategory.RESOURCES }
 end
 
----A resource's bar text value entries, each followed by its $resource alias.
----@param spec TRB.Templates.SpecDefinition
----@return table[]
-local function ResourceValues(spec)
-	local archetype = spec.archetype
-	local variables = spec.variables
+---Adds the bar text value entries of a resource; the spec's own are each followed by their $resource alias.
+---@param values table[]
+---@param archetype TRB.Templates.Archetype
+---@param variables TRB.Templates.ResourceVariables
+---@param castingLabel string? # for $casting, in place of the resource's own
+---@param hasAliases boolean?
+local function AddResourceValues(values, archetype, variables, castingLabel, hasAliases)
 	local resourceName = archetype.resourceName
 	---@type TRB.Templates.ResourceLabels
 	local labels = archetype.labels or {
@@ -375,21 +456,26 @@ local function ResourceValues(spec)
 		max = string.format(L["TemplateBarTextVariable_resourceMax"], resourceName),
 		casting = string.format(L["TemplateBarTextVariable_casting"], resourceName),
 	}
+	---@param variable string?
+	---@param alias string
+	---@param description string?
+	---@param secret boolean?
+	local function add(variable, alias, description, secret)
+		if variable == nil then
+			return
+		end
+		values[#values + 1] = ResourceValue(variable, description or "", secret)
+		if hasAliases then
+			values[#values + 1] = ResourceValue(alias, "", secret)
+		end
+	end
 	local secret = TRB.Flavor.secretValues
-	local values = {
-		ResourceValue(variables.value, labels.value, secret),
-		ResourceValue("$resource", "", secret),
-	}
-	if variables.percent ~= nil then
-		values[#values + 1] = ResourceValue(variables.percent, labels.percent, secret)
-		values[#values + 1] = ResourceValue("$resourcePercent", "", secret)
-	end
-	values[#values + 1] = ResourceValue(variables.max, labels.max)
-	values[#values + 1] = ResourceValue("$resourceMax", "")
+	add(variables.value, "$resource", labels.value, secret)
+	add(variables.percent, "$resourcePercent", labels.percent, secret)
+	add(variables.max, "$resourceMax", labels.max)
 	if variables.casting ~= nil then
-		values[#values + 1] = ResourceValue(variables.casting, spec.castingLabel or labels.casting)
+		values[#values + 1] = ResourceValue(variables.casting, castingLabel or labels.casting --[[@as string]])
 	end
-	return values
 end
 
 ---Adds a secondary bar's bar text value entries, each followed by its aliases.
@@ -450,7 +536,13 @@ local function DefineSpellsClass(classModule, spec)
 			end
 		end
 		specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons(iconVariables)
-		local values = ResourceValues(spec)
+		local values = {}
+		AddResourceValues(values, spec.archetype, spec.variables, spec.castingLabel or nil, true)
+		for _, bar in ipairs(spec.bars) do
+			if bar.resource ~= nil then
+				AddResourceValues(values, bar.resource, bar.variables --[[@as TRB.Templates.ResourceVariables]])
+			end
+		end
 		if spec.secondary ~= nil and spec.secondaryVariables ~= nil then
 			AddSecondaryValues(values, spec.secondary, spec.secondaryVariables)
 		end
@@ -609,14 +701,16 @@ local function BuildDescriptor(spec, declared)
 	return descriptor
 end
 
----Lists what a spec's Color Indicators can color: its resource, its secondary bar, then its other bars, with the
----single nodes of each after it.
+---Lists what a spec's Color Indicators can color: its resource, its secondary bar and the power bar that one sits on, then
+---its other bars, with the single nodes of each after it.
 ---@param archetype TRB.Templates.Archetype
 ---@param secondary TRB.Templates.ArchetypeSecondary?
+---@param secondaryAnchor string?
 ---@param bars TRB.Templates.SpecBar[]
 ---@return TRB.Templates.SpecColorTarget[]
-local function ListColorTargets(archetype, secondary, bars)
-	local targets = {}
+---@return table<string, string> barTargets
+local function ListColorTargets(archetype, secondary, secondaryAnchor, bars)
+	local targets, barTargets = {}, {}
 	---@param barKey string
 	---@param declared string|TRB.Templates.ColorTarget|nil
 	local function add(barKey, declared)
@@ -626,6 +720,7 @@ local function ListColorTargets(archetype, secondary, bars)
 		local target = type(declared) == "string" and { key = declared } or declared --[[@as TRB.Templates.ColorTarget]]
 		if target.key ~= nil then
 			targets[#targets + 1] = { key = target.key, barKey = barKey, isNode = false, label = target.label, elements = target.elements, plainFill = target.plainFill }
+			barTargets[barKey] = target.key
 		end
 		for _, node in ipairs(target.nodes or {}) do
 			targets[#targets + 1] = { key = node.key, barKey = barKey, isNode = true, label = node.label, elements = target.elements, plainFill = target.plainFill }
@@ -636,9 +731,16 @@ local function ListColorTargets(archetype, secondary, bars)
 		add("secondary", secondary.colorTarget or "comboPointsBar")
 	end
 	for _, bar in ipairs(bars) do
-		add(bar.key, bar.colorTarget)
+		if bar.key == secondaryAnchor then
+			add(bar.key, bar.colorTarget)
+		end
 	end
-	return targets
+	for _, bar in ipairs(bars) do
+		if bar.key ~= secondaryAnchor then
+			add(bar.key, bar.colorTarget)
+		end
+	end
+	return targets, barTargets
 end
 
 ---Declares a class: one archetype per spec. Generates TRB.Classes.<Flavor>.<Class> (spell sets, BarGroupsFactory),
@@ -672,16 +774,28 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 		local archetype = declaration ~= nil and TRB.Templates.Archetypes[declaration.archetype] or nil
 		assert(archetype ~= nil, "TwintopInsanityBar: DefineClass '" .. className .. "' has no archetype for spec '" .. entry.specName .. "'")
 
-		local secondary = declaration.secondary or archetype.secondary
+		local secondary, secondaryAnchor = declaration.secondary or archetype.secondary, declaration.secondaryAnchor
 		local castingLabel = declaration.castingLabel
 		if castingLabel == nil and archetype.labels ~= nil then
 			castingLabel = archetype.labels.casting
 		end
+		local variables = NamePowerVariables(archetype.variable, HasPercentVariables(archetype))
+		if castingLabel ~= false then
+			variables.casting = "$casting"
+		end
+		local bars = NormalizeBars(declaration.bars)
+		local secondaryResource = archetype
+		for _, bar in ipairs(bars) do
+			if bar.key == secondaryAnchor then
+				secondaryResource = bar.resource or archetype
+			end
+		end
+		local colorTargets, barTargets = ListColorTargets(archetype, secondary, secondaryAnchor, bars)
 		---@class TRB.Templates.SpecDefinition
 		local spec = {
 			entry = entry,
 			archetype = archetype,
-			variables = NameResourceVariables(archetype, castingLabel),
+			variables = variables,
 			secondaryVariables = NameSecondaryVariables(secondary),
 			specPascal = entry.specLocaleKey:sub(#classEntry.classModuleName + 1),
 			fillSpells = declaration.spells,
@@ -693,9 +807,14 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 			barTextValues = declaration.barTextValues,
 			indicators = declaration.indicators,
 			secondary = secondary,
-			bars = declaration.bars or {},
+			secondaryAnchor = secondaryAnchor,
+			secondaryResource = secondaryResource,
+			bars = bars,
+			hiddenWhen = declaration.hiddenWhen or {},
+			overcaps = ListOvercaps(archetype, bars),
 			thresholdSnowflakes = declaration.thresholdSnowflakes,
-			colorTargets = ListColorTargets(archetype, secondary, declaration.bars or {}),
+			colorTargets = colorTargets,
+			barTargets = barTargets,
 		}
 		-- A buff secondary counts that buff's snapshot, which only a tracked buff has.
 		local secondaryBuff = secondary ~= nil and secondary.buff or nil

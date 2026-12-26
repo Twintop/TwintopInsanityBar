@@ -82,6 +82,7 @@ local energyOvercap = {
 	textOverThresholdTooltip = L["CheckboxThresholdOverTooltip"],
 	textOvercap = L["RogueColorPickerOvercap"],
 	textOvercapTooltip = L["RogueCheckboxThresholdOvercapTooltip"],
+	pausedInStealth = true,
 }
 
 ---@type table<string, TRB.Templates.Archetype>
