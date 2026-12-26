@@ -2154,6 +2154,29 @@ function hooks.afterEvents(ctx)
 				#trackingWrong == 0 and withCooldown > 0 and unusableHiddenGrayed > 0 and withTarget > 0)
 		end
 
+		-- ===== Use Global for the resource bar =====
+		-- It gives the bar other settings, which can still hold a position from before anchors came.
+		do
+			local Flavor, ported = TRB_.Flavor, 0
+			local PortLiveSettings = Flavor.PortLiveSettings
+			Flavor.PortLiveSettings = function(settings)
+				ported = ported + 1
+				if PortLiveSettings ~= nil then
+					PortLiveSettings(settings)
+				end
+			end
+			local own = rawget(G, "TwintopResourceBar_" .. className .. "_" .. specName .. "_useGlobal_barDimensions")
+			local all = rawget(G, "TwintopResourceBar_Global_enableAll_bar")
+			check("the resource bar has both Use Global boxes", own ~= nil and all ~= nil)
+			for _, checkbox in ipairs({ own, all }) do
+				local checked = checkbox:GetChecked()
+				try("switch " .. checkbox:GetName(), function() toggle(checkbox, not checked) end)
+				try("switch it back", function() toggle(checkbox, checked) end)
+			end
+			check("switching Use Global for the resource bar looks for an older position", ported == 4)
+			Flavor.PortLiveSettings = PortLiveSettings
+		end
+
 		-- ===== The reset of a specialization's bar text =====
 		do
 			local wrong = {}

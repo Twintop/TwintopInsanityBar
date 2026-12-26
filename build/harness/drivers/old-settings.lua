@@ -36,7 +36,15 @@ end
 function hooks.afterLoad(ctx)
 	local save = EmptySave(ctx.TRB)
 	save.core.dataRefreshRate = 7
-	ctx.TRB.Flavor.SetSavedVariables(save)
+	local Flavor = ctx.TRB.Flavor
+	Flavor.SetSavedVariables(save)
+	local PortLiveSettings = Flavor.PortLiveSettings
+	if PortLiveSettings ~= nil then
+		Flavor.PortLiveSettings = function(settings)
+			hooks.ported = settings
+			PortLiveSettings(settings)
+		end
+	end
 end
 
 function hooks.afterEvents(ctx)
@@ -103,6 +111,32 @@ function hooks.afterEvents(ctx)
 		save = EmptySave(TRB)
 		save.priest.holy = { displayBar = { primary = "always", holyWords = "never" } }
 		check("A word that holyWords kept is read again", Upgrade(save, "priest", "holy", "displayBar", "holyWords", "neverShow"), true)
+
+		-- A resource bar that was moved before anchors came kept its older position, and some classes drew it there.
+		local live, UnitClassBase = TRB.Data.settings, desktop.UnitClassBase
+		check("The login ports the live settings", hooks.ported, live)
+		for _, isGlobal in ipairs({ false, true }) do
+			---@param className string
+			---@param specName string
+			---@param barKey string
+			---@return string
+			local function PortPlace(className, specName, barKey)
+				live.core.global[className][specName].bar = isGlobal
+				local bar = isGlobal and live.core.bar or live[className][specName].bar
+				bar.xPos, bar.yPos = -247, -150
+				bar.anchor = { barKey = barKey, anchorPoint = "CENTER", attachPoint = "CENTER", xOffset = 0, yOffset = -200 }
+				desktop.UnitClassBase = function() return className:upper() end
+				TRB.Flavor.PortLiveSettings(live)
+				desktop.UnitClassBase = UnitClassBase
+				return bar.anchor.xOffset .. ", " .. bar.anchor.yOffset
+			end
+			local label = isGlobal and " by Global Options" or ""
+			for _, bar in ipairs({ { "evoker", "preservation" }, { "paladin", "holy" } }) do
+				check("The " .. bar[1] .. "'s resource bar stays where it was drawn" .. label, PortPlace(bar[1], bar[2], "screen"), "-247, -150")
+				check("and one on another bar stays on it" .. label, PortPlace(bar[1], bar[2], "health"), "0, -200")
+			end
+			check("A class that drew it by its anchor keeps that" .. label, PortPlace("hunter", "survival", "screen"), "0, -200")
+		end
 	end
 
 	return errors

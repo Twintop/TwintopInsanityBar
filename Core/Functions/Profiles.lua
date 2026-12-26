@@ -1345,6 +1345,13 @@ function TRB.Functions.Profiles:CopyProfileSelection(srcName, dstName, selection
 	return true
 end
 
+---Runs the flavor's migration of live settings, at login and whenever a Use Global choice gives the resource bar other settings.
+function TRB.Functions.Profiles:PortLiveSettings()
+	if TRB.Flavor.PortLiveSettings ~= nil then
+		TRB.Flavor.PortLiveSettings(TRB.Data.settings)
+	end
+end
+
 -- Event plumbing. The profiles lifecycle is driven by PLAYER_LOGIN (init, after
 -- every class module's ADDON_LOADED has populated TRB.Data.settings via the
 -- legacy merge) and PLAYER_LOGOUT (flush, before class modules' existing
@@ -1379,6 +1386,7 @@ profilesFrame:SetScript("OnEvent", function(_, event)
 		local Settings = TRB.Functions.Settings
 		Settings:SeedAllAudioCues(TRB.Data.settings)
 		Settings:NormalizeAllAudioCues(TRB.Data.settings)
+		Profiles:PortLiveSettings()
 		-- The overlay also merges the indicator order lists by index, so reconcile them once more too.
 		Settings:ReconcileAllSharedIndicators(TRB.Data.settings)
 		-- It merges each multi-node bar's node order by index the same way.

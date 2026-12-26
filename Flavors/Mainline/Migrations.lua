@@ -8964,6 +8964,23 @@ function TRB.Flavor.PortForwardSettings(settings)
 	end
 end
 
+-- 12.1.7 placed the resource bar of these classes by the older position fields. A bar moved before anchors came has other numbers in its anchor.
+local placedByPosition = { evoker = true, paladin = true }
+
+---Brings settings over that count for the character's class only, once its profiles are merged.
+---@param settings table # The live settings
+function TRB.Flavor.PortLiveSettings(settings)
+	local className = TRB.Functions.Profiles:GetCurrentClassName()
+	if placedByPosition[className] then
+		for specName, useGlobal in pairs(settings.core.global[className]) do
+			local bar = useGlobal.bar and settings.core.bar or settings[className][specName].bar
+			if bar.anchor ~= nil and bar.anchor.barKey == "screen" then
+				bar.anchor.xOffset, bar.anchor.yOffset = bar.xPos or 0, bar.yPos or -200
+			end
+		end
+	end
+end
+
 ---Runs the one-shot manual migrations kept behind settings.manualUpdateChecks for one class, right after
 ---the saved variables were merged.
 ---@param settings table

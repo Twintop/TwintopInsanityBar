@@ -88,6 +88,7 @@ local addonName, TRB = ...
 ---@field public resourceTypes table<string, TRB.Flavor.ResourceType> # Every resourceType the flavor's classes declare, except those of Core's own bars (Flavors\<Flavor>\Resources.lua)
 ---@field public globalBarTextAnchorFrames table<string, TRB.Classes.SpecDescriptor.AnchorFrame[]> # Global Bar Text anchors beyond the bars every spec has, keyed by the bar group they sort with (Flavors\<Flavor>\Resources.lua)
 ---@field public PortForwardSettings (fun(settings: table?))? # Saved-variable migrations, if the flavor has any
+---@field public PortLiveSettings (fun(settings: table))? # A migration that needs the character's profiles merged, run on the live settings at login and when Use Global gives the resource bar other settings
 ---@field public DefaultManualUpdateChecks (fun(): table)? # Seed for settings.manualUpdateChecks
 ---@field public OnBarTextSeeded (fun(settings: table, className: string))? # Hook after a class receives fresh default bar text
 ---@field public RunManualUpdateChecks fun(settings: table, classEntry: TRB.Data.ClassRegistryEntry)? # One-shot per-class manual migrations run right after the saved variables are merged
