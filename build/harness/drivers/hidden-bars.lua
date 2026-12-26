@@ -1,4 +1,4 @@
--- Checks that a bar that hides for want of a talent still lends its size to the bars that match it (harness/README.md).
+-- Checks that a bar that hides for want of a talent, or whose frame to match is gone, keeps its size (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
@@ -89,6 +89,34 @@ function hooks.afterEvents(ctx)
 		return nil
 	end
 
+	---The widths of a secondary bar without Match Width, while Edit Mode matches it to a frame that is gone, has no size yet, or is there.
+	---@param settings table
+	---@return string widths
+	---@return string expected
+	local function GetWidthsOnFrames(settings)
+		local EditMode, group = TRB.Functions.EditMode, TRB.Frames.barGroups.secondary
+		local own = settings.comboPoints
+		local isMatching, getWidth = EditMode.IsWidthMatchingEnabled, EditMode.GetAnchorFrameWidth
+		local anchor, growth = own.anchor, own.growthDirection
+		own.anchor, own.growthDirection = { barKey = "primary", anchorPoint = "TOP", attachPoint = "BOTTOM", xOffset = 0, yOffset = 0, matchWidth = false, matchHeight = false }, "leftRight"
+		local frameWidth = nil
+		rawset(EditMode, "IsWidthMatchingEnabled", function(_, _, key) return key == "secondary" end)
+		rawset(EditMode, "GetAnchorFrameWidth", function() return frameWidth end)
+		local widths = {}
+		for i = 1, 3 do
+			frameWidth = ({ nil, 0, 400 })[i]
+			Bar:ApplyBarGroupsLayout(settings, TRB.Frames.barGroups)
+			widths[i] = string.format("%g", group.layoutWidth or -1)
+		end
+		local nodes = group:GetNodeCount()
+		local expected = own.width * nodes + Bar:GetEffectiveSpacing(own) * (nodes - 1)
+		rawset(EditMode, "IsWidthMatchingEnabled", isMatching)
+		rawset(EditMode, "GetAnchorFrameWidth", getWidth)
+		own.anchor, own.growthDirection = anchor, growth
+		Bar:ApplyBarGroupsLayout(settings, TRB.Frames.barGroups)
+		return table.concat(widths, ", "), string.format("%g, %g, 400", expected, expected)
+	end
+
 	---The secondary bar of a specialization that lacks its talent, before, while, and after the talent is there.
 	---@param label string
 	---@param settings table
@@ -134,6 +162,10 @@ function hooks.afterEvents(ctx)
 			Drain("WORLD")
 			unmatched = FindUnmatched(settings)
 			check(label .. ": and after a loading screen", unmatched == nil, unmatched)
+			if TRB.Frames.barGroups.secondary ~= nil then
+				local widths, expected = GetWidthsOnFrames(settings)
+				check(label .. ": a second bar only matches a frame that is there and has a size", widths == expected, widths .. " instead of " .. expected)
+			end
 			if hiddenNodes[label] ~= nil then
 				CheckHiddenSecondary(label, settings, hiddenNodes[label])
 			end
