@@ -19,7 +19,7 @@
 	enable prompt defaults; it runs once per class. preview-mode checks Preview Mode: which bars show, Bar Text Area names,
 	drag saves, Edit Mode locks, and what ends it; it runs once per class. indicator-copies checks built-in Color Indicator copies and deletions in settings, the options, and every
 	specialization's render; it runs once per class. indicator-modifiers checks Not Active, Only In Combat, gradient Border Glows, and the Edit menu's Change Source in
-	resolution, the options, and every specialization's render; it runs once per class. bartext-conformance checks that the bar text engine, and a whole
+	resolution, the options, and every specialization's render, and that each specialization's render reads its own talents; it runs once per class. bartext-conformance checks that the bar text engine, and a whole
 	bar text pass, renders exactly what the legacy resolver does, and skips only when nothing it shows changed; it runs once per class. inner-fire checks the Forever, Classic, and TBC
 	Priest's Inner Fire charges, timer, bar text, and Color Indicator, and Forever's diagnostic; it runs once per class. dark-inspiration checks the
 	Forever Priest's Dark Inspiration: its talent gate, Mind Blast and full Mind Flay channels, the aura sync, bar text, and its Color Indicator,
