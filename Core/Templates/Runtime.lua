@@ -75,6 +75,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public SeedClassColors fun(pass: TRB.Templates.BarPass)? # the unindicated colors that aren't a bar's own settings
 ---@field public RefreshThresholdState fun(state: TRB.Classes.ThresholdState, pass: TRB.Templates.BarPass)? # what the spec's threshold snowflakes read
 ---@field public IsFlashing fun(pass: TRB.Templates.BarPass): boolean? # whether the resource bar's flash, when it's turned on, applies
+---@field public ColorResourceBar fun(pass: TRB.Templates.BarPass, node: TRB.Classes.BarNode, colors: table)? # colors the resource bar in place of the template
 ---@field public GetSecondaryCount fun(snapshotData: TRB.Classes.SnapshotData): integer # how many of the secondary bar's nodes are filled, when neither its power nor its buff says
 ---@field public GetCounterValue fun(snapshotData: TRB.Classes.SnapshotData): number # what the secondary bar's sounds go by, when it isn't the number of filled nodes
 ---@field public GetNodeFill fun(ownColors: table, place: integer, max: integer): table? # a filled secondary node's own color by its place, in place of Penultimate and Final; nil is the bar's
@@ -1199,7 +1200,9 @@ function TRB.Templates.Runtime:Install(className)
 		local settings, colors = pass.settings, pass.colors[target]
 		-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 		Bar:SetBarNodePrimaryValue(settings, "resource", node, pass.snapshotData.attributes.resource)
-		if archetype.overcap ~= nil then
+		if active.ColorResourceBar ~= nil then
+			active.ColorResourceBar(pass, node, colors)
+		elseif archetype.overcap ~= nil then
 			Color:ApplyNodeGradientColors(node, target, colors, Color:GetResolvedGradients(target), archetype.powerType, pass.specSettings.overcap)
 		else
 			Bar:PaintNode(node, target, colors.bar, colors.border, colors.background)
