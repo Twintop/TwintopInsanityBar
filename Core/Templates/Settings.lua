@@ -327,6 +327,8 @@ function TRB.Templates.Settings:LoadBarText(spec, specOptions, classic)
 		local position = entry.position
 		if ownAnchor ~= nil and position.relativeToFrame == "Resource" then
 			position.relativeToFrame, position.relativeToFrameName = ownAnchor.frame, ownAnchor.label
+			-- $resource is the resource of the form in use, which this bar doesn't always show.
+			entry.text = entry.text:gsub("%$resource", spec.variables.value)
 		end
 		textSettings[#textSettings + 1] = entry
 	end
