@@ -17,7 +17,7 @@ TRB.Flavor.newsContent = [====[
 ## Evoker
 ### Preservation
 
-- Fix the Essence Burst Color Indicator never turning on.
+- [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
 
 ## Rogue
 ### Outlaw
