@@ -486,7 +486,7 @@ function hooks.afterEvents(ctx)
 		},
 		forever = { druid_general = "eclipse energy rage secondary", mage_general = "secondary", rogue_general = "secondary" },
 		classic = { druid_general = "energy rage secondary", rogue_general = "secondary" },
-		tbc = { druid_general = "secondary", rogue_general = "secondary" },
+		tbc = { druid_general = "energy rage secondary", rogue_general = "secondary" },
 	})[TRB.Flavor.id]
 	local entries = {}
 	for _, entry in ipairs(Character:GetSpecRegistryEntriesOrdered()) do
