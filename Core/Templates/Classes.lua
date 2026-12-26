@@ -224,6 +224,7 @@ local L = TRB.Localization
 ---@field public indicators TRB.Templates.SpecIndicator[]? # built-in Color Indicators, listed after Stealth
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # the spec's own secondary bar, else its archetype's
 ---@field public secondaryAnchor string? # the bar its secondary bar sits on by default; nil is the resource bar
+---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its resource bar's bar text anchors, besides the one every resource bar has
 ---@field public secondaryResource TRB.Templates.Archetype # the resource of the bar its secondary bar sits on
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds
 ---@field public bars TRB.Templates.SpecBar[] # its bars besides the resource, secondary, and health bars
@@ -306,6 +307,7 @@ local L = TRB.Localization
 ---@field public indicators TRB.Templates.SpecIndicator[]?
 ---@field public secondary TRB.Templates.ArchetypeSecondary? # a secondary bar of its own, for an archetype without one
 ---@field public secondaryAnchor string? # the bar the secondary bar sits on by default; nil is the resource bar
+---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its resource bar's bar text anchors, besides the one every resource bar has; its default text sits on the first
 ---@field public bars TRB.Templates.SpecBar[]?
 ---@field public hiddenWhen table<string, string[]>? # by bar key ("primary", "secondary", or a bar type's): the Always Hide Bar When conditions it starts out with
 ---@field public tickProfiles (fun(): table<integer, TRB.Classes.Settings.CastbarTickProfile>)? # fresh tables each call; nil reads them from the spells
@@ -677,7 +679,7 @@ local function BuildDescriptor(spec, declared)
 		descriptor[key] = value
 	end
 
-	local anchorFrames, talentGates, customBars = {}, {}, {}
+	local anchorFrames, talentGates, customBars = { primary = spec.anchors }, {}, {}
 	local secondary = spec.secondary
 	if secondary ~= nil then
 		local traits = secondary.descriptor
@@ -809,6 +811,7 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 			indicators = declaration.indicators,
 			secondary = secondary,
 			secondaryAnchor = secondaryAnchor,
+			anchors = declaration.anchors,
 			secondaryResource = secondaryResource,
 			bars = bars,
 			hiddenWhen = declaration.hiddenWhen or {},
