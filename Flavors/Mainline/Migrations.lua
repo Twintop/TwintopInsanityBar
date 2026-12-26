@@ -8962,6 +8962,17 @@ function TRB.Flavor.PortForwardSettings(settings)
 			end
 		end
 	end
+
+	-- Affliction Warlock: casts on the Soul Shards bar have a texture of their own now. It starts as the resource bar's, which they drew with.
+	do
+		local affliction = TwintopInsanityBarSettings ~= nil and type(TwintopInsanityBarSettings.warlock) == "table"
+			and TwintopInsanityBarSettings.warlock.affliction or nil
+		local textures = type(affliction) == "table" and affliction.textures or nil
+		if type(textures) == "table" and textures.comboPointsCastingBar == nil then
+			textures.comboPointsCastingBar = textures.castingBar
+			textures.comboPointsCastingBarName = textures.castingBarName
+		end
+	end
 end
 
 -- 12.1.7 placed the resource bar of these classes by the older position fields. A bar moved before anchors came has other numbers in its anchor.
