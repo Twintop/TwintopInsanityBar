@@ -1833,7 +1833,6 @@ local function BalanceConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.druid_balance
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 11, 1, yCoord, {
 		barTargetLabels = { primary = L["ResourceAstralPower"] },
 		labels = balanceThresholdLabels,
@@ -2421,7 +2420,6 @@ local function FeralConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.druid_feral
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 11, 2, yCoord, {
 		barTargetLabels = { primary = L["ResourceEnergy"] },
 		labels = feralThresholdLabels,
@@ -2944,7 +2942,6 @@ local function GuardianConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.druid_guardian
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 11, 3, yCoord, {
 		barTargetLabels = { primary = L["ResourceRage"] },
 		labels = guardianThresholdLabels,

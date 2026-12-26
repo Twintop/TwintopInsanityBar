@@ -1667,6 +1667,19 @@ function hooks.afterEvents(ctx)
 			check("every grouping strip ends Textures, Visibility, Bar Text (" .. table.concat(badOrder, "; ") .. ")", #badOrder == 0 and strips > 0)
 		end
 
+		-- Threshold Settings and Thresholds keep their controls in one table, so building one must leave the other's pickers in it.
+		do
+			local lost, seen = {}, 0
+			for _, panel in ipairs(drv.thresholdPanels) do
+				local pickers = panel.controls.colors.threshold or {}
+				seen = seen + 1
+				if pickers.under == nil or pickers.over == nil then
+					lost[#lost + 1] = TRB_.Functions.Character:GetCompositeKeyFromIds(panel.classId, panel.specId)
+				end
+			end
+			check("threshold colors can still be picked after every tab is built (" .. table.concat(lost, ", ") .. ")", #lost == 0 and seen > 0)
+		end
+
 		-- The Threshold Line Behavior section is on a spec's tab only with the rows its lines can use, and always on Global Options.
 		do
 			local wrong, withSection, withoutSection, cooldownOnly, targetOnly = {}, 0, {}, {}, {}
