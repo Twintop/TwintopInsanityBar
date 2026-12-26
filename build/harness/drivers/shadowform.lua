@@ -126,8 +126,9 @@ function hooks.afterEvents(ctx)
 		and shared.nodeOrder[listed - 1] == "shadowformText" and shared.nodeOrder[listed] == "shadowformNotActive")
 	check("a copy is dark purple on the mana bar border", borderCopy ~= nil and borderCopy.enabled == true and borderCopy.color == BORDER_COLOR and borderCopy.copyOf == "shadowform"
 		and borderCopy.modifiers == nil and borderCopy.targets.resourceBar ~= nil and borderCopy.targets.resourceBar.border == true and borderCopy.targets.resourceBar.bar == false)
+	local textCopyBar = textCopy ~= nil and textCopy.targets.resourceBar or {}
 	check("a copy is pale purple on the Current Mana text", textCopy ~= nil and textCopy.enabled == true and textCopy.color == TEXT_COLOR and textCopy.copyOf == "shadowform"
-		and textCopy.modifiers == nil and textCopy.targets.text ~= nil and textCopy.targets.text.current == true and textCopy.targets.resourceBar == nil)
+		and textCopy.modifiers == nil and textCopy.targets.text ~= nil and textCopy.targets.text.current == true and not (textCopyBar.bar or textCopyBar.border or textCopyBar.background))
 	check("In Shadowform is purple on the mana bar fill", own ~= nil and own.enabled == true and own.color == IN_COLOR and own.copyOf == nil
 		and own.modifiers == nil and own.targets.resourceBar ~= nil and own.targets.resourceBar.bar == true)
 	check("its copy is red on the mana bar fill, with Not Active on", copy ~= nil and copy.enabled == true and copy.color == OUT_COLOR and copy.copyOf == "shadowform"

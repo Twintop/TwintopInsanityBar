@@ -440,7 +440,7 @@ TRB.Templates.Classes:DefineClass("shaman", {
 				maxNodes = 1,
 				powerToken = "MANA",
 				variable = "mana",
-				textColor = "manaBar",
+				textColor = { key = "manaBar", color = "FF0000FF", label = L["ManaBarTextColor"] },
 				colorTarget = "manaBar",
 				anchors = { { label = L["ManaBar"], frame = "ManaBar" } },
 			},

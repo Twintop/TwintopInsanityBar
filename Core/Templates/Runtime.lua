@@ -1,6 +1,6 @@
 local _, TRB = ...
 
--- Class template, part 2 of 3 (the Runtime stage): what a class module gets from Install, from the class's DefineClass
+-- Class template, part 2 of 4 (the Runtime stage): what a class module gets from Install, from the class's DefineClass
 -- definition. A class with abilities of its own to track fills hooks on the runtime Install returns.
 
 TRB.Templates.Runtime = {}
@@ -137,7 +137,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public cache TRB.Classes.SpecCache
 ---@field public pass TRB.Templates.BarPass
 ---@field public primaryTarget string # what Color Indicators call the resource bar
----@field public secondaryTarget string # and the secondary bar
+---@field public secondaryTarget string? # and the secondary bar
 ---@field public secondaryColorsKey string? # the colors.bars key of the secondary's colors; nil is colors.comboPoints
 ---@field public secondaryBuff TRB.Classes.SnapshotBuff? # the buff whose stacks fill the secondary bar
 ---@field public hasPet boolean # whether it can have the pet bars
@@ -252,8 +252,9 @@ end
 
 ---The bars that show a power besides the spec's own.
 ---@param spec TRB.Templates.SpecDefinition
+---@param barTargets table<string, string> # what Color Indicators call each bar
 ---@return TRB.Templates.PowerBar[]
-local function BuildPowerBars(spec)
+local function BuildPowerBars(spec, barTargets)
 	local powerBars = {}
 	for _, bar in ipairs(spec.bars) do
 		if bar.powerToken ~= nil then
@@ -265,10 +266,10 @@ local function BuildPowerBars(spec)
 			powerBars[#powerBars + 1] = {
 				key = bar.key,
 				token = bar.powerToken,
-				target = bar.colorTarget,
+				target = barTargets[bar.key],
 				variables = variables,
 				precisionKey = bar.variable,
-				textColor = bar.textColor,
+				textColor = bar.textColor ~= nil and bar.textColor.key or nil,
 			}
 		end
 	end
@@ -329,20 +330,20 @@ end
 ---@param spec TRB.Templates.SpecDefinition
 ---@return TRB.Templates.SpecRuntime
 local function NewSpecRuntime(runtime, spec)
-	local primaryTarget = spec.archetype.colorTarget or "resourceBar"
-	local secondaryTarget = spec.secondary ~= nil and spec.secondary.colorTarget or "comboPointsBar"
-	local colors, claimed = { [primaryTarget] = {} }, { [primaryTarget] = {} }
-	if spec.secondary ~= nil then
-		colors[secondaryTarget], claimed[secondaryTarget] = {}, {}
+	local colors, claimed, barTargets = {}, {}, {}
+	for _, target in ipairs(spec.colorTargets) do
+		colors[target.key], claimed[target.key] = {}, {}
+		if not target.isNode then
+			barTargets[target.barKey] = target.key
+		end
 	end
 	local coloredBars = {}
 	for _, bar in ipairs(spec.bars) do
-		if bar.colorTarget ~= nil then
-			coloredBars[#coloredBars + 1] = { key = bar.key, target = bar.colorTarget }
-			colors[bar.colorTarget], claimed[bar.colorTarget] = {}, {}
+		if barTargets[bar.key] ~= nil then
+			coloredBars[#coloredBars + 1] = { key = bar.key, target = barTargets[bar.key] }
 		end
 	end
-	local powerBars, powerTokens = BuildPowerBars(spec), {}
+	local powerBars, powerTokens = BuildPowerBars(spec, barTargets), {}
 	for _, bar in ipairs(powerBars) do
 		powerTokens[bar.token] = true
 	end
@@ -362,8 +363,8 @@ local function NewSpecRuntime(runtime, spec)
 			claimed = claimed,
 			gateState = Color:NewIndicatorGateState(),
 		},
-		primaryTarget = primaryTarget,
-		secondaryTarget = secondaryTarget,
+		primaryTarget = barTargets.primary,
+		secondaryTarget = barTargets.secondary,
 		secondaryColorsKey = secondaryTraits ~= nil and secondaryTraits.colorsBarKey or nil,
 		hasPet = TRB.Classes.BarTypeRegistry:SpecHasPet(runtime.classDef.classId, spec.entry.specId),
 		coloredBars = coloredBars,
@@ -1154,7 +1155,7 @@ function TRB.Templates.Runtime:Install(className)
 				if chargedColor ~= nil and charged ~= nil then
 					for _, chargedIndex in ipairs(charged) do
 						if chargedIndex == x then
-							local chargedColors = ownColors[chargedColor.key]
+							local chargedColors = ownColors[chargedColor]
 							if not fillClaimed then
 								nodeColors.bar = chargedColors
 							end

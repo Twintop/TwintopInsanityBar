@@ -68,5 +68,6 @@
 	<Script file="Options\OptionsFrame.lua"/>
 	<Script file="Options\Options.lua"/>
 	<Script file="Templates\Runtime.lua"/>
+	<Script file="Templates\Settings.lua"/>
 	<Script file="Templates\Options.lua"/>
 </Ui>

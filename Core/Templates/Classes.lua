@@ -1,8 +1,8 @@
 local _, TRB = ...
 local L = TRB.Localization
 
--- Class template, part 1 of 3 (the Classes stage): what a class file gets from declaring its specs. A flavor fills
--- the archetypes; Runtime.lua and Options.lua build the rest. Of TRB.Functions only AudioCues may be called at load time.
+-- Class template, part 1 of 4 (the Classes stage): what a class file gets from declaring its specs. A flavor fills the
+-- archetypes; the other parts build the rest. Of TRB.Functions only AudioCues may be called at load time.
 
 ---@class TRB.Templates.Archetype
 ---@field public key string # archetype name
@@ -23,6 +23,7 @@ local L = TRB.Localization
 ---@field public descriptor TRB.Classes.SpecDescriptor? # descriptor fields every spec of the archetype gets
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes? # the threshold line rules the resource brings along
 ---@field public labels TRB.Templates.ResourceLabels? # nil words its bar text variables from resourceName
+---@field public textColorLabels TRB.Templates.TextColorLabels? # nil words its text colors from resourceName
 
 ---Localized descriptions of a resource's bar text variables, for a flavor that words its own.
 ---@class TRB.Templates.ResourceLabels
@@ -31,10 +32,16 @@ local L = TRB.Localization
 ---@field public percent string? # nil leaves out the percent variables
 ---@field public casting string|false # empty keeps $casting out of the options list, false leaves it out
 
+---Localized labels of a resource's text colors, for a flavor that words its own.
+---@class TRB.Templates.TextColorLabels
+---@field public header string
+---@field public current string
+---@field public casting string? # nil offers no color for it
+---@field public spending string? # for a resource with a color of its own for what a cast spends
+
 ---The default Overcap indicator color and the localized labels of a resource's overcap and over-threshold options.
 ---@class TRB.Templates.ArchetypeOvercap
 ---@field public color string
----@field public barName string
 ---@field public indicatorLabel string
 ---@field public indicatorTooltip string
 ---@field public indicatorColorLabel string
@@ -46,7 +53,9 @@ local L = TRB.Localization
 ---@class TRB.Templates.ArchetypeColors
 ---@field public textCurrent string
 ---@field public textCasting string
+---@field public textSpending string? # $casting's color while the cast spends; nil is textCasting
 ---@field public textPassive string
+---@field public textOvercap string? # nil is red
 ---@field public barBase string
 ---@field public barBorder string
 ---@field public barBackground string
@@ -54,18 +63,38 @@ local L = TRB.Localization
 ---Localized text of a secondary bar's color section.
 ---@class TRB.Templates.SecondaryColorLabels
 ---@field public header string
----@field public penultimate string
----@field public final string
----@field public sameColor string # the "use highest color for all" checkbox
----@field public sameColorTooltip string
+---@field public sameColor string? # the "use highest color for all" checkbox, beside the final color; nil without one
+---@field public sameColorTooltip string?
 ---@field public border string
 ---@field public background string
 
----The color of a secondary bar's charged points.
----@class TRB.Templates.ChargedColor
----@field public key string # colors.comboPoints key
----@field public color string # default color
----@field public label string # localized label of its color picker
+---One of the colors a bar's nodes can take.
+---@class TRB.Templates.BarColor
+---@field public key string # settings key among the bar's colors
+---@field public color string? # default color; nil is orange for "penultimate", red for "final", Core's own for "regenerating", "casting", and "spending", and the resource's for any other
+---@field public label string? # localized label of its color picker; nil is the bar's name
+---@field public checkbox TRB.Templates.ColorCheckbox?
+
+---A checkbox beside a color picker.
+---@class TRB.Templates.ColorCheckbox
+---@field public key string # settings key
+---@field public inColor boolean? # kept with the color itself instead of beside the bar's colors
+---@field public default boolean? # nil leaves it to the bar type's default colors
+---@field public label string
+---@field public tooltip string?
+---@field public onChange fun()? # what else a click on the spec being played has to redo, before the bars are redrawn
+
+---What Color Indicators can color on a bar. A key on its own offers the bar's fill, border, background, and End Cap.
+---@class TRB.Templates.ColorTarget
+---@field public key string? # nil when only single nodes can be colored
+---@field public label string? # localized; nil is the bar's name
+---@field public nodes TRB.Templates.LabeledKey[]? # targets of single nodes, listed after the bar's own
+---@field public elements (string|TRB.Templates.LabeledKey)[]? # what it offers instead: "bar", "border", "background", "endCap", or elements of its own
+---@field public plainFill boolean? # its fill takes no gradient indicator
+
+---@class TRB.Templates.LabeledKey
+---@field public key string
+---@field public label string # localized
 
 ---Localized descriptions of a secondary bar's bar text variables, for a flavor that words its own.
 ---@class TRB.Templates.SecondaryLabels
@@ -76,9 +105,16 @@ local L = TRB.Localization
 ---@class TRB.Templates.ArchetypeSecondary
 ---@field public resourceType string
 ---@field public name string # localized bar name
----@field public colorTarget string? # what Color Indicators call the bar; nil is "comboPointsBar"
+---@field public tabLabel string? # localized; nil is its name
+---@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil is "comboPointsBar"
 ---@field public sameColorInColors boolean? # its "use highest color for all" setting is kept with its colors, not its dimensions
----@field public colorLabels TRB.Templates.SecondaryColorLabels? # nil when the flavor draws its color section itself
+---@field public colorLabels TRB.Templates.SecondaryColorLabels? # nil when it is drawn with a bar type's colors
+---@field public colors TRB.Templates.BarColor[]? # in the order its options list them; nil when it is drawn with a bar type's
+---@field public borderColor string? # default color; nil is the resource's
+---@field public backgroundColor string? # default color; nil is the resource's
+---@field public chargedColor string? # key of the color its charged points take, for a power whose points can be charged
+---@field public smooth boolean? # its fill moves smoothly by default
+---@field public startsHidden boolean? # set to Never Show by default
 ---@field public nodeLabels string[]? # localized bar text anchor label per node
 ---@field public nodeFrame string? # what those anchors' frame keys start with; nil is "ComboPoint", for ComboPoint_1 and so on
 ---@field public anchors TRB.Classes.SpecDescriptor.AnchorFrame[]? # its bar text anchors, when they aren't one per node
@@ -91,8 +127,6 @@ local L = TRB.Localization
 ---@field public labels TRB.Templates.SecondaryLabels? # nil words its bar text variables from its name
 ---@field public secret boolean? # its bar text value is secret
 ---@field public buff string? # spell field name of the spec buff whose stacks fill the nodes; its spell gates the bar
----@field public colors table? # default colors.comboPoints; nil derives them from the archetype
----@field public chargedColor TRB.Templates.ChargedColor? # a power whose points can be charged
 ---@field public audioCueSource TRB.Classes.AudioCueCounterSource? # counter the node count feeds
 ---@field public descriptor TRB.Classes.SpecDescriptor.Secondary? # its descriptor traits
 ---@field public configuration table? # more fields of its bar configuration, such as the sub-targets its thresholds offer
@@ -100,6 +134,7 @@ local L = TRB.Localization
 ---One of a spec's bars besides its resource, secondary, and health bars.
 ---@class TRB.Templates.SpecBar
 ---@field public key string # bar type key
+---@field public name string? # localized name of its tab and Color Indicator target; nil is its bar type's
 ---@field public frameName string
 ---@field public maxNodes integer
 ---@field public resourceType string? # nil leaves it out of the spec's bar configuration, so no threshold or other bar can use it
@@ -109,9 +144,20 @@ local L = TRB.Localization
 ---@field public talent string? # spell field name of the talent the bar needs
 ---@field public powerToken string? # UNIT_POWER_UPDATE token of the power the runtime template fills it with, when that isn't the spec's own
 ---@field public variable string? # what that power's bar text variables start with, without the "$"
----@field public textColor string? # their colors.text key; without one they take the resource's
----@field public colorTarget string? # what Color Indicators call the bar; nil when they can't color it
+---@field public textColor TRB.Templates.BarTextColor? # without one its text takes the resource's
+---@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil when they can't color it
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
+---@field public colors TRB.Templates.BarColor[]? # more of its bar type's colors to offer, between its fill colors and its border
+---@field public smooth boolean? # its fill moves smoothly by default
+---@field public startsHidden boolean? # set to Never Show by default
+---@field public sharesTextures boolean? # has no textures by default, which draws it with the resource bar's
+
+---A text color of a bar's own.
+---@class TRB.Templates.BarTextColor
+---@field public key string # colors.text key
+---@field public color string # default color
+---@field public label string # localized
+---@field public plain boolean? # takes no gradient indicator
 
 ---An #icon bar text variable with more than one name or a description of its own.
 ---@class TRB.Templates.SpecIcon
@@ -154,7 +200,8 @@ local L = TRB.Localization
 ---@field public specPascal string # e.g. "BeastMastery"
 ---@field public fillSpells fun(spells: TRB.Classes.SpecializationSpellsBase)? # adds the spec's abilities to a new spell set
 ---@field public icons TRB.Templates.SpecIcon[] # its #icon bar text variables
----@field public castingLabel string|false|nil # $casting's description in place of its archetype's
+---@field public castingLabel string|false|nil # $casting's description: empty keeps it out of the options list, false leaves it out, nil words it from the resource's name
+---@field public castingColors string[]? # which of $casting's text colors its options offer; nil is every one its archetype words
 ---@field public stealth boolean? # spec cares about stealth: $inStealth and stealth-gated thresholds
 ---@field public buffs string[]? # spell field names the class module tracks as buff snapshots
 ---@field public barTextValues (fun(): table[])? # the class module's own bar text values, listed after the archetype's; `timer` or `stacks`, a buff's spell field name, makes one that buff's time left or stacks, with `cdm` as the Cooldown Manager reads them
@@ -163,6 +210,16 @@ local L = TRB.Localization
 ---@field public secondaryCounterId string? # the audio cue counter the secondary's node count feeds
 ---@field public bars TRB.Templates.SpecBar[] # its bars besides the resource, secondary, and health bars
 ---@field public thresholdSnowflakes TRB.Classes.ThresholdSnowflakes?
+---@field public colorTargets TRB.Templates.SpecColorTarget[] # what its Color Indicators can color, in menu order
+
+---One of the things a spec's Color Indicators can color, besides the bars every spec has.
+---@class TRB.Templates.SpecColorTarget
+---@field public key string # indicator targets key
+---@field public barKey string # the bar it is on
+---@field public isNode boolean # a single node of that bar instead of the whole bar
+---@field public label string? # localized; nil is the bar's name
+---@field public elements (string|TRB.Templates.LabeledKey)[]? # nil is fill, border, background, and End Cap
+---@field public plainFill boolean? # its fill takes no gradient indicator
 
 ---A built-in Color Indicator: on while one of the spec's tracked buffs is active, at a number of stacks, or only while
 ---it is ending. Without a buff, the class module sets its condition.
@@ -177,7 +234,10 @@ local L = TRB.Localization
 ---@field public label string? # the row's localized name in the Add Built-in and Change Source menus
 ---@field public tooltip string?
 ---@field public colorLabel string? # the row's localized label
+---@field public cdm TRB.CdmDependency? # what it needs of the Cooldown Manager, shown as a badge
 ---@field public endOf TRB.Templates.SpecIndicatorEndOf? # makes the row an ending one, with its own configuration section
+---@field public minStacks TRB.Templates.SpecIndicatorMinStacks? # gives the row a configuration section for how many stacks it takes
+---@field public startsOff boolean? # listed, but turned off by default
 ---@field public startsRemoved boolean? # left out of the list until added from the Add Built-in menu
 ---@field public copies TRB.Templates.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
 
@@ -191,14 +251,24 @@ local L = TRB.Localization
 ---How an ending indicator's window is set: within some GCDs or seconds of the buff ending.
 ---@class TRB.Templates.SpecIndicatorEndOf
 ---@field public key string # endOf settings key
----@field public mode string? # default mode, "gcd" or "time"; it and the rest are nil while the flavor lists its own options
----@field public gcdsMax number? # default GCD count
----@field public timeMax number? # default seconds
+---@field public mode string? # default mode, "gcd" or "time"; nil is "gcd"
+---@field public gcdsMax number? # default GCD count; nil is 2
+---@field public timeMax number? # default seconds; nil is 3
+---@field public gcdSliderMax number? # nil is Core's own
+---@field public timeSliderMax number? # nil is Core's own
 ---@field public sectionHeader string? # the configuration section's localized header
 ---@field public gcdRadioLabel string?
 ---@field public gcdSliderLabel string?
 ---@field public timeRadioLabel string?
 ---@field public timeSliderLabel string?
+
+---How many stacks an indicator takes, for one that leaves it to the user.
+---@class TRB.Templates.SpecIndicatorMinStacks
+---@field public key string # stacks settings key
+---@field public default integer
+---@field public max integer # the slider's maximum
+---@field public sectionHeader string # the configuration section's localized header
+---@field public sliderLabel string
 
 ---How one spec is declared to DefineClass: an archetype key on its own, or a table when the spec
 ---brings abilities, icons, stealth, buffs, bar text values, indicators, or a secondary bar along with it.
@@ -207,6 +277,7 @@ local L = TRB.Localization
 ---@field public spells fun(spells: TRB.Classes.SpecializationSpellsBase)?
 ---@field public icons (string|TRB.Templates.SpecIcon)[]? # a spell field name on its own is also the variable's name
 ---@field public castingLabel string|false|nil # $casting's description in place of its archetype's
+---@field public castingColors string[]? # which of $casting's text colors its options offer, "casting" and "spending"; nil is every one its archetype words
 ---@field public stealth boolean?
 ---@field public buffs string[]?
 ---@field public barTextValues (fun(): table[])?
@@ -249,14 +320,11 @@ end
 
 ---The names of a resource's bar text variables: which of them exist goes by the labels the flavor gave it.
 ---@param archetype TRB.Templates.Archetype
----@param castingLabel string|false|nil # the spec's own
+---@param castingLabel string|false|nil
 ---@return TRB.Templates.ResourceVariables
 local function NameResourceVariables(archetype, castingLabel)
 	local labels = archetype.labels
 	local value = "$" .. archetype.variable
-	if castingLabel == nil and labels ~= nil then
-		castingLabel = labels.casting
-	end
 	---@type TRB.Templates.ResourceVariables
 	local variables = { value = value, max = value .. "Max" }
 	if labels == nil or labels.percent ~= nil then
@@ -540,6 +608,38 @@ local function BuildDescriptor(spec, declared)
 	return descriptor
 end
 
+---Lists what a spec's Color Indicators can color: its resource, its secondary bar, then its other bars, with the
+---single nodes of each after it.
+---@param archetype TRB.Templates.Archetype
+---@param secondary TRB.Templates.ArchetypeSecondary?
+---@param bars TRB.Templates.SpecBar[]
+---@return TRB.Templates.SpecColorTarget[]
+local function ListColorTargets(archetype, secondary, bars)
+	local targets = {}
+	---@param barKey string
+	---@param declared string|TRB.Templates.ColorTarget|nil
+	local function add(barKey, declared)
+		if declared == nil then
+			return
+		end
+		local target = type(declared) == "string" and { key = declared } or declared --[[@as TRB.Templates.ColorTarget]]
+		if target.key ~= nil then
+			targets[#targets + 1] = { key = target.key, barKey = barKey, isNode = false, label = target.label, elements = target.elements, plainFill = target.plainFill }
+		end
+		for _, node in ipairs(target.nodes or {}) do
+			targets[#targets + 1] = { key = node.key, barKey = barKey, isNode = true, label = node.label, elements = target.elements, plainFill = target.plainFill }
+		end
+	end
+	add("primary", archetype.colorTarget or "resourceBar")
+	if secondary ~= nil then
+		add("secondary", secondary.colorTarget or "comboPointsBar")
+	end
+	for _, bar in ipairs(bars) do
+		add(bar.key, bar.colorTarget)
+	end
+	return targets
+end
+
 ---Declares a class: one archetype per spec. Generates TRB.Classes.<Flavor>.<Class> (spell sets, BarGroupsFactory),
 ---registers the bar text variable fillers and declares the spec descriptors.
 ---@param className string # lowercase class key, e.g. "priest"
@@ -572,16 +672,21 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 		assert(archetype ~= nil, "TwintopInsanityBar: DefineClass '" .. className .. "' has no archetype for spec '" .. entry.specName .. "'")
 
 		local secondary = declaration.secondary or archetype.secondary
+		local castingLabel = declaration.castingLabel
+		if castingLabel == nil and archetype.labels ~= nil then
+			castingLabel = archetype.labels.casting
+		end
 		---@class TRB.Templates.SpecDefinition
 		local spec = {
 			entry = entry,
 			archetype = archetype,
-			variables = NameResourceVariables(archetype, declaration.castingLabel),
+			variables = NameResourceVariables(archetype, castingLabel),
 			secondaryVariables = NameSecondaryVariables(secondary),
 			specPascal = entry.specLocaleKey:sub(#classEntry.classModuleName + 1),
 			fillSpells = declaration.spells,
 			icons = NormalizeIcons(declaration.icons),
-			castingLabel = declaration.castingLabel,
+			castingLabel = castingLabel,
+			castingColors = declaration.castingColors,
 			stealth = declaration.stealth,
 			buffs = declaration.buffs,
 			barTextValues = declaration.barTextValues,
@@ -589,6 +694,7 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 			secondary = secondary,
 			bars = declaration.bars or {},
 			thresholdSnowflakes = declaration.thresholdSnowflakes,
+			colorTargets = ListColorTargets(archetype, secondary, declaration.bars or {}),
 		}
 		-- A buff secondary counts that buff's snapshot, which only a tracked buff has.
 		local secondaryBuff = secondary ~= nil and secondary.buff or nil

@@ -68,8 +68,6 @@ TRB.Templates.Classes:DefineClass("mage", {
 			name = L["ResourceMageArcaneBlast"],
 			colorLabels = {
 				header = L["ForeverMageArcaneBlastColorsHeader"],
-				penultimate = L["ForeverMageArcaneBlastColorPickerPenultimate"],
-				final = L["ForeverMageArcaneBlastColorPickerFinal"],
 				sameColor = L["ForeverMageArcaneBlastCheckboxUseHighestForAll"],
 				sameColorTooltip = string.format(L["ForeverMageArcaneBlastCheckboxUseHighestForAllTooltip"], 3, 2),
 				border = L["ForeverMageArcaneBlastColorPickerBorder"],
@@ -78,13 +76,11 @@ TRB.Templates.Classes:DefineClass("mage", {
 			nodeLabels = { L["ForeverMageArcaneBlast1"], L["ForeverMageArcaneBlast2"], L["ForeverMageArcaneBlast3"] },
 			maxNodes = 3,
 			-- Arcane Charges' colors.
+			borderColor = "FF00AAFF",
 			colors = {
-				border = { color = "FF00AAFF" },
-				background = { color = "66000000" },
-				base = { color = "FF1A1AFA", color2 = "FF1A1AFA", gradientDirection = "disabled" },
-				penultimate = { color = "FFFF9900", color2 = "FFFF9900", gradientDirection = "disabled" },
-				final = { color = "FFFF0000", color2 = "FFFF0000", gradientDirection = "disabled" },
-				sameColor = false,
+				{ key = "base", color = "FF1A1AFA" },
+				{ key = "penultimate", label = L["ForeverMageArcaneBlastColorPickerPenultimate"] },
+				{ key = "final", label = L["ForeverMageArcaneBlastColorPickerFinal"] },
 			},
 			audioCueSource = {
 				id = "arcaneBlast",

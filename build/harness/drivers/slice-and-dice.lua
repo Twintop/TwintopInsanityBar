@@ -171,8 +171,9 @@ function hooks.afterEvents(ctx)
 	local ending, active = shared.indicatorColors.sliceAndDiceEnd, shared.indicatorColors.sliceAndDice
 	local function FillOnly(indicator)
 		local targets = indicator ~= nil and indicator.targets or {}
+		local comboPoints = targets.comboPointsBar or {}
 		return targets.resourceBar ~= nil and targets.resourceBar.bar == true and targets.resourceBar.border ~= true
-			and targets.resourceBar.background ~= true and targets.comboPointsBar == nil
+			and targets.resourceBar.background ~= true and not (comboPoints.bar or comboPoints.border or comboPoints.background)
 	end
 	check("Stealth, Active, and Ending lead the list in that order", stealthAt == 1 and activeAt == 2 and endingAt == 3)
 	check("both color the Energy bar's fill by default", FillOnly(ending) and FillOnly(active)

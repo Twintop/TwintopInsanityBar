@@ -44,12 +44,15 @@ local comboPointsSecondary = {
 	name = L["ResourceComboPoints"],
 	colorLabels = {
 		header = L["ComboPointColorsHeader"],
-		penultimate = L["ComboPointColorPickerPenultimate"],
-		final = L["ComboPointColorPickerFinal"],
 		sameColor = L["ComboPointCheckboxUseHighestForAll"],
 		sameColorTooltip = L["ComboPointCheckboxUseHighestForAllTooltip"],
 		border = L["ComboPointColorPickerBorder"],
 		background = L["ComboPointColorPickerBackground"],
+	},
+	colors = {
+		{ key = "base" },
+		{ key = "penultimate", label = L["ComboPointColorPickerPenultimate"] },
+		{ key = "final", label = L["ComboPointColorPickerFinal"] },
 	},
 	nodeLabels = { L["ComboPoint1"], L["ComboPoint2"], L["ComboPoint3"], L["ComboPoint4"], L["ComboPoint5"] },
 	variable = "comboPoints",
@@ -60,7 +63,6 @@ local comboPointsSecondary = {
 ---@type TRB.Templates.ArchetypeOvercap
 local rageOvercap = {
 	color = "FF800000",
-	barName = L["BarNameRageBar"],
 	indicatorLabel = L["ClassicIndicatorOvercap"],
 	indicatorTooltip = L["ClassicIndicatorRageOvercapTooltip"],
 	indicatorColorLabel = L["WarriorIndicatorOvercapColor"],
@@ -73,7 +75,6 @@ local rageOvercap = {
 ---@type TRB.Templates.ArchetypeOvercap
 local energyOvercap = {
 	color = "FFFF0000",
-	barName = L["BarNameEnergyBar"],
 	indicatorLabel = L["ClassicIndicatorOvercap"],
 	indicatorTooltip = L["ClassicIndicatorEnergyOvercapTooltip"],
 	indicatorColorLabel = L["RogueIndicatorOvercapColor"],

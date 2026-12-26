@@ -896,7 +896,7 @@ local function ComboPoints(most)
 		variable = "comboPoints",
 		labels = { value = L["RogueAssassinationBarTextVariable_comboPoints"], max = L["RogueAssassinationBarTextVariable_comboPointsMax"] },
 		audioCueSource = comboPointCounter,
-		chargedColor = { key = "echoingReprimand", color = "FF68CCEF", label = L["RogueColorPickerEchoingReprimand"] },
+		chargedColor = "echoingReprimand",
 		configuration = { maxNodes = 7 },
 	}
 end

@@ -15,6 +15,8 @@ TRB.Data = TRB.Data or {}
 ---@field public label string # Localized display name shown in the cue table
 ---@field public trigger string # Localized one-line firing condition, shown in the table and detail pane
 ---@field public tooltip string # Localized description, shown on row hover and in the detail pane
+---@field public sound string? # Default sound file; nil is the Boxing Arena Gong
+---@field public soundName string? # Localized name of that sound
 ---@field public config TRB.Classes.AudioCueConfigControl[]? # Extra controls rendered in the detail pane
 ---@field public cdm TRB.CdmDependency? # Badges the trigger when the cue can only fire with Cooldown Manager data
 

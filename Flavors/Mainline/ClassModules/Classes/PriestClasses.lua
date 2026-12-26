@@ -1202,7 +1202,7 @@ TRB.Templates.Classes:DefineClass("priest", {
 				anchors = { { label = L["ManaBar"], frame = "ManaBar" } },
 				powerToken = "MANA",
 				variable = "mana",
-				textColor = "manaBar",
+				textColor = { key = "manaBar", color = "FF0000FF", label = L["ManaBarTextColor"] },
 				colorTarget = "manaBar",
 			},
 			angelicFeatherBar,
