@@ -2483,6 +2483,24 @@ function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, end
 	return false
 end
 
+---The color a secondary bar's settings give a filled node by its place, for a bar with colors for its last four places.
+---@param ownColors table # the bar's saved colors
+---@param place integer
+---@param max integer
+---@return table? fill # nil for the bar's base color
+function TRB.Functions.Bar:GetPlaceFill(ownColors, place, max)
+	if place == max then
+		return ownColors.final
+	elseif place == max - 1 then
+		return ownColors.penultimate
+	elseif place == max - 2 then
+		return ownColors.third
+	elseif place == max - 3 then
+		return ownColors.second
+	end
+	return nil
+end
+
 ---PaintNode for a node some of whose elements a curve colors from the player's resource, such as an Overcap gradient.
 ---A curve is evaluated again only once that resource, the curve, or anything PaintNode draws changes.
 ---@param node TRB.Classes.BarNode
