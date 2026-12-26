@@ -61,8 +61,8 @@ local function CopyTexturePrefix(destination, source, prefix)
 	})
 end
 
----Copies the spec displayBar flags a form-switching class declares as part of its bar display export
----(descriptor `forms.exportDisplayBarKeys`).
+---Copies the spec displayBar flags a class declares as part of its bar display export (descriptor
+---`forms.exportDisplayBarKeys`).
 local function CopyFormDisplayBarFlags(configuration, settings, classId, specId)
 	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
 	local keys = descriptor and descriptor.forms and descriptor.forms.exportDisplayBarKeys

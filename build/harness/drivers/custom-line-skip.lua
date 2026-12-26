@@ -199,7 +199,6 @@ function hooks.afterEvents(ctx)
 		lineKinds = NewGroup(4),
 		lineMana = NewGroup(1),
 		lineCast = NewGroup(1),
-		lineAlternate = NewGroup(1),
 	}
 	local epoch = 0
 	---Records a write to a bar's node, as every one of a real node's own setters does.
@@ -694,29 +693,16 @@ function hooks.afterEvents(ctx)
 
 	-- A bar that shows one resource at a time gives each its own lines.
 	local innerConfig = Character.GetSpecBarGroupConfig
-	local forms = {
-		primary = { subTargets = { { key = "form", powerType = rage, scale = "raw", max = 100, maxField = "lineSkipMax", factor = 10, contextAttribute = "lineSkipForm",
-			contextValues = { 1, 2 }, altBarKey = "lineAlternate", altWhenContextValue = 2 } } },
+	local contexts = {
 		secondary = { subTargets = { { key = "stars", max = 40, contextAttribute = "lineSkipStars", activeWhen = true } } },
 	}
-	Character.GetSpecBarGroupConfig = function() return forms end
-	settings.bars.lineAlternate = { border = 1, fillDirection = "leftRight" }
-	character.lineSkipMax, attributes.lineSkipForm, attributes.lineSkipStars = 1000, 3, false
+	Character.GetSpecBarGroupConfig = function() return contexts end
+	attributes.lineSkipStars = false
 	attributes.resource2, attributes.maxResource2 = 5, 40
-	AddLine("form", "primary:form", 50)
 	AddLine("stars", "secondary:stars", 20)
-	check("Lines for a resource its bar isn't showing don't draw", (function() Edit() return Pass() end)() == ALL and Pass() == "", table.concat(drawn, " "))
-	check("and stay out of sight", FrameOf("form") == nil and FrameOf("stars") == nil)
-	Redraws("A form that shows the resource", "form", function() attributes.lineSkipForm = 1 end)
-	Redraws("Another maximum in that form", "form", function() character.lineSkipMax = 1200 end)
-	Redraws("Another border in that form", "form power", function() settings.bar.border = settings.bar.border + 1 end)
-	Redraws("A form that shows it on another bar", "form", function() attributes.lineSkipForm = 2 end)
-	check("which moves the line there", FrameOf("form"):GetParent() == groups.lineAlternate.nodes[1].frame)
-	Redraws("Another border on that bar", "form", function() settings.bars.lineAlternate.border = 4 end)
-	Redraws("That bar built again", "form", function() groups.lineAlternate = NewGroup(1) end)
-	Redraws("A form that doesn't", "", function() attributes.lineSkipForm = 3 end)
-	check("which hides the line", FrameOf("form"):IsShown() == false)
-	Redraws("The second bar's other resource", "stars", function() attributes.lineSkipStars = true end)
+	check("A line for a resource its bar isn't showing doesn't draw", (function() Edit() return Pass() end)() == ALL and Pass() == "", table.concat(drawn, " "))
+	check("and stays out of sight", FrameOf("stars") == nil)
+	Redraws("The bar's other resource", "stars", function() attributes.lineSkipStars = true end)
 	Redraws("It reaching the line", "stars", function() attributes.resource2 = 25 end)
 	check("which puts that line in the Over color", ColorOf("stars") == OVER, ColorOf("stars"))
 	Redraws("It moving past the line", "", function() attributes.resource2 = 30 end)
@@ -738,9 +724,8 @@ function hooks.afterEvents(ctx)
 	Redraws("Another maximum for it", "stars", function() attributes.maxResource2 = 50 end)
 	Redraws("A kind of resource a curve colors", "stars", function() TRB.Data.resource2 = points end)
 	Redraws("The kind it was", "stars", function() TRB.Data.resource2 = "CUSTOM" end)
-	Redraws("The second bar's own resource again", "", function() attributes.lineSkipStars = false end)
+	Redraws("The bar's own resource again", "", function() attributes.lineSkipStars = false end)
 	check("which hides that line", FrameOf("stars"):IsShown() == false)
-	RemoveLine("form")
 	RemoveLine("stars")
 	Character.GetSpecBarGroupConfig = innerConfig
 	Edit()

@@ -1468,9 +1468,9 @@ end
 ---shows or hides the bar text.
 ---@param anyShowing boolean # Whether any entry is showing
 ---@param snapshotData TRB.Classes.SnapshotData
----@param barTextSettings table?
+---@param settings table?
 ---@return boolean # Whether any bar is showing (isTracking value)
-local function FinishPass(anyShowing, snapshotData, barTextSettings)
+local function FinishPass(anyShowing, snapshotData, settings)
 	-- Not a ProcessBars entry, but isTracking gates the bar text its anchored entries render through, so it
 	-- counts as showing for as long as it is on screen -- IsActive() blanks that text through every fade-out.
 	if not anyShowing and (TRB.Functions.Castbar:IsRendering() or TRB.Functions.PetCastbar:IsRendering()) then
@@ -1510,10 +1510,10 @@ local function FinishPass(anyShowing, snapshotData, barTextSettings)
 		TRB.Functions.Color:ClearResolvedText()
 	end
 
-	if anyShowing and barTextSettings ~= nil then
-		TRB.Functions.BarText:Show(barTextSettings)
+	if anyShowing and settings ~= nil then
+		TRB.Functions.BarText:Show(settings)
 	else
-		TRB.Functions.BarText:Hide(barTextSettings)
+		TRB.Functions.BarText:Hide(settings)
 	end
 	return anyShowing
 end
@@ -1526,10 +1526,9 @@ end
 ---@param context TRB.Classes.BarVisibilityContext # The shared environment snapshot
 ---@param entries TRB.Classes.BarVisibilityEntry[] # Array of bar entries to process
 ---@param snapshotData TRB.Classes.SnapshotData # The snapshot data to update isTracking on
----@param settings table|nil # The spec settings the visibility curves read, and BarText:Show/Hide unless barTextSettings is given
----@param barTextSettings table|nil # The settings whose bar text list built the text frames, when they differ from settings
+---@param settings table|nil # The spec settings the visibility curves and BarText:Show/Hide read
 ---@return boolean # Whether any bar is showing (isTracking value)
-function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, settings, barTextSettings)
+function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, settings)
 	-- The bars the user added join every class's list here; Edit Mode's and Preview's entries already hold every group.
 	if not TRB.Functions.EditMode:IsShowingAllBars() then
 		TRB.Functions.CustomBars:AppendVisibilityEntries(entries, TRB.Frames.barGroups)
@@ -1538,7 +1537,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	local curveReplay = self.curveReplay
 	if self.selfDrivenDirty then
 		if self:KeepEntries(context, entries, settings) then
-			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, settings)
 			ReadUneventedInputs(self.curveRecheck)
 			self:MarkClean()
 			return isShowing
@@ -1745,7 +1744,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	if recordPass then
 		curveReplay.entriesShowing = anyShowing
 	end
-	anyShowing = FinishPass(anyShowing, snapshotData, barTextSettings or settings)
+	anyShowing = FinishPass(anyShowing, snapshotData, settings)
 
 	if recordPass then
 		curveReplay.settings = settings

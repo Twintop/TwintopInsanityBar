@@ -134,8 +134,7 @@ local function IsTradeskillCast()
 	return not issecretvalue(isTradeSkill) and isTradeSkill == true
 end
 
----Returns the form-resolved display settings (on Druid the form's spec, per GetActiveDisplayCompositeKey),
----the castbar bar settings, and castbar colors (or nils).
+---Returns the active display settings, the castbar bar settings, and castbar colors (or nils).
 ---@return table? settings, table? barSettings, table? colors
 function CastbarRenderer:GetActiveSettings()
 	local settings = TRB.Functions.Class:GetActiveDisplaySettings()
@@ -269,7 +268,7 @@ end
 
 ---Applies an enabled-state change from recomposed settings: tears down any active render when the
 ---castbar is now disabled, then re-evaluates Blizzard cast bar suppression. Idempotent.
----@param settings table? # Composed spec settings; defaults to the form-resolved display settings
+---@param settings table? # Composed spec settings; defaults to the active display settings
 function CastbarRenderer:SyncEnabledState(settings)
 	if settings == nil then
 		settings = TRB.Functions.Class:GetActiveDisplaySettings()

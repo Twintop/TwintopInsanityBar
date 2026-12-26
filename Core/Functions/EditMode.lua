@@ -49,30 +49,6 @@ local isAnchorLayoutReapplyQueued = false
 local queuedAnchorLayoutForceUpdate = false
 local queuedAnchorLayoutDeadline = 0
 
----Walks the anchor chain from a bar key up to its tree root.
----Returns the root bar key. Used by the Druid per-tree guard in CalculateWrapperLayout.
----@param barKey string # The bar key to find the root for
----@param settings table # Spec settings table for anchor lookup
----@param barGroups table # Current bar groups
----@return string # The root bar key of the tree containing barKey
-local function findBarKeyRoot(barKey, settings, barGroups)
-	local current = barKey
-	local visited = {}
-	while current do
-		if visited[current] then return current end
-		visited[current] = true
-		local anchor = TRB.Functions.Bar:GetBarAnchor(settings, current)
-		if not anchor or not anchor.barKey or anchor.barKey == "screen" then
-			return current -- this bar is a root
-		end
-		if not barGroups[anchor.barKey] then
-			return current -- orphan (anchor target doesn't exist)
-		end
-		current = anchor.barKey
-	end
-	return barKey
-end
-
 ---Initializes the Edit Mode integration
 ---Sets up callbacks for layout changes, renames, and deletions
 ---Safe to call multiple times - will only initialize once
@@ -306,63 +282,32 @@ function TRB.Functions.EditMode:UpdateAllWrapperSizes(settings)
 	end
 end
 
----Hides or shows wrapper frames for form-dependent bars of a class whose display follows
----shapeshift forms (descriptor `forms`). When the form changes, bars like combo points
----(secondary) and mana may become invisible. If such a bar is the root of its own tree
----(screen-anchored), the wrapper should be hidden so it doesn't linger as an empty container or
----capture mouse events.
----@param settings table? # Spec settings table (form-resolved; used as fallback only)
+---Hides or shows the wrappers of tree roots that give up their room in some shapeshift forms (descriptor
+---`forms.freesSpace`), so that none lingers as an empty container or captures mouse events.
+---@param settings table # The active spec's settings
 ---@param forest table<string, table>? # Pre-built anchor forest (avoids rebuilding)
 function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
-	local forms = descriptor and descriptor.forms
-	if forms == nil or (forms.IsBarEligibleForLayout == nil and forms.freesSpace == nil) then
-		return
-	end
-
+	local freesSpace = descriptor and descriptor.forms and descriptor.forms.freesSpace
 	-- Don't hide wrappers during Edit Mode — all bars should remain visible
-	if self:IsShowingAllBars() then
+	if freesSpace == nil or self:IsShowingAllBars() then
 		return
 	end
-
-	local barGroups = TRB.Frames.barGroups
-	if not barGroups then
-		return
-	end
-
-	-- Visibility decisions must use the ACTIVE spec's specCache settings (which
-	-- honor that spec's "Use global settings" toggles), not the form-resolved
-	-- settings passed in for layout/dimensions. Otherwise, when in cat form on
-	-- Guardian, the wrapper would be evaluated against Feral's displayBar (and
-	-- Feral's global toggle), ignoring Guardian's effective visibility configuration.
-	local activeSettings
-	if TRB.Data.specCache and TRB.Data.character.compositeKey then
-		local cache = TRB.Data.specCache[TRB.Data.character.compositeKey]
-		activeSettings = cache and cache.settings or nil
-	end
-	-- Fallback to the passed-in settings only if the specCache isn't ready yet.
-	local visSource = activeSettings or settings
 
 	---Whether the form rules a bar out, nil for a bar that forms have no say in.
 	---@param barKey string
 	---@return boolean?
 	local function IsHiddenByForm(barKey)
-		if forms.freesSpace == nil then
-			local eligible = forms.IsBarEligibleForLayout(barKey, visSource)
-			if eligible == nil then
-				return nil
-			end
-			return not eligible
-		elseif not forms.freesSpace[barKey] then
+		if not freesSpace[barKey] then
 			return nil
 		end
-		return TRB.Functions.BarVisibility:IsHiddenByForm(visSource and visSource.displayBar and visSource.displayBar[barKey])
+		return TRB.Functions.BarVisibility:IsHiddenByForm(settings.displayBar[barKey])
 	end
 
 	-- A wrapper carries its root's whole tree, so it hides only when every bar in that tree is ruled out
 	-- by the form or by Never Show; a bar that forms have no say in keeps it up.
 	local function TreeCanShow(node)
-		if not IsHiddenByForm(node.barKey) and not TRB.Functions.Bar:IsBarNeverShow(visSource, node.barKey) then
+		if not IsHiddenByForm(node.barKey) and not TRB.Functions.Bar:IsBarNeverShow(settings, node.barKey) then
 			return true
 		end
 		for _, child in ipairs(node.children or {}) do
@@ -414,7 +359,6 @@ function TRB.Functions.EditMode:CalculateWrapperLayout(settings, includeHidden, 
 	if not settings then
 		return 100, 100, 0, 0, 0
 	end
-	settings = TRB.Functions.Bar:ResolveFormIndependentBarSettings(settings)
 
 	-- Get effective width (may be CDM-matched) for this root
 	local effectiveWidth
@@ -431,32 +375,16 @@ function TRB.Functions.EditMode:CalculateWrapperLayout(settings, includeHidden, 
 		end
 	end
 
-	-- A spec that borrows another spec's combo point settings (descriptor `secondary.sharedFrom`,
-	-- e.g. non-Feral Druids using Feral's) lays out with those dimensions. This injection must
-	-- happen BEFORE building the anchor forest so secondary has proper dimensions for tree
-	-- traversal. Without this, secondary has nil barSettings (0 dimensions) and walkTree cannot
-	-- reach any bars anchored to it (e.g., mana bar). The borrowing predicate is deliberately
-	-- ignored here: the tree must stay traversable even while the bar itself is switched off.
-	--
-	-- Visibility handling (which bars should vs. shouldn't show based on form) is delegated to
-	-- IsBarVisibleForLayout in the walkTree function, rather than stripping bars from
-	-- treeSettings. This ensures the tree is fully traversable while hidden bars still collapse
-	-- to 0 height in the bounding box.
-	local treeSettings = settings
-	if barGroups.secondary and not settings.comboPoints then
-		treeSettings = TRB.Functions.Bar:ResolveSharedSecondarySettings(settings, true, true)
-	end
-
 	-- Build anchor forest without collapsing hidden bars. Hidden bars serve as
 	-- invisible positioning scaffolds so that wrapper bounding-box calculations
 	-- are consistent with the actual SetPoint-based layout (which always uses
 	-- full dimensions for all bars, visible or not).
-	local forest = TRB.Functions.Bar:BuildAnchorForest(treeSettings, barGroups, false, true)
+	local forest = TRB.Functions.Bar:BuildAnchorForest(settings, barGroups, false, true)
 	local rootNode = forest and forest[rootBarKey]
 	if not rootNode then
 		-- Fallback: if the requested root isn't in the forest, try the old single-tree approach
 		-- This handles edge cases where rootBarKey might be inside another tree's subtree
-		local fallbackRoot = TRB.Functions.Bar:BuildAnchorTree(treeSettings, barGroups, not includeHidden, includeHidden)
+		local fallbackRoot = TRB.Functions.Bar:BuildAnchorTree(settings, barGroups, not includeHidden, includeHidden)
 		if fallbackRoot and fallbackRoot.barKey == rootBarKey then
 			rootNode = fallbackRoot
 		end
@@ -500,7 +428,7 @@ function TRB.Functions.EditMode:CalculateWrapperLayout(settings, includeHidden, 
 
 	-- Determines whether a bar collapses to 0 in the bounding box. In Edit Mode (includeHidden),
 	-- only bars set to "Never Show" collapse; everything else previews at full size. Outside Edit
-	-- Mode, fall back to the normal layout visibility test (runtime/Druid-form aware).
+	-- Mode, fall back to the normal layout visibility test (runtime and shapeshift form aware).
 	local function isLayoutCollapsed(barKey)
 		if includeHidden then
 			return TRB.Functions.Bar:IsBarNeverShow(settings, barKey)
@@ -807,21 +735,13 @@ function TRB.Functions.EditMode:RegisterAllTreeRoots()
 		return
 	end
 
-	-- A spec that borrows another spec's combo point settings (descriptor `secondary.sharedFrom`)
-	-- builds its forest with those so the correct anchor config for secondary (e.g., barKey="screen")
-	-- is seen.
-	local layoutSettings = settings
-	if barGroups.secondary then
-		layoutSettings = TRB.Functions.Bar:ResolveSharedSecondarySettings(settings, true)
-	end
-
 	-- Build the forest to find all tree roots
-	local forest = TRB.Functions.Bar:BuildAnchorForest(layoutSettings, barGroups, false, true)
+	local forest = TRB.Functions.Bar:BuildAnchorForest(settings, barGroups, false, true)
 
 	-- A tree is only rendered as a draggable Edit Mode frame if at least one bar in it is not
 	-- set to "Never Show". Trees where every bar is Never Show are collapsed away entirely.
 	local function treeHasVisibleBar(node)
-		if node.barKey and not TRB.Functions.Bar:IsBarNeverShow(layoutSettings, node.barKey) then
+		if node.barKey and not TRB.Functions.Bar:IsBarNeverShow(settings, node.barKey) then
 			return true
 		end
 		for _, child in ipairs(node.children) do
@@ -1924,13 +1844,7 @@ local function ReapplyAnchorFrameLayout(layoutName, forceUpdate)
 
 	-- Reapply bar layout to update width/height/position
 	if TRB.Frames.barGroups and TRB.Frames.barGroups.primary and TRB.Data.specCache and TRB.Data.character.specName then
-		-- Class-resolved settings so form-aware classes (Druid) get their form-spec settings.
-		local displaySettings
-		displaySettings = TRB.Functions.Class:GetActiveDisplaySettings()
-		if not displaySettings then
-			local specSettings = TRB.Data.specCache[TRB.Data.character.compositeKey]
-			displaySettings = specSettings and specSettings.settings or nil
-		end
+		local displaySettings = TRB.Functions.Class:GetActiveDisplaySettings()
 		if displaySettings then
 			isReapplyingAnchorLayout = true
 			TRB.Functions.Bar:ApplyBarGroupsLayout(displaySettings, TRB.Frames.barGroups)

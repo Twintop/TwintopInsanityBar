@@ -1170,9 +1170,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		local character = TRB.Data.character
 		if character ~= nil and character.classId == classId and character.specId == specId then
 			TRB.Functions.Character:RefreshSpellRangeCheckUpdate()
+			TRB.Functions.ThresholdCooldowns:Sync()
 		end
-		-- A Druid form follows another spec's indicators, so this spec's edit can matter while playing a sibling.
-		TRB.Functions.ThresholdCooldowns:Sync()
 	end
 
 	---Why Add and Edit can't be used right now (nil when they can), and the layout status behind it.

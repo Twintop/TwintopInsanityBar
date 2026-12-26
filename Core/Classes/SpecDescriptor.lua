@@ -4,16 +4,14 @@ TRB.Classes = TRB.Classes or {}
 -- Spec descriptors: the capabilities a specialization declares to Core.
 --
 -- Core never names a class or a spec. Where shared code has to behave differently for one spec
--- (a stepped secondary bar, a talent-gated bar, settings borrowed from a sibling spec for Druid
--- forms, an extra field to export), the spec's class module declares that trait here and Core
+-- (a stepped secondary bar, a talent-gated bar, a bar that shows in another's place in a shapeshift
+-- form, an extra field to export), the spec's class module declares that trait here and Core
 -- reads the trait. Descriptors are declared in the flavor's Classes stage (they load before Core's
 -- Functions, so declaring code must not call into TRB.Functions at load time) and attached to the
 -- spec's registry entry as `descriptor`.
 
 ---@class TRB.Classes.SpecDescriptor.Secondary
 ---@field minMaxMode "discrete"|"stepped"|"resource"|nil # Node ranges: discrete = each node 0..1 (default); stepped = node i spans i-1..i and all nodes get the same raw (possibly secret) value; resource = node 1 spans 0..maxResource2Value (a true bar), other nodes 0..1
----@field sharedFrom string? # compositeKey of the spec whose comboPoints dimensions, textures and colors this spec's secondary bar borrows (Druid non-Feral specs borrow Feral's)
----@field IsSharedActive (fun(activeSpecSettings: table?): boolean)? # With sharedFrom: whether the borrowing applies right now (reads the ACTIVE spec's saved settings)
 ---@field thresholdDecimals integer? # Decimal places custom thresholds may target on the secondary bar (fragment-scaled resources)
 ---@field thresholdValueAttribute string? # snapshotData.attributes key holding the plain count custom thresholds compare, for nodes that fill fractionally
 ---@field compressedStacksAttribute string? # snapshotData.attributes key holding the full stack count when the Compressed View setting folds stacks onto the nodes
@@ -26,8 +24,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field forms table<string, boolean> # currentShapeshiftForm values that meet it
 
 ---@class TRB.Classes.SpecDescriptor.Forms
----@field IsBarEligibleForLayout? fun(barKey: string, activeSpecSettings: table?): boolean? # Whether a form-dependent bar (secondary, mana, ...) is eligible to show given the current shapeshift form; nil = no opinion
----@field exportDisplayBarKeys string[]? # Spec displayBar flags that travel with bar display exports (e.g. enableFormSwitching)
+---@field exportDisplayBarKeys string[]? # Spec displayBar flags that travel with bar display exports
 ---@field defaultForm string? # The form the character counts as in before the class module reports one
 ---@field freesSpace table<string, boolean>? # Keys of the bars that give up their room in the stack while one of their own form conditions hides them
 ---@field visibilityConditions TRB.Classes.SpecDescriptor.FormCondition[]? # The form conditions bar visibility offers, in option order
@@ -49,7 +46,7 @@ TRB.Classes = TRB.Classes or {}
 ---@class TRB.Classes.SpecDescriptor
 ---@field manaBar boolean? # The spec shows a mana bar / mana bar text, so mana precision options apply
 ---@field secondary TRB.Classes.SpecDescriptor.Secondary?
----@field forms TRB.Classes.SpecDescriptor.Forms? # Declared by every spec of a class whose display follows shapeshift forms
+---@field forms TRB.Classes.SpecDescriptor.Forms? # Declared by every spec of a class with shapeshift forms
 ---@field inPlaceBars table<string, string>? # form -> the bar that is drawn in the resource bar's place in it, while that bar's `inPlace` setting is on
 ---@field talentGatedBars table<string, string>? # barKey -> key in spellsData.spells whose talent must be active (or, for a spell that is no talent, learned) for the bar to show
 ---@field barTextAnchorFrames table<string, TRB.Classes.SpecDescriptor.AnchorFrame[]>? # Extra "relative to" anchor frames offered by the bar text editor, keyed by the bar group they sort with (e.g. secondary, boneShield); a key that is no bar group sorts with the spec bars
@@ -60,7 +57,6 @@ TRB.Classes = TRB.Classes or {}
 ---@field secondaryTransitionOnFullAuraUpdate string? # snapshotData.attributes key stamped with GetTime() on a full UNIT_AURA update (a spec whose secondary resource resets on such updates)
 ---@field slashCommands table<string, fun(subcommand: string?)>? # Extra /trb sub-commands the spec module handles
 ---@field useGlobalDefaults table<string, boolean>? # "Use global settings" toggles seeded differently from the shipped defaults (key -> value), for a spec whose layout the global options cannot describe
----@field formIndependentBars string[]? # Custom bar keys that keep this spec's own layout and visibility while a shapeshift form lays out with another spec's settings
 ---@field pet TRB.Classes.SpecDescriptor.Pet? # The spec can hold a permanent pet, so it gets the Pet bars
 ---@field totems TRB.Classes.SpecDescriptor.Totems? # Where the spec's Totems bar lives; unless the flavor sets specOwnedTotems, a spec without one keeps it under Other Bars, never shown by default
 ---@field otherBars string[]? # Class-scoped Other Bar keys the spec's class claims (Feign Death, Five Second Rule)

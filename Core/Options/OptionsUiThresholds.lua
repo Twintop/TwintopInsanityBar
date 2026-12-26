@@ -459,7 +459,6 @@ function TRB.Functions.OptionsUi.Thresholds:GenerateThresholdLineBehaviorOptions
 
 	local useGlobalCheckbox
 	yCoord, useGlobalCheckbox = TRB.Functions.OptionsUi.GlobalSettings:BuildUseGlobalSectionRow(parent, controls, classId, specId, "thresholdBehavior", yCoord, {
-		-- A Druid form draws with another spec's settings, so any spec's change can reach the live bar.
 		onClick = function()
 			TRB.Functions.Threshold:RedrawThresholdLines()
 			TRB.Functions.Character:RefreshSpellRangeCheckUpdate()
@@ -685,7 +684,7 @@ function TRB.Functions.OptionsUi.Thresholds:GenerateThresholdLineColorOptions(pa
 			spec.colors.threshold.outOfRange.show = self:GetChecked()
 
 			RefreshOutOfRangeColorState()
-			-- Global colors can reach the live spec through a form's spec too, so the Global panel always refreshes.
+			-- Any spec can use the Global panel's colors, so it always refreshes.
 			if TRB.Functions.Character:IsPanelForLiveSpec(classId, specId) or (classId == nil and specId == nil) then
 				TRB.Functions.Character:RefreshSpellRangeCheckUpdate()
 			end
@@ -699,7 +698,7 @@ function TRB.Functions.OptionsUi.Thresholds:GenerateThresholdLineColorOptions(pa
 		f:SetChecked(spec.colors.threshold.outOfRange.enabled)
 		f:SetScript("OnClick", function(self, ...)
 			spec.colors.threshold.outOfRange.enabled = self:GetChecked()
-			-- Global colors can reach the live spec through a form's spec too, so the Global panel always refreshes.
+			-- Any spec can use the Global panel's colors, so it always refreshes.
 			if TRB.Functions.Character:IsPanelForLiveSpec(classId, specId) or (classId == nil and specId == nil) then
 				TRB.Functions.Character:RefreshSpellRangeCheckUpdate()
 			end

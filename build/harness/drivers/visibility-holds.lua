@@ -179,12 +179,12 @@ function hooks.afterEvents(ctx)
 	local function Watch(fn)
 		local passes, looks, asked = 0, 0, false
 		local processBars, shouldShowBar = BarVisibility.ProcessBars, BarVisibility.ShouldShowBar
-		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings, barTextSettings)
+		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings)
 			passes, asked = passes + 1, asked or self.selfDrivenDirty
 			if alter ~= nil then
 				specSettings = alter(entries, specSettings) or specSettings
 			end
-			return processBars(self, context, entries, snapshotData, specSettings, barTextSettings)
+			return processBars(self, context, entries, snapshotData, specSettings)
 		end
 		BarVisibility.ShouldShowBar = function(...)
 			looks = looks + 1
