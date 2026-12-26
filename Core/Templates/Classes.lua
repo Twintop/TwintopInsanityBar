@@ -232,7 +232,7 @@ local L = TRB.Localization
 ---@field public color string? # default color; it and the rest of a row's options are nil while the flavor lists its own
 ---@field public targets table<string, table<string, boolean>>? # default targets; none when nil
 ---@field public modifiers TRB.IndicatorModifiers? # default modifiers
----@field public label string? # the row's localized name in the Add Built-in and Change Source menus
+---@field public label string? # the row's localized name in the Add Built-in and Change Source menus; nil keeps the row out of the options
 ---@field public tooltip string?
 ---@field public colorLabel string? # the row's localized label
 ---@field public cdm TRB.CdmDependency? # what it needs of the Cooldown Manager, shown as a badge

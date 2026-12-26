@@ -428,7 +428,9 @@ local function BuildIndicatorColorsPanel(context, parent, controls, settings, yC
 		indicatorDefs[1] = { key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] }
 	end
 	for _, indicator in ipairs(spec.indicators or {}) do
-		indicatorDefs[#indicatorDefs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
+		if indicator.label ~= nil then
+			indicatorDefs[#indicatorDefs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
+		end
 		local endOf, minStacks = indicator.endOf, indicator.minStacks
 		if endOf ~= nil then
 			endOfConfigs[#endOfConfigs + 1] = {
