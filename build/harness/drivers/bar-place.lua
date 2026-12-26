@@ -147,6 +147,17 @@ function hooks.afterEvents(ctx)
 		end
 		return false
 	end
+	---How many Bar Text Areas on bars that don't show are shown all the same.
+	local function StrayTexts()
+		local stray = {}
+		for i, entry in ipairs(settings.displayText.barText) do
+			local _, _, isAnchorVisible = BarText:GetAnchorFrame(entry.position.relativeToFrame)
+			if entry.enabled and not isAnchorVisible and TRB.Frames.textFrames[i]:IsShown() then
+				stray[#stray + 1] = entry.position.relativeToFrame
+			end
+		end
+		return table.concat(stray, " ")
+	end
 	---What the place shows: its size, border, fill direction, value, range, and fill color.
 	local function Place()
 		return string.format("%dx%d %d %s %d/%d %02x", place.width, place.height, place.border, place.fillDirection, place.frame:GetValue(), place.rangeMax or -1, color or 0)
@@ -200,6 +211,7 @@ function hooks.afterEvents(ctx)
 	frame, _, isVisible = BarText:GetAnchorFrame("ManaBar")
 	check("but not text on the Mana bar", frame == nil or not isVisible)
 	check("Bar Text Areas follow", HasTextOn("EnergyBar", place) and not HasTextOn("ManaBar", place))
+	same("and those on hidden bars hide, so that they are drawn once their bar shows", StrayTexts(), "")
 	for i in ipairs(settings.displayText.barText) do
 		BarText:RepositionBarTextEntry(i)
 	end

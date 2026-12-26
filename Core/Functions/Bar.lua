@@ -1204,9 +1204,11 @@ function TRB.Functions.Bar:SwitchPlace(isForced)
 	else
 		self:RefreshWrapperPositioning()
 	end
-	-- Text can sit on another bar in the new form, and new frames start out empty.
+	-- Text can sit on another bar in the new form, and new frames start out empty. They all show, so a pass hides those of
+	-- hidden bars; else a bar that shows later wouldn't get its text drawn.
 	TRB.Functions.BarText:CreateBarTextFrames()
 	TRB.Functions.BarText:InvalidateLookupMemoization()
+	TRB.Functions.BarVisibility:MarkDirty()
 	return true
 end
 
