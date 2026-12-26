@@ -90,7 +90,7 @@ local L = TRB.Localization
 ---@field public colors table? # default colors.comboPoints; nil derives them from the archetype
 ---@field public chargedColor TRB.Templates.ChargedColor? # a power whose points can be charged
 ---@field public audioCueSource TRB.Classes.AudioCueCounterSource? # counter the node count feeds
----@field public descriptor TRB.Classes.SpecDescriptor.Secondary? # its descriptor traits, on top of being exportable
+---@field public descriptor TRB.Classes.SpecDescriptor.Secondary? # its descriptor traits
 ---@field public configuration table? # more fields of its bar configuration, such as the sub-targets its thresholds offer
 
 ---One of a spec's bars besides its resource, secondary, and health bars.
@@ -464,12 +464,10 @@ local function BuildDescriptor(spec, declared)
 	local anchorFrames, talentGates, customBars = {}, {}, {}
 	local secondary = spec.secondary
 	if secondary ~= nil then
-		descriptor.secondary = { exportable = true }
-		for key, value in pairs(secondary.descriptor or {}) do
-			descriptor.secondary[key] = value
-		end
+		local traits = secondary.descriptor
+		descriptor.secondary = traits
 		-- The bar type whose colors it draws with is exported along with it.
-		customBars[1] = descriptor.secondary.colorsBarKey
+		customBars[1] = traits ~= nil and traits.colorsBarKey or nil
 		anchorFrames.secondary = BarAnchors(secondary)
 		talentGates.secondary = secondary.buff
 	end
@@ -561,7 +559,10 @@ function TRB.Templates.Classes:DefineClass(className, specDeclarations)
 		TRB.Data.castbarTickModifiersRegistry[entry.compositeKey] = declaration.tickModifiers
 
 		RegisterAudioCues(spec, declaration.audioCues)
-		TRB.Classes.SpecDescriptor:Declare(entry.compositeKey, BuildDescriptor(spec, declaration.descriptor))
+		local descriptor = BuildDescriptor(spec, declaration.descriptor)
+		if next(descriptor) ~= nil then
+			TRB.Classes.SpecDescriptor:Declare(entry.compositeKey, descriptor)
+		end
 	end
 
 	DefineBarGroupsFactory(classModule, classDef)

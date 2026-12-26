@@ -344,7 +344,6 @@ do
 				{ key = "isDruidMoonkinForm", label = L["ShowBarVisibilityConditionDruidMoonkinForm"], forms = { moonkin = true } },
 			},
 		},
-		secondary = { exportable = true },
 		customBars = { "rage", "energy" },
 		-- The global panel has no notion of a form-following bar set, so visibility and combo point layout stay spec-owned.
 		useGlobalDefaults = { displayBar = false, comboPoints = false },

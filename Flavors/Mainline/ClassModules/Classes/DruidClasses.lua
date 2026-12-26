@@ -1697,7 +1697,6 @@ do
 	})
 	SpecDescriptor:Declare("druid_feral", {
 		manaBar = true,
-		secondary = { exportable = true },
 		barTextAnchorFrames = {
 			secondary = {
 				{ label = L["ComboPoint1"], frame = "ComboPoint_1" }, { label = L["ComboPoint2"], frame = "ComboPoint_2" }, { label = L["ComboPoint3"], frame = "ComboPoint_3" }, { label = L["ComboPoint4"], frame = "ComboPoint_4" },
