@@ -101,6 +101,8 @@ foreach ($file in $flavorFiles) {
 foreach ($file in $classFiles) {
 	foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($file.FullName), '\w*Attribute\s*=\s*"(\w+)"')) { $vocabulary[$m.Groups[1].Value] = $true }
 }
+# Core's own name for the count on any class's second bar.
+$vocabulary.Remove("resource2")
 $coreTypes = [hashtable]::new()
 foreach ($file in $coreFiles) {
 	$text = [System.IO.File]::ReadAllText($file.FullName)
