@@ -1205,6 +1205,14 @@ function TRB.Templates.Runtime:Install(className)
 		thresholdData:Refresh(runtime.talents)
 	end
 
+	---Whether a bar has threshold lines, or still lists some that a talent change took away, for the next update to hide.
+	---@param key string
+	---@param node TRB.Classes.BarNode
+	---@return boolean
+	local function HasLines(key, node)
+		return TRB.Data.cache.thresholdLineCounts[key] ~= nil or node.spellLines ~= nil
+	end
+
 	---Draws the resource bar: its value, colors, cast overlay, and threshold lines.
 	---@param active TRB.Templates.SpecRuntime
 	---@param pass TRB.Templates.BarPass
@@ -1224,7 +1232,7 @@ function TRB.Templates.Runtime:Install(className)
 		Bar:UpdateCastingResourceOverlay(node, pass.snapshotData, settings)
 
 		-- A secret maximum leaves nothing to place the lines against.
-		if not isMaxSecret and TRB.Data.cache.thresholdLineCounts.primary ~= nil then
+		if not isMaxSecret and HasLines("primary", node) then
 			local thresholdMax, maxSettings = TRB.Data.character.maxResourceUnmodified, settings.maxResource
 			if maxSettings ~= nil and maxSettings.enabled == true and maxSettings.value > 0 then
 				thresholdMax = math.min(maxSettings.value, thresholdMax)
@@ -1398,7 +1406,7 @@ function TRB.Templates.Runtime:Install(className)
 			end
 		end
 		-- A secret maximum leaves nothing to place the lines against.
-		if TRB.Data.cache.thresholdLineCounts[bar.key] ~= nil and not issecretvalue(power.max) then
+		if HasLines(bar.key, node) and not issecretvalue(power.max) then
 			Threshold:UpdateSpellThresholds(bar.thresholdBar, thresholdState, thresholdData, active.spec.spellsClass.thresholdSnowflakes)
 		end
 	end

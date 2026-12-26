@@ -4644,12 +4644,17 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	for i = #list, count + 1, -1 do
 		list[i] = nil
 	end
+	-- A talent change can leave the bar with fewer lines than it has frames.
+	for i = index + 1, #frames do
+		SetLineShown(frames[i], false)
+	end
 	list.count, list.passVersion, list.usableUntil = count, pass.version, 0
 	list.spells, list.learnedVersion = data.thresholdSpells, caches.thresholdLearnedVersion
 	list.frames, list.caches, list.snapshots = frames, caches.values.threshold, snapshots
 	list.bar, list.state, list.data, list.snowflakes = bar, state, data, snowflakes
 	list.resourceType, list.barSettings = bar.resourceType, bar.barSettings
-	node.spellLines = list
+	-- With its last line hidden, there is nothing to update until a talent brings one back.
+	node.spellLines = index > 0 and list or nil
 	return list
 end
 
