@@ -952,18 +952,6 @@ function TRB.Templates.Runtime:Install(className)
 	local thresholdState = TRB.Classes.ThresholdState:New()
 	local thresholdData = TRB.Classes.ThresholdData:New()
 
-	---How many seconds before a buff ends its ending indicator turns on.
-	---@param endOfSettings table
-	---@return number
-	local function GetEndOfWindow(endOfSettings)
-		if endOfSettings.mode == "gcd" then
-			return Character:GetCurrentGCDTime() * endOfSettings.gcdsMax
-		elseif endOfSettings.mode == "time" then
-			return endOfSettings.timeMax
-		end
-		return 0
-	end
-
 	---Refills a color target with its bar's own colors.
 	---@param target table
 	---@param fill table? # nil for a bar whose nodes have colors of their own
@@ -1006,7 +994,7 @@ function TRB.Templates.Runtime:Install(className)
 					isMet = buff.applications >= indicator.stacks
 				elseif indicator.endOf ~= nil then
 					local endOfSettings = specSettings.endOf[indicator.endOf]
-					isMet = endOfSettings.enabled ~= false and buff:GetRemainingTime(pass.currentTime) <= GetEndOfWindow(endOfSettings)
+					isMet = endOfSettings.enabled ~= false and buff:GetRemainingTime(pass.currentTime) <= Character:GetEndOfWindow(endOfSettings)
 				end
 			end
 			conditions[indicator.key] = isMet

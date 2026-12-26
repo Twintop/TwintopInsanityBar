@@ -2225,6 +2225,18 @@ function TRB.Functions.Character:GetCurrentGCDTime(floor)
 	return gcd
 end
 
+---How many seconds before a buff ends its ending Color Indicator turns on.
+---@param endOfSettings TRB.Classes.Settings.GenericTrackingOverX
+---@return number
+function TRB.Functions.Character:GetEndOfWindow(endOfSettings)
+	if endOfSettings.mode == "gcd" then
+		return self:GetCurrentGCDTime() * endOfSettings.gcdsMax
+	elseif endOfSettings.mode == "time" then
+		return endOfSettings.timeMax
+	end
+	return 0
+end
+
 ---Resets the casting snapshot data to its default state by calling Reset() on snapshotData.casting.
 function TRB.Functions.Character:ResetCastingSnapshotData()
 	---@type TRB.Classes.SnapshotCasting
