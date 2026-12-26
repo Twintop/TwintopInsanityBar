@@ -187,15 +187,7 @@ function hooks.afterEvents(ctx)
 		end
 		Watch(TRB.Functions.BarVisibility, "MarkDirty", "dirty")
 		Watch(TRB.Functions.Castbar, "SyncEnabledState", "castbar")
-		if isMainline then
-			Watch(TRB.Functions.Bar, "ApplyBarGroupsLayout", "layout")
-			Watch(TRB.Functions.Class, "CheckCharacter", "check")
-			Watch(TRB.Functions.Character, "ResetColorCaches", "colors")
-			Watch(TRB.Functions.BarText, "CreateBarTextFrames", "frames")
-			Watch(TRB.Functions.BarText, "InvalidateLookupMemoization", "text")
-			Watch(TRB.Functions.Bar, "RefreshWrapperPositioning", "wrapper")
-			Watch(TRB.Functions.Skyriding, "SyncEnabledState", "skyriding")
-		end
+		Watch(TRB.Functions.Bar, "SwitchPlace", "place")
 		TRB.Functions.Class.TriggerResourceBarUpdates = function()
 			if depth == 0 then
 				steps[#steps + 1] = "redraw"
@@ -216,24 +208,18 @@ function hooks.afterEvents(ctx)
 		end
 		text = Shift(1)
 		if isMainline then
-			local redraw = "dirty check colors frames text redraw wrapper castbar skyriding"
-			check("A form that borrows another specialization's settings lays the bars out, then redraws in order", text == "layout " .. redraw, text)
-			Shift(3)
-			text = Shift(nil)
-			check("One that keeps the same settings only redraws", text == redraw, text)
-			Shift(1)
+			check("A new form marks visibility dirty, puts the form's bar in its place, and redraws, once each", text == "dirty place redraw", text)
 		else
 			check("A new form marks visibility dirty, redraws, and syncs the cast bar, once each", text == "dirty redraw castbar", text)
 		end
 		text = Shift(1)
 		check("The same form again does none of them", text == "", text)
-		if not isMainline then
-			local constructedFor = TRB.Data.barConstructedForSpec
-			TRB.Data.barConstructedForSpec = nil
-			text = Shift(5)
-			check("Before the bars exist a new form only marks visibility dirty", text == "dirty" and character.currentShapeshiftForm == "bear", text)
-			TRB.Data.barConstructedForSpec = constructedFor
-		end
+		local constructedFor = TRB.Data.barConstructedForSpec
+		TRB.Data.barConstructedForSpec = nil
+		text = Shift(5)
+		check("Before the bars exist a new form only marks visibility dirty",
+			text == (isMainline and "dirty place" or "dirty") and character.currentShapeshiftForm == "bear", text)
+		TRB.Data.barConstructedForSpec = constructedFor
 		world.formId = 3
 		stubs.fireEvents("PLAYER_ENTERING_WORLD", ctx.addonName)
 		check("A loading screen reads the form again", character.currentShapeshiftFormId == 3 and character.currentShapeshiftForm == "travel", character.currentShapeshiftForm)
