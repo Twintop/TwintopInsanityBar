@@ -430,13 +430,12 @@ function TRB.Functions.AudioCues:FireValueGroup(specSettings, snapshotData, key,
 		if cue ~= nil then
 			-- Latch every member, but withhold playback until we know which one ranks highest. A cue muted
 			-- out of combat still latches, but can't take the win from an audible one.
-			local audible = IsAudible(cue)
 			if self:Fire(specSettings, snapshotData, entry.id, value >= entry.threshold, false) then
-				if winner == nil and audible then
+				if winner == nil and IsAudible(cue) then
 					winner = entry
 				end
-			elseif audible and isDrop and dropWinner == nil and cue.enabled and cue.configuration
-				and cue.configuration.playOnDrop and value == entry.threshold then
+			elseif isDrop and dropWinner == nil and cue.enabled and cue.configuration
+				and cue.configuration.playOnDrop and value == entry.threshold and IsAudible(cue) then
 				dropWinner = entry
 			end
 		end
