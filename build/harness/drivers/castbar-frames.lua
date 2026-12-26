@@ -102,6 +102,7 @@ function hooks.afterEvents(ctx)
 		return paintSharedNode(...)
 	end
 	local FILL, BORDER, SHIELDED, BACKGROUND, CLAIMED = "FF111111", "FF222222", "FF333333", "80444444", "FF555555"
+	local CHANNEL, UNINTERRUPTIBLE = "FF666666", "FF777777"
 
 	---@param renderer TRB.Functions.CastbarRenderer
 	---@param who string # The bar's owner, for the labels
@@ -177,6 +178,17 @@ function hooks.afterEvents(ctx)
 		end
 		local function BorderColor()
 			return Source("border", node.borderKey)
+		end
+		local function FillColor()
+			return Source("bar", node.resourceKey)
+		end
+		local function EndTransition()
+			for _ = 1, 20 do
+				if not Bar:IsRenderTransitionActive() then
+					break
+				end
+				ctx.stubs.fireEvents("TRB_TRANSITION", ctx.addonName)
+			end
 		end
 
 		resolved[barKey] = resolved[barKey] or {}
@@ -337,14 +349,26 @@ function hooks.afterEvents(ctx)
 			end
 			check(who .. "'s cast stays hidden during a render transition", not group.isVisible)
 			Bar.IsRenderTransitionActive = transition
-			for _ = 1, 20 do
-				if not Bar:IsRenderTransitionActive() then
-					break
-				end
-				ctx.stubs.fireEvents("TRB_TRANSITION", ctx.addonName)
-			end
+			EndTransition()
 			group:Hide()
 		end, Shown)
+
+		-- A layout pass paints every fill in its bar's plain color.
+		local function LayOut()
+			Bar:ConstructBarGroups(settings, TRB.Frames.barGroups)
+			check(who .. "'s layout pass paints the plain color", FillColor() == FILL, FillColor())
+			EndTransition()
+		end
+		colors.uninterruptible, colors.channel = { color = UNINTERRUPTIBLE }, { color = CHANNEL }
+		Start({ length = 60, channel = true })
+		check(who .. "'s channel has its own fill", FillColor() == CHANNEL, FillColor())
+		ShowsOnTick("channel laid out again", LayOut, function() return Shown() and FillColor() == CHANNEL end)
+		Rests("in a channel laid out again")
+		Start({ length = 60, shield = true })
+		check(who .. "'s uninterruptible cast has its own fill", FillColor() == UNINTERRUPTIBLE, FillColor())
+		ShowsOnTick("uninterruptible cast laid out again", LayOut, function() return Shown() and FillColor() == UNINTERRUPTIBLE end)
+		colors.uninterruptible, colors.channel = { color = FILL }, { color = FILL }
+		Start({ length = 60 })
 
 		-- Bars built again mid-cast.
 		ToTick()
@@ -384,9 +408,6 @@ function hooks.afterEvents(ctx)
 		if renderer.isPlayer then
 			-- An empower's fill follows its stages.
 			local stages = colors.empowerStages
-			local function FillColor()
-				return Source("bar", node.resourceKey)
-			end
 			if stages ~= nil then
 				stages.useClassColor = false
 				for i, key in ipairs({ "base", "level1", "level2", "level3", "level4" }) do
