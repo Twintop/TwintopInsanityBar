@@ -2279,6 +2279,9 @@ function TRB.Flavor.PortForwardSettings(settings)
 										visSource.hideConditions[ck] = cv
 									end
 								end
+							elseif type(specSettings.displayBar.secondary) == "string" then
+								-- Settings from before February 2026 hold a word, which a later step turns into conditions.
+								visSource = { visibility = specSettings.displayBar.secondary, smooth = true }
 							elseif specSettings.displayBar.secondary then
 								visSource = TRB.Functions.Table:Merge({}, specSettings.displayBar.secondary)
 								visSource.smooth = true
