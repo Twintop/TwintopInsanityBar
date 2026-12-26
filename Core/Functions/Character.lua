@@ -2322,7 +2322,7 @@ function TRB.Functions.Class:RecreateThresholds(settings, barGroups)
 		local primaryNode = barGroups.primary:GetNode(1)
 		if primaryNode then
 			local existingThresholds = primaryNode:GetThresholds()
-			local lineCount = TRB.Data.cache.thresholdLineCounts.primary or 0
+			local lineCount = TRB.Functions.Threshold:GetPrimaryLineCount() or 0
 			-- Also with no line left, or the last ones would stay on the bar.
 			if #existingThresholds ~= lineCount then
 				primaryNode:ClearThresholds()

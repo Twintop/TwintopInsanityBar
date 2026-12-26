@@ -762,6 +762,28 @@ local function HasMatchingFormCondition(conditions, context)
 	return false
 end
 
+---Whether one of a bar's own form conditions hides it in the current shapeshift form.
+---@param entry trbBarVisibilitySetting? # its composed entry
+---@return boolean
+function TRB.Functions.BarVisibility:IsHiddenByForm(entry)
+	local conditions = entry ~= nil and entry.hideConditions or nil
+	if conditions == nil then
+		return false
+	end
+	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	local forms = descriptor and descriptor.forms
+	local form = forms ~= nil and (TRB.Data.character.currentShapeshiftForm or forms.defaultForm) or nil
+	if form == nil then
+		return false
+	end
+	for _, condition in ipairs(FORM_CONDITIONS) do
+		if conditions[condition.key] == true and condition.forms[form] == true then
+			return true
+		end
+	end
+	return false
+end
+
 -- Only the pet bars offer these, in both their show and hide lists.
 local PET_VISIBILITY_KEYS = { "isPetAlive", "isPetDead", "isPetMissing" }
 

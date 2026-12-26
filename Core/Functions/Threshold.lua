@@ -2067,7 +2067,7 @@ local function GetBarGroup(barGroups, barKey)
 	if barGroups == nil then
 		return nil
 	end
-	return barGroups[barKey]
+	return TRB.Functions.Bar:GetDrawnGroup(barGroups --[[@as TRB.Classes.BarGroups]], barKey)
 end
 
 ---@param group TRB.Classes.BarGroup?
@@ -2297,16 +2297,24 @@ local function IsTargetHeld(info, settings, barGroups)
 		end
 	end
 
-	local key, group = info.keptKey, info.group
+	local key, group, standIn = info.keptKey, info.group, barGroups.standIn
 	local settingsKey = barSettingsKeys[key]
 	---@type table?
 	local barSettings
 	if settingsKey ~= nil then
 		barSettings = settings[settingsKey]
+	elseif key == standIn then
+		barSettings = barGroups.primary:GetNode(1)
 	else
 		barSettings = settings.bars[key]
 	end
-	if group ~= barGroups[key] or barSettings == nil or barSettings.fillDirection ~= info.fillDirection or barSettings.border ~= info.border then
+	local drawnGroup
+	if standIn == nil then
+		drawnGroup = barGroups[key]
+	else
+		drawnGroup = GetBarGroup(barGroups, key)
+	end
+	if group ~= drawnGroup or barSettings == nil or barSettings.fillDirection ~= info.fillDirection or barSettings.border ~= info.border then
 		return false
 	end
 	local resourceKey, maxKey = info.resourceKey, info.maxKey
@@ -2668,8 +2676,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 		keptKey = "health"
 	else
 		local barSettings = settings.bars and settings.bars[baseKey]
-		fillDirection = (barSettings and barSettings.fillDirection) or fillDirection
-		border = (barSettings and barSettings.border) or 0
+		-- A bar in the resource bar's place can take that bar's border and fill direction, which its node knows.
+		local drawnBar = baseKey == barGroups.standIn and group:GetNode(1) or barSettings
+		fillDirection = (drawnBar and drawnBar.fillDirection) or fillDirection
+		border = (drawnBar and drawnBar.border) or 0
 		currentValue, maxValue, rawBarValue, rawBarMax = GetStatusBarValues(valueFrame)
 		barRead = true
 
@@ -3763,6 +3773,50 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 	end
 end
 
+---How many spell lines the primary group needs: the resource bar's, or those of a bar drawn in its place that has more.
+---@return integer?
+function TRB.Functions.Threshold:GetPrimaryLineCount()
+	local lineCounts = TRB.Data.cache.thresholdLineCounts
+	local count = lineCounts.primary
+	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	local inPlaceBars = descriptor and descriptor.inPlaceBars
+	if inPlaceBars ~= nil then
+		for _, barKey in pairs(inPlaceBars) do
+			local barCount = lineCounts[barKey]
+			if barCount ~= nil and (count == nil or barCount > count) then
+				count = barCount
+			end
+		end
+	end
+	return count
+end
+
+---Resets the threshold lines on the primary group for the bar that is drawn there, which hides them until they are placed again.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+local function ResetPrimaryLines(settings, barGroups)
+	local primaryNode = barGroups.primary:GetNode(1)
+	if primaryNode == nil then
+		return
+	end
+	-- Another bar in the place left its size, border, and fill direction on the node.
+	local barSettings = barGroups.standIn ~= nil and primaryNode or nil
+	for _, threshold in ipairs(primaryNode:GetThresholds()) do
+		TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, true, barSettings)
+	end
+end
+
+---Starts the lines on the primary group over when another bar takes the resource bar's place. Only the lines of a bar that
+---is drawn make a sound.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+function TRB.Functions.Threshold:ResetPlaceLines(settings, barGroups)
+	ResetPrimaryLines(settings, barGroups)
+	-- A new table, not an emptied one, because the kept line lists compare it.
+	TRB.Data.cache.values.threshold = {}
+	self:RefreshThresholdAudio()
+end
+
 ---Redraws all threshold lines across primary and secondary bar groups by resetting their appearance and clearing the threshold position cache.
 function TRB.Functions.Threshold:RedrawThresholdLines()
 	-- Every threshold color and mode edit lands here, on whichever spec's panel made it.
@@ -3781,15 +3835,7 @@ function TRB.Functions.Threshold:RedrawThresholdLines()
 	if barGroups then
 		-- Redraw primary bar thresholds
 		if barGroups.primary then
-			local primaryNode = barGroups.primary:GetNode(1)
-			if primaryNode then
-				local thresholds = primaryNode:GetThresholds()
-				if thresholds and #thresholds > 0 then
-					for _, threshold in ipairs(thresholds) do
-						TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, true)
-					end
-				end
-			end
+			ResetPrimaryLines(settings, barGroups)
 		end
 
 		-- Redraw secondary bar thresholds (e.g., Stagger for Brewmaster)
@@ -4933,6 +4979,7 @@ local thresholdAudioSpells = {}
 ---list or any line's sound setting changes.
 function TRB.Functions.Threshold:RefreshThresholdAudio()
 	wipe(thresholdAudioSpells)
+	local barGroups = TRB.Frames.barGroups --[[@as TRB.Classes.BarGroups?]]
 	for _, specCache in pairs(TRB.Data.specCache) do
 		local settings = specCache.settings
 		-- An unfilled spec cache has no thresholds yet.
@@ -4942,7 +4989,8 @@ function TRB.Functions.Threshold:RefreshThresholdAudio()
 			for _, spell in ipairs(TRB.Data.cache.thresholdSpells) do
 				local dictEntry = dictionary[spell.settingKey]
 				local audio = dictEntry and dictEntry.audio
-				if spell.canHaveAudioCue == true and audio ~= nil and audio.enabled and audio.sound then
+				if spell.canHaveAudioCue == true and audio ~= nil and audio.enabled and audio.sound
+					and (barGroups == nil or not TRB.Functions.Bar:IsDisplaced(barGroups, spell.barTarget)) then
 					spells = spells or {}
 					spells[#spells + 1] = spell
 				end

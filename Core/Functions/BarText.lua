@@ -4557,9 +4557,6 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 				textFrames[frameCount] = CreateFrame("Frame", "TwintopResourceBarFrame_TextFrame"..frameCount, relativeToFrame)
 			end
 
-			textFrames[frameCount]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
-			textFrames[frameCount]:SetFrameStrata(GetBarTextStrata())
-
 			if textFrames[frameCount].font == nil then
 				textFrames[frameCount].font = TRB.Frames.textFrames[frameCount]:CreateFontString(nil, "BACKGROUND")
 			end
@@ -4608,6 +4605,9 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 				textFrames[frameCount]:Hide()
 				font:Hide()
 			end
+			-- A new parent sets the level and strata anew, so they come after it.
+			textFrames[frameCount]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
+			textFrames[frameCount]:SetFrameStrata(GetBarTextStrata())
 			frameCount = frameCount + 1
 		end
 	end

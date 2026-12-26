@@ -1414,6 +1414,7 @@ end
 ---@field public rootEffectiveWidths table<string, number>? # Effective width per root bar key
 ---@field public rootEffectiveHeights table<string, number>? # Effective height per root bar key
 ---@field public barDepths table<string, integer>? # Anchor tree depth per bar key, which sets frame levels
+---@field public standIn string? # Key of the bar that has the resource bar's place; nil while the resource bar has it
 ---@field [string] TRB.Classes.BarGroup
 
 ---@class TRB.Classes.BarGroup
@@ -1444,6 +1445,8 @@ end
 ---@field public iconReserved boolean? # Whether a side ability icon currently reserves space, so GetAnchorFrame returns the container
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
 ---@field public hold TRB.Classes.BarGroup.Hold # What Bar:HoldGroup last recorded it was drawn from
+---@field public parked boolean? # Its bar is only drawn in the resource bar's place, so this group stays hidden and takes no room
+---@field public occupant string? # Primary group only: the key of the bar its frames were last dressed for
 TRB.Classes.BarGroup = {}
 TRB.Classes.BarGroup.__index = TRB.Classes.BarGroup
 -- Bumped whenever a group, a node, or a refilling charge's fill shows or hides, so bar text asks what shows only then.
