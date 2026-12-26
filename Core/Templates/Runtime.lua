@@ -1519,7 +1519,7 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		-- Threshold line sounds (independent of bar visibility)
-		Threshold:UpdateSpellThresholdAudio(settings, snapshotData, nil, active.thresholdAudioTarget)
+		Threshold:UpdateSpellThresholdAudio(settings, snapshotData, active.thresholdAudioTarget)
 
 		if secondaryShown and spec.secondaryCounterId ~= nil then
 			AudioCues:UpdateCounter(specSettings, snapshotData, spec.secondaryCounterId,

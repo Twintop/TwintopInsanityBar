@@ -35,7 +35,7 @@ index 2626c017..0a666744 100644
 +			if TRB.Frames.timerFrame.costProbe ~= nil then
 +				TRB.Frames.timerFrame:ProbeCount("visibility kept")
 +			end
- 			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+ 			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, settings)
  			ReadUneventedInputs(self.curveRecheck)
  			self:MarkClean()
 @@ -1470,6 +1478,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,

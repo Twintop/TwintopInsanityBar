@@ -69,7 +69,6 @@ local function ApplyMedia()
 		end
 	end
 
-	-- The displayed settings, which are a form's spec for a Druid in that form.
 	local settings = TRB.Functions.Class:GetActiveDisplaySettings()
 	if TRB.Frames.barGroups ~= nil and settings ~= nil then
 		TRB.Functions.Bar:ApplyBarGroupsLayout(settings, TRB.Frames.barGroups)

@@ -86,21 +86,11 @@ function TRB.Functions.Class:ResetProcsOnDeath()
 	-- Base implementation does nothing; class modules override with spec-specific resets.
 end
 
----Returns the composite key whose settings should currently drive the bar's layout/appearance.
----For most classes this is just the active spec (`TRB.Data.character.compositeKey`).
----Druid overrides this when form-switching is enabled to return the form-resolved spec
----(e.g., Cat Form on a Guardian Druid returns "druid_feral").
----@return string|nil compositeKey
-function TRB.Functions.Class:GetActiveDisplayCompositeKey()
-	return TRB.Data.character.compositeKey
-end
-
----Returns the settings table whose values should currently drive the bar's layout/appearance.
----Built on top of `GetActiveDisplayCompositeKey`. Returns nil when the spec cache is not
----populated yet (e.g., during early initialization).
+---Returns the active spec's composed settings, which drive the bars' layout and appearance. Returns nil when the
+---spec cache is not populated yet (e.g., during early initialization).
 ---@return TRB.Classes.Settings.SpecializationSettingsBase|nil settings
 function TRB.Functions.Class:GetActiveDisplaySettings()
-	local key = self:GetActiveDisplayCompositeKey()
+	local key = TRB.Data.character.compositeKey
 	if not key or not TRB.Data.specCache or not TRB.Data.specCache[key] then
 		return nil
 	end
@@ -929,7 +919,6 @@ local function LinesReadRange(settings)
 end
 
 ---Whether a spec needs range checks: its threshold lines read range, or a threshold Color Indicator does.
----For a class with shapeshift forms, every spec's settings count, since a form can draw the lines with another spec's.
 ---@param compositeKey string?
 ---@return boolean
 local function NeedsSpellRangeChecks(compositeKey)
@@ -941,23 +930,7 @@ local function NeedsSpellRangeChecks(compositeKey)
 		return true
 	end
 	local registryEntry = TRB.Functions.Character:GetSpecRegistryEntry(compositeKey or "")
-	if registryEntry == nil then
-		return false
-	end
-	if TRB.Functions.Threshold:UsesRangeConditions(registryEntry.className, registryEntry.specName) then
-		return true
-	end
-	local descriptor = TRB.Functions.Character:GetSpecDescriptor(registryEntry.classId, registryEntry.specId)
-	if descriptor == nil or descriptor.forms == nil then
-		return false
-	end
-	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
-		local cache = TRB.Data.specCache[entry.compositeKey]
-		if entry.classId == registryEntry.classId and cache ~= nil and cache.settings ~= nil and LinesReadRange(cache.settings) then
-			return true
-		end
-	end
-	return false
+	return registryEntry ~= nil and TRB.Functions.Threshold:UsesRangeConditions(registryEntry.className, registryEntry.specName)
 end
 
 ---Enables all spells that need to have range checks performed
@@ -1315,26 +1288,6 @@ function TRB.Functions.Character:GetActiveSpecDescriptor()
 	return TRB.Classes.SpecDescriptor:GetActive()
 end
 
----A spec's effective settings by composite key: the specCache's recomposed settings when that spec has
----been filled, otherwise the raw saved settings for it.
----@param compositeKey string?
----@return table?
-function TRB.Functions.Character:GetSpecSettingsByKey(compositeKey)
-	if compositeKey == nil then
-		return nil
-	end
-	local cache = TRB.Data.specCache and TRB.Data.specCache[compositeKey]
-	if cache and cache.settings then
-		return cache.settings
-	end
-	local entry = TRB.Data.specRegistry[compositeKey]
-	if entry == nil or TRB.Data.settings == nil then
-		return nil
-	end
-	local classSettings = TRB.Data.settings[entry.className]
-	return classSettings and classSettings[entry.specName] or nil
-end
-
 ---The active character's raw saved spec settings (not recomposed with the global toggles).
 ---@return table?
 function TRB.Functions.Character:GetActiveRawSpecSettings()
@@ -1348,20 +1301,12 @@ end
 
 ---Whether an options panel for classId/specId edits what the active character displays right now, so
 ---changes should be applied live. The Global panel (nil ids) is the caller's decision and returns false.
----A class whose display follows shapeshift forms shares live bar state across all of its specs.
 ---@param classId integer?
 ---@param specId integer?
 ---@return boolean
 function TRB.Functions.Character:IsPanelForLiveSpec(classId, specId)
 	local character = TRB.Data.character
-	if classId == nil or specId == nil or character == nil or character.classId ~= classId then
-		return false
-	end
-	if character.specId == specId then
-		return true
-	end
-	local descriptor = self:GetActiveSpecDescriptor()
-	return descriptor ~= nil and descriptor.forms ~= nil
+	return classId ~= nil and specId ~= nil and character.classId == classId and character.specId == specId
 end
 
 ---Updates character state flags (PvP talents, mounted, skyriding, instance type) and starts or stops flight polling based on mount state.
@@ -1642,10 +1587,6 @@ function TRB.Functions.Character:FillSpecializationCacheSettings(className, spec
 		barText = mergedBarText,
 		globalBarTextCount = globalBarTextCount
 	}
-	-- The text frames are built from the character's list, whichever spec's custom bars a form shows.
-	if compositeKey == TRB.Data.character.compositeKey then
-		TRB.Functions.BarText:ApplyDisplayedBoundText(specCache.settings.displayText)
-	end
 
 	local textSource = s.textColors and core.colors.text or spec.colors.text
 	specCache.settings.colors = {
@@ -2026,7 +1967,7 @@ function TRB.Functions.Character:FillSpecializationCacheSettings(className, spec
 				local isGlobal = barVisibility:IsEntryGlobal(k, core.displayBar, specDisplayBar, s.displayBar, className, specName)
 				displayBar[k] = barVisibility:ComposeEntry(isGlobal and barVisibility:GetGlobalEntry(k, core.displayBar) or v, v)
 			else
-				-- Flags such as enableFormSwitching and showComboPoints.
+				-- A flag, not a bar's entry.
 				displayBar[k] = v
 			end
 		end
@@ -2053,16 +1994,13 @@ function TRB.Functions.Character:FillSpecializationCacheSettings(className, spec
 	TRB.Functions.Settings:SanitizeNodeOrders(spec)
 	TRB.Functions.Threshold:SyncIndicatorColors(className, specName)
 
-	-- Castbar enablement + Blizzard cast bar suppression follow the display spec's recomposed
+	-- Castbar enablement and the suppression of Blizzard's cast bar and totem frame follow the active spec's recomposed
 	-- settings, which only become valid/refreshed here (initial login fill lands after PLAYER_ENTERING_WORLD).
-	if TRB.Functions.Class:GetActiveDisplayCompositeKey() == compositeKey then
+	if TRB.Data.character.compositeKey == compositeKey then
 		TRB.Functions.Castbar:SyncEnabledState()
 		TRB.Functions.PetCastbar:SyncEnabledState()
 		TRB.Functions.OtherBars:SyncEnabledState()
 		TRB.Functions.Skyriding:SyncEnabledState()
-	end
-	-- The Totems bar keeps the character spec's own settings in every form, so its Blizzard frame follows that spec.
-	if TRB.Data.character ~= nil and TRB.Data.character.compositeKey == compositeKey then
 		TRB.Functions.Totems:UpdateBlizzardFrameVisibility()
 	end
 end

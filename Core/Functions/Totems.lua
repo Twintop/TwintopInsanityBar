@@ -212,12 +212,10 @@ end
 ---Whether Blizzard's TotemFrame should be detached: the active spec has the Totems bar, enabled, with its option on.
 ---@return boolean
 local function ShouldDetachBlizzardFrame()
-	local character = TRB.Data.character
-	if not enabled or character == nil then
+	if not enabled then
 		return false
 	end
-	-- The character spec's own settings, which a Druid form keeps for this bar.
-	local settings = TRB.Functions.Character:GetSpecSettingsByKey(character.compositeKey)
+	local settings = TRB.Functions.Class:GetActiveDisplaySettings()
 	local barSettings = settings and settings.bars and settings.bars.totems
 	local visibility = settings and settings.displayBar and settings.displayBar.totems
 	return barSettings ~= nil and barSettings.disableBlizzardBar == true and TRB.Functions.OtherBars:IsEnabled(visibility)

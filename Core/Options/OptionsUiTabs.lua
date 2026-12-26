@@ -368,7 +368,7 @@ end
 ---@param specId integer?
 ---@param barKey string
 function TRB.Functions.OptionsUi.Tabs:OpenBarTab(classId, specId, barKey)
-	-- A custom bar's options are its own specialization's, which a form can show on another.
+	-- A custom bar's options are its own specialization's.
 	local userBarDef = TRB.Classes.BarTypeRegistry:IsUserBar(barKey) and TRB.Classes.BarTypeRegistry:GetInstance():Get(barKey) or nil
 	if userBarDef ~= nil then
 		classId, specId = userBarDef.ownerClassId, userBarDef.ownerSpecId

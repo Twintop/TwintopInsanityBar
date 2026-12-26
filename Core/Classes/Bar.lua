@@ -756,9 +756,7 @@ function TRB.Classes.BarNode:GetOverlaySlot(slotName)
 end
 
 ---Applies end cap settings to this node's "endCap" overlay slot, creating it on first enable.
----Safe to call every frame: a field-value guard skips the work when nothing changed, so Druid can
----re-apply the current form's cap config per frame (the primary bar switches which form's settings it
----uses on shapeshift, and the cap config must follow) without per-frame churn. The guard compares field
+---Safe to call often: a field-value guard skips the work when nothing changed. The guard compares field
 ---values, not the table reference, so live options edits (which mutate the entry in place) still apply.
 ---@param endCapEntry TRB.Classes.Settings.EndCapColorEntry? # The bar's end cap settings entry
 ---@param defaultBorderColor string? # The bar's configured base border color, for useBorderColorExceptDefault comparisons

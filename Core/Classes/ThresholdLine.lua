@@ -6,7 +6,7 @@ TRB.Classes = TRB.Classes or {}
 ---@class TRB.Classes.ThresholdBar
 ---@field public node TRB.Classes.BarNode
 ---@field public barTarget string # Only spells whose `barTarget` matches are drawn on this bar
----@field public resourceType Enum.PowerType? # When set, spells costing another resource are hidden in place (Druid forms)
+---@field public resourceType Enum.PowerType? # When set, spells costing another resource are hidden in place
 ---@field public maxResource number # The bar's scale; lines costing more are hidden
 ---@field public barSettings table? # Dimension block of the bar; nil means `settings.bar`
 ---@field public curveMaxResource number? # The shown resource's real maximum in cost units, for cost curves; nil means the spec resource's
@@ -38,7 +38,7 @@ end
 
 ---The spec, form, and character state the threshold rules read. Specs add their own fields for their snowflakes.
 ---@class TRB.Classes.ThresholdState
----@field public settings table # The spec cache settings, or the displayed form's
+---@field public settings table # The spec cache settings
 ---@field public snapshotData TRB.Classes.SnapshotData
 ---@field public isStealthed boolean # Gates spells with the `stealth` attribute
 ---@field public stance string? # Gates spells with a `stances` set
