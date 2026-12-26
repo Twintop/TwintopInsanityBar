@@ -331,6 +331,7 @@ local function FillFurySpells(spells)
 	spells.enrage = TRB.Classes.SpellBase:New({
 		id = 184361,
 		buffId = 184362,
+		simpleBuff = "always",
 		isTalent = false,
 		baseline = true,
 	})
@@ -404,11 +405,11 @@ end
 ---@return table[]
 local function FuryBarTextValues()
 	return {
-		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false },
-		{ variable = "$whirlwindCharges", description = "", printInSettings = false, color = false },
-		{ variable = "$wwTime", description = L["WarriorFuryBarTextVariable_wwTime"], printInSettings = true, color = false },
-		{ variable = "$whirlwindTime", description = "", printInSettings = false, color = false },
-		{ variable = "$enrageTime", description = L["WarriorFuryBarTextVariable_enrageTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false, stacks = "improvedWhirlwind" },
+		{ variable = "$whirlwindCharges", description = "", printInSettings = false, color = false, stacks = "improvedWhirlwind" },
+		{ variable = "$wwTime", description = L["WarriorFuryBarTextVariable_wwTime"], printInSettings = true, color = false, timer = "improvedWhirlwind" },
+		{ variable = "$whirlwindTime", description = "", printInSettings = false, color = false, timer = "improvedWhirlwind" },
+		{ variable = "$enrageTime", description = L["WarriorFuryBarTextVariable_enrageTime"], printInSettings = true, color = false, timer = "enrage", secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	}
 end
 
@@ -580,14 +581,14 @@ end
 ---@return table[]
 local function ProtectionBarTextValues()
 	return {
-		{ variable = "$ignorePainTime", description = L["WarriorProtectionBarTextVariable_ignorePainTime"], printInSettings = true, color = false },
+		{ variable = "$ignorePainTime", description = L["WarriorProtectionBarTextVariable_ignorePainTime"], printInSettings = true, color = false, timer = "ignorePain" },
 		-- Absorb pool has no source but the Cooldown Manager; the time above is snapshot-driven.
 		{ variable = "$ignorePainAbsorb", description = L["WarriorProtectionBarTextVariable_ignorePainAbsorb"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$shieldBlockTime", description = L["WarriorProtectionBarTextVariable_shieldBlockTime"], printInSettings = true, color = false },
+		{ variable = "$shieldBlockTime", description = L["WarriorProtectionBarTextVariable_shieldBlockTime"], printInSettings = true, color = false, timer = "shieldBlock" },
 		{ variable = "$shieldBlockCharges", description = L["WarriorProtectionBarTextVariable_shieldBlockCharges"], printInSettings = true, color = false, secret = true },
 		{ variable = "$shieldBlockMaxCharges", description = L["WarriorProtectionBarTextVariable_shieldBlockMaxCharges"], printInSettings = true, color = false, secret = true },
-		{ variable = "$voTime", description = L["WarriorProtectionBarTextVariable_voTime"], printInSettings = true, color = false },
-		{ variable = "$violentOutburstTime", description = "", printInSettings = false, color = false },
+		{ variable = "$voTime", description = L["WarriorProtectionBarTextVariable_voTime"], printInSettings = true, color = false, timer = "violentOutburst" },
+		{ variable = "$violentOutburstTime", description = "", printInSettings = false, color = false, timer = "violentOutburst" },
 	}
 end
 
@@ -626,11 +627,16 @@ TRB.Templates.Classes:DefineClass("warrior", {
 		},
 		buffs = { "bladestorm", "enrage", "improvedWhirlwind", "suddenDeath" },
 		barTextValues = FuryBarTextValues,
+		indicators = {
+			{ key = "zeroStackBackground", gate = "improvedWhirlwind" },
+			{ key = "enrage", buff = "enrage", gate = true },
+		},
 		thresholdSnowflakes = furySnowflakes,
 		secondary = {
 			resourceType = "WhirlwindCharges",
 			name = L["ResourceWarriorWhirlwind"],
 			frameName = "TwintopResourceBarFrame_Secondary",
+			colorTarget = "whirlwindBar",
 			maxNodes = 4,
 			buff = "improvedWhirlwind",
 			nodeLabels = { L["WhirlwindCharge1"], L["WhirlwindCharge2"], L["WhirlwindCharge3"], L["WhirlwindCharge4"] },
@@ -642,6 +648,7 @@ TRB.Templates.Classes:DefineClass("warrior", {
 				key = "enrage",
 				frameName = "TwintopResourceBarFrame_Enrage",
 				maxNodes = 1,
+				colorTarget = "enrageBar",
 				anchors = { { label = L["EnrageBar"], frame = "EnrageBar" } },
 			},
 		},
@@ -650,7 +657,11 @@ TRB.Templates.Classes:DefineClass("warrior", {
 		archetype = "rage",
 		spells = FillProtectionSpells,
 		icons = { "ignorePain", "impendingVictory", "shieldBlock", "slam", "suddenDeath", "violentOutburst" },
+		buffs = { "suddenDeath", "violentOutburst" },
 		barTextValues = ProtectionBarTextValues,
+		indicators = {
+			{ key = "violentOutburst", buff = "violentOutburst" },
+		},
 		tickProfiles = ProtectionTickProfiles,
 		thresholdSnowflakes = protectionSnowflakes,
 		bars = {
