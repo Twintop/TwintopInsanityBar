@@ -67,7 +67,7 @@ local function HolyBarTextValues()
 		{ variable = "$castingHolyPower", description = L["PaladinHolyBarTextVariable_castingHolyPower"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$holyPowerPlusCasting", description = L["PaladinHolyBarTextVariable_holyPowerPlusCasting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsPlusCasting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$divinePurposeTime", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
+		{ variable = "$divinePurposeTime", timer = "divinePurpose", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
 	}
 end
 
@@ -102,7 +102,7 @@ end
 ---@return table[]
 local function ProtectionBarTextValues()
 	return {
-		{ variable = "$divinePurposeTime", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
+		{ variable = "$divinePurposeTime", timer = "divinePurpose", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
 	}
 end
 
@@ -180,10 +180,10 @@ end
 ---@return table[]
 local function RetributionBarTextValues()
 	return {
-		{ variable = "$divinePurposeTime", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
-		{ variable = "$esTime", description = L["PaladinRetributionBarTextVariable_esTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$jjeTime", description = L["PaladinRetributionBarTextVariable_jjeTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$awTime", description = L["PaladinRetributionBarTextVariable_awTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$divinePurposeTime", timer = "divinePurpose", description = L["PaladinBarTextVariable_divinePurposeTime"], printInSettings = true, color = false },
+		{ variable = "$esTime", timer = "executionSentence", description = L["PaladinRetributionBarTextVariable_esTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$jjeTime", timer = "judgeJuryAndExecutioner", description = L["PaladinRetributionBarTextVariable_jjeTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$awTime", timer = "avengingWrath", description = L["PaladinRetributionBarTextVariable_awTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
 	}
 end
 
@@ -236,6 +236,7 @@ local holyPower = {
 	nodeLabels = { L["HolyPower1"], L["HolyPower2"], L["HolyPower3"], L["HolyPower4"], L["HolyPower5"] },
 	maxNodes = 5,
 	powerType = Enum.PowerType.HolyPower,
+	colorTarget = "holyPowerBar",
 	variable = "holyPower",
 	aliases = { "comboPoints" },
 	labels = { value = L["PaladinHolyBarTextVariable_holyPower"], max = L["PaladinHolyBarTextVariable_holyPowerMax"] },
@@ -262,7 +263,12 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		archetype = "mana",
 		spells = FillHolySpells,
 		icons = { "flashOfLight", "holyLight" },
+		buffs = { "divinePurpose" },
 		barTextValues = HolyBarTextValues,
+		indicators = {
+			{ key = "infusionOfLight", gate = { "infusionOfLight", "layingDownArms" } },
+			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt", "aurora" } },
+		},
 		secondary = holyPower,
 		audioCues = {
 			builtIns = {
@@ -279,7 +285,12 @@ TRB.Templates.Classes:DefineClass("paladin", {
 	protection = {
 		archetype = "mana",
 		spells = FillProtectionSpells,
+		buffs = { "divinePurpose" },
 		barTextValues = ProtectionBarTextValues,
+		indicators = {
+			{ key = "infusionOfLight", gate = true },
+			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt" } },
+		},
 		secondary = holyPower,
 		audioCues = { builtIns = { divinePurposeCue } },
 	},
@@ -291,7 +302,14 @@ TRB.Templates.Classes:DefineClass("paladin", {
 			{ spell = "judgeJuryAndExecutioner", names = { "jje", "judgeJuryAndExecutioner" } },
 			{ spell = "avengingWrath", names = { "aw", "avengingWrath" } },
 		},
+		buffs = { "divinePurpose", "executionSentence", "judgeJuryAndExecutioner", "avengingWrath" },
 		barTextValues = RetributionBarTextValues,
+		indicators = {
+			{ key = "avengingWrathEnd", buff = "avengingWrath", endOf = { key = "avengingWrath" }, gate = { "avengingWrath", "radiantGlory" } },
+			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt", "aurora" } },
+			{ key = "executionSentence", buff = "executionSentence" },
+			{ key = "avengingWrath", buff = "avengingWrath", gate = { "avengingWrath", "radiantGlory" } },
+		},
 		secondary = holyPower,
 		audioCues = {
 			builtIns = {
