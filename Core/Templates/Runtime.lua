@@ -802,7 +802,8 @@ function TRB.Templates.Runtime:Install(className)
 		local count = GetSecondaryCount(active, TRB.Data.snapshotData)
 		local max = TRB.Data.character.maxResource2 or active.spec.secondary.maxNodes
 		if lookupChanged(prevState, values[1], count) then
-			local text = tostring(count)
+			-- The count can be secret, which format takes.
+			local text = string.format("%s", count)
 			for i = 1, #values do
 				lookupLogic[values[i]], lookup[values[i]] = count, text
 			end

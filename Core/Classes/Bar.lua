@@ -1765,6 +1765,7 @@ function TRB.Classes.BarGroup:RebuildNodes(displayNodes, settings)
 
 	-- Show/hide nodes and set up textures
 	local frameLevel = TRB.Functions.Bar:GetBarFrameLevel("secondary")
+	local minMaxMode = TRB.Functions.Bar:GetSecondaryMinMaxMode()
 	for i = 1, displayNodes do
 		local node = self:GetNode(i)
 		if node then
@@ -1782,8 +1783,13 @@ function TRB.Classes.BarGroup:RebuildNodes(displayNodes, settings)
 				settings.textures.comboPointsBorder,
 				settings.textures.comboPointsBackground
 			)
-			node:SetMinMax(0, 1)
-			node:ApplyEndCap(settings.colors.comboPoints.endCap, settings.colors.comboPoints.border.color)
+			TRB.Functions.Bar:ApplySecondaryNodeMinMax(node, i, minMaxMode)
+			if minMaxMode == "stepped" then
+				-- A stepped count can be secret, so no node is known to be the last filled one
+				node:ApplyEndCap(nil)
+			else
+				node:ApplyEndCap(settings.colors.comboPoints.endCap, settings.colors.comboPoints.border.color)
+			end
 			node:SetBorderColor(settings.colors.comboPoints.border.color)
 			node:SetBackgroundColorFromString(settings.colors.comboPoints.background.color)
 			node:SetColor(settings.colors.comboPoints.base.color)
