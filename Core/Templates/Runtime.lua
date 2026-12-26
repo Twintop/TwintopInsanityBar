@@ -133,6 +133,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public defaultMax integer # its range before the client reports a maximum
 ---@field public target string? # what Color Indicators call it
 ---@field public variables TRB.Templates.ResourceVariables? # nil without bar text variables of its own
+---@field public aliasesResource boolean # whether $resource can stand for its variables
 ---@field public precisionKey string? # its `precision` setting
 ---@field public textColor string # its colors.text key
 ---@field public overcap TRB.Templates.SpecOvercap? # nil when its power can't overcap
@@ -288,6 +289,7 @@ local function NewPowerBar(spec, key, resource, bar)
 		defaultMax = resource ~= nil and resource.defaultMax or 1,
 		target = spec.barTargets[key],
 		variables = bar ~= nil and bar.variables or nil,
+		aliasesResource = bar ~= nil and bar.aliasesResource == true,
 		precisionKey = bar ~= nil and bar.variable or nil,
 		textColor = textColor ~= nil and textColor.key or "current",
 		overcap = overcap,
@@ -471,7 +473,8 @@ local function ResolveVariableUse(active, activeVars)
 	end
 	wipe(use.powers)
 	for _, bar in ipairs(active.powerBars) do
-		if bar.variables ~= nil and BarText:IsAnyInUse(activeVars, { bar.variables.value, bar.variables.max, bar.variables.percent }) then
+		if bar.variables ~= nil and (BarText:IsAnyInUse(activeVars, { bar.variables.value, bar.variables.max, bar.variables.percent })
+			or (bar.aliasesResource and BarText:IsAnyInUse(activeVars, { "$resource", "$resourceMax" }))) then
 			use.powers[#use.powers + 1] = bar
 		end
 	end

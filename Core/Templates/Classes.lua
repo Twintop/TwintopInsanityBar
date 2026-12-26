@@ -148,6 +148,7 @@ local L = TRB.Localization
 ---@field public powerToken string? # UNIT_POWER_UPDATE token of the power the runtime template fills it with, when that isn't the spec's own
 ---@field public variable string? # what that power's bar text variables start with, without the "$"
 ---@field public percent boolean? # false leaves the percent out of a power bar's bar text variables
+---@field public aliasesResource boolean? # its variables also refresh while the text uses $resource, which the class module copies from them
 ---@field public textColor TRB.Templates.BarTextColor? # without one its text takes the resource's
 ---@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil is its key and "Bar" for a power bar, and any other bar they can't color
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
