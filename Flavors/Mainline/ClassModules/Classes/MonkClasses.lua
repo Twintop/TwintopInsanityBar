@@ -196,7 +196,7 @@ local function BrewmasterBarTextValues()
 	return {
 		{ variable = "$stagger", description = L["MonkBrewmasterBarTextVariable_stagger"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
 		{ variable = "$staggerPercent", description = L["MonkBrewmasterBarTextVariable_staggerPercent"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$niuzaoTime", description = L["MonkBrewmasterBarTextVariable_niuzaoTime"], printInSettings = true, color = false },
+		{ variable = "$niuzaoTime", timer = "invokeNiuzao", description = L["MonkBrewmasterBarTextVariable_niuzaoTime"], printInSettings = true, color = false },
 		{ variable = "$purifyingBrewCharges", description = L["MonkBrewmasterBarTextVariable_purifyingBrewCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$purifyingBrewTime", description = L["MonkBrewmasterBarTextVariable_purifyingBrewTime"], printInSettings = true, color = false, secret = true },
 		{ variable = "$celestialBrewCharges", description = L["MonkBrewmasterBarTextVariable_celestialBrewCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
@@ -537,8 +537,8 @@ end
 ---@return table[]
 local function WindwalkerBarTextValues()
 	return {
-		{ variable = "$hitComboStacks", description = L["MonkWindwalkerBarTextVariable_hitComboStacks"], printInSettings = true, color = false },
-		{ variable = "$hitComboTime", description = L["MonkWindwalkerBarTextVariable_hitComboTime"], printInSettings = true, color = false },
+		{ variable = "$hitComboStacks", stacks = "hitCombo", description = L["MonkWindwalkerBarTextVariable_hitComboStacks"], printInSettings = true, color = false },
+		{ variable = "$hitComboTime", timer = "hitCombo", description = L["MonkWindwalkerBarTextVariable_hitComboTime"], printInSettings = true, color = false },
 	}
 end
 
@@ -642,6 +642,10 @@ TRB.Templates.Classes:DefineClass("monk", {
 		},
 		castingLabel = L["MonkBrewmasterBarTextVariable_casting"],
 		barTextValues = BrewmasterBarTextValues,
+		indicators = {
+			{ key = "invokeNiuzaoEnd", buff = "invokeNiuzao", endOf = { key = "invokeNiuzao" } },
+			{ key = "invokeNiuzao", buff = "invokeNiuzao" },
+		},
 		tickProfiles = BrewmasterTickProfiles,
 		thresholdSnowflakes = brewmasterSnowflakes,
 		bars = {
@@ -650,6 +654,7 @@ TRB.Templates.Classes:DefineClass("monk", {
 				frameName = "TwintopResourceBarFrame_Stagger",
 				maxNodes = 1,
 				resourceType = "Stagger",
+				colorTarget = "staggerBar",
 				anchors = { { label = L["Stagger"], frame = "ComboPoint_1" } },
 			},
 			{
@@ -677,6 +682,12 @@ TRB.Templates.Classes:DefineClass("monk", {
 		icons = {
 			{ spell = "heartOfTheJadeSerpent", names = { "hotjs" } },
 		},
+		buffs = { "vivaciousVivification", "sereneSurge" },
+		indicators = {
+			{ key = "vivaciousVivification", gate = { "vivaciousVivification", "sereneSurge" } },
+			{ key = "heartOfTheJadeSerpent", gate = false },
+			{ key = "heartOfTheJadeSerpentReady", gate = false },
+		},
 		tickProfiles = MistweaverTickProfiles,
 	},
 	windwalker = {
@@ -694,7 +705,14 @@ TRB.Templates.Classes:DefineClass("monk", {
 			{ spell = "spinningCraneKick", names = { "spinningCraneKick", "sck" } },
 			"strikeOfTheWindlord", "tigerPalm", "vivify",
 		},
+		buffs = { "danceOfChiJi", "heartOfTheJadeSerpent", "hitCombo" },
 		barTextValues = WindwalkerBarTextValues,
+		indicators = {
+			{ key = "heartOfTheJadeSerpentReady", gate = "heartOfTheJadeSerpent" },
+			{ key = "heartOfTheJadeSerpent", buff = "heartOfTheJadeSerpent" },
+			{ key = "danceOfChiJi", gate = { "danceOfChiJi", "revolvingWhirl" } },
+			{ key = "hitCombo", gate = "hitCombo" },
+		},
 		tickProfiles = WindwalkerTickProfiles,
 		thresholdSnowflakes = windwalkerSnowflakes,
 		secondary = {
@@ -703,6 +721,7 @@ TRB.Templates.Classes:DefineClass("monk", {
 			nodeLabels = { L["Chi1"], L["Chi2"], L["Chi3"], L["Chi4"], L["Chi5"], L["Chi6"] },
 			maxNodes = 5,
 			powerType = Enum.PowerType.Chi,
+			colorTarget = "chiBar",
 			variable = "chi",
 			aliases = { "comboPoints" },
 			labels = { value = L["MonkWindwalkerBarTextVariable_chi"], max = L["MonkWindwalkerBarTextVariable_chiMax"] },
