@@ -854,6 +854,23 @@ function TRB.Functions.BarText.LookupChanged(prevState, key, rawValue, color, is
 	return true
 end
 
+---Refreshes a variable that shows a plain number, if the bar text in use has it.
+---@param variable string
+---@param value number
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function TRB.Functions.BarText:RefreshNumber(variable, value, lookup, lookupLogic, prevState, activeVars)
+	if activeVars and not activeVars[variable] then
+		return
+	end
+	lookupLogic[variable] = value
+	if self.LookupChanged(prevState, variable, value) then
+		lookup[variable] = tostring(value)
+	end
+end
+
 ---Marks the lookup data as dirty so the next tick will refresh all lookup variables.
 ---This is very cheap (a single boolean write) and should be called from any event handler
 ---that changes data consumed by RefreshLookupData.

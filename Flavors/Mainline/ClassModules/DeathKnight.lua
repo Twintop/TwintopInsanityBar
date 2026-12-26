@@ -112,23 +112,6 @@ for _, spec in pairs(runtime.specs) do
 	spec.pass.colors.runesBarRegenerating, spec.pass.claimed.runesBarRegenerating = {}, {}
 end
 
----Refreshes a variable that shows a plain number, if the bar text in use has it.
----@param variable string
----@param value number
----@param lookup table
----@param lookupLogic table
----@param prevState table
----@param activeVars table?
-local function RefreshNumber(variable, value, lookup, lookupLogic, prevState, activeVars)
-	if activeVars and not activeVars[variable] then
-		return
-	end
-	lookupLogic[variable] = value
-	if lookupChanged(prevState, variable, value) then
-		lookup[variable] = tostring(value)
-	end
-end
-
 ---@param lookup table
 ---@param lookupLogic table
 ---@param prevState table
@@ -148,7 +131,7 @@ local function RefreshRuneLookupData(lookup, lookupLogic, prevState, activeVars)
 			lookupLogic[readyKey], lookup[readyKey] = runes[i].ready, ""
 		end
 	end
-	RefreshNumber("$runesReadyCount", TRB.Data.snapshotData.attributes.runesReadyCount or 0, lookup, lookupLogic, prevState, activeVars)
+	BarText:RefreshNumber("$runesReadyCount", TRB.Data.snapshotData.attributes.runesReadyCount or 0, lookup, lookupLogic, prevState, activeVars)
 end
 runtime.RefreshClassLookupData = RefreshRuneLookupData
 
@@ -377,7 +360,7 @@ function blood.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars
 		local stacks = attributes.boneShieldStacks
 		lookupLogic["$boneShieldStacks"], lookup["$boneShieldStacks"] = stacks, string.format("%s", stacks)
 	end
-	RefreshNumber("$boneShieldStacksMax", TRB.Data.character.maxBoneShield, lookup, lookupLogic, prevState, activeVars)
+	BarText:RefreshNumber("$boneShieldStacksMax", TRB.Data.character.maxBoneShield, lookup, lookupLogic, prevState, activeVars)
 	if not activeVars or activeVars["$boneShieldTime"] then
 		RefreshTrackedTime("$boneShieldTime", boneShieldBuff, lookup, lookupLogic, prevState)
 	end
@@ -392,7 +375,7 @@ function blood.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars
 			lookup["$coagulatingBloodStacks"] = text
 		end
 	end
-	RefreshNumber("$coagulatingBloodStacksMax", GetMaxCoagulatingBlood(TRB.Data.settings.deathknight.blood), lookup, lookupLogic, prevState, activeVars)
+	BarText:RefreshNumber("$coagulatingBloodStacksMax", GetMaxCoagulatingBlood(TRB.Data.settings.deathknight.blood), lookup, lookupLogic, prevState, activeVars)
 end
 
 ---Draws Bone Shield, where the count can be secret: each node gets all of it, and its own range fills it.
