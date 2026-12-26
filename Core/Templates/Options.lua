@@ -444,12 +444,14 @@ end
 local function BuildIndicatorColorsPanel(context, parent, controls, settings, yCoord)
 	local spec = context.spec
 	local indicatorDefs, endOfConfigs, stacksConfigs = {}, {}, {}
+	local gradientDefs = secretValues and {} or indicatorDefs
 	if spec.stealth then
 		indicatorDefs[1] = { key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] }
 	end
 	for _, indicator in ipairs(spec.indicators or {}) do
 		if indicator.label ~= nil then
-			indicatorDefs[#indicatorDefs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
+			local defs = indicator.isGradient and gradientDefs or indicatorDefs
+			defs[#defs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
 		end
 		local endOf, minStacks = indicator.endOf, indicator.minStacks
 		if endOf ~= nil then
@@ -473,11 +475,10 @@ local function BuildIndicatorColorsPanel(context, parent, controls, settings, yC
 			}
 		end
 	end
-	local overcapDefs = secretValues and {} or indicatorDefs
 	for _, overcap in ipairs(spec.overcaps) do
 		local labels = overcap.archetype.overcap --[[@as TRB.Templates.ArchetypeOvercap]]
 		local onlyBar = overcap.barKey ~= "primary"
-		overcapDefs[#overcapDefs + 1] = {
+		gradientDefs[#gradientDefs + 1] = {
 			key = overcap.indicator,
 			label = labels.indicatorLabel,
 			tooltip = labels.indicatorTooltip,
@@ -513,7 +514,7 @@ local function BuildIndicatorColorsPanel(context, parent, controls, settings, yC
 
 	yCoord = OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, settings, context.classId, context.specId, yCoord, {
 		indicatorDefs = indicatorDefs,
-		gradientDefs = secretValues and overcapDefs or nil,
+		gradientDefs = secretValues and gradientDefs or nil,
 		barTargetDefs = barTargetDefs,
 		ddNamePrefix = "TwintopResourceBar_" .. context.namePrefix,
 		endOfConfigs = #endOfConfigs > 0 and endOfConfigs or nil,

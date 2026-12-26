@@ -260,6 +260,7 @@ local L = TRB.Localization
 ---@field public minStacks TRB.Templates.SpecIndicatorMinStacks? # gives the row a configuration section for how many stacks it takes
 ---@field public startsOff boolean? # listed, but turned off by default
 ---@field public startsRemoved boolean? # left out of the list until added from the Add Built-in menu
+---@field public isGradient boolean? # with secret values its colors follow a curve along a power, which the class module draws
 ---@field public copies TRB.Templates.SpecIndicatorCopy[]? # default rows that follow this built-in too, listed after it
 
 ---A default row that follows a built-in under a key of its own, such as its Not Active counterpart.
