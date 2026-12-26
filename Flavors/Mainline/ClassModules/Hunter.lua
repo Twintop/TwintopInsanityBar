@@ -77,7 +77,7 @@ end
 ---@return boolean?
 function beastMastery.IsFlashing(pass)
 	local spells = pass.spells --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells]]
-	return spells.bestialWrath:IsUsable()
+	return TRB.Data.character.inCombat and spells.bestialWrath:IsUsable()
 end
 
 

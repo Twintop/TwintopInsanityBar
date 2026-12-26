@@ -1073,7 +1073,7 @@ function TRB.Templates.Runtime:Install(className)
 		local isFlashing = active.IsFlashing
 		if isFlashing ~= nil then
 			local barColors = pass.specSettings.colors.bar
-			if barColors.flashEnabled and TRB.Data.character.inCombat and isFlashing(pass) then
+			if barColors.flashEnabled and isFlashing(pass) then
 				Bar:PulsePrimaryBar(pass.barGroups, barColors)
 			else
 				Bar:ClearPrimaryPulse(pass.barGroups)
