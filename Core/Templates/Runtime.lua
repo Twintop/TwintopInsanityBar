@@ -1075,14 +1075,14 @@ function TRB.Templates.Runtime:Install(className)
 	local function UpdateSecondaryBar(active, pass, current)
 		local group, target = pass.barGroups.secondary, active.secondaryTarget
 		local secondary = active.spec.secondary --[[@as TRB.Templates.ArchetypeSecondary]]
-		local specSettings = pass.specSettings
-		local ownColors = GetSecondaryColors(active, specSettings)
 		local max = TRB.Data.character.maxResource2 or secondary.maxNodes
 		local chargedColor = secondary.chargedColor
 		local charged = chargedColor ~= nil and TRB.Functions.Castbar:GetChargedPoints() or nil
 		if Bar:IsGroupHeld(group, max, current, charged) then
 			return
 		end
+		local specSettings = pass.specSettings
+		local ownColors = GetSecondaryColors(active, specSettings)
 		-- An element an indicator owns keeps the indicator's color over the per-point colors.
 		local colors, claimed = pass.colors[target], pass.claimed[target]
 		local gradientTargets = Color:GetResolvedGradients(target)
