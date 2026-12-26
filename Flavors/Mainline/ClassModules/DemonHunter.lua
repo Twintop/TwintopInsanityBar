@@ -236,7 +236,8 @@ function vengeance.PaintSecondary(pass, soulFragments)
 	for x = 1, max do
 		local node = group:GetNode(x)
 		local fill = not isFillClaimed and Bar:GetPlaceFill(ownColors, x, max) or colors.bar
-		Bar:SetBarNodeValue(pass.settings, nodeKeys.soulFragment[x], node, soulFragments)
+		-- Its place as the maximum, as a plain count is scaled to the node's range.
+		Bar:SetBarNodeValue(pass.settings, nodeKeys.soulFragment[x], node, soulFragments, x)
 		Bar:PaintCurvedNode(node, "soulFragmentsBar", fill, colors.border, colors.background, nil, borderCurve, backgroundCurve, TRB.Data.resource)
 	end
 	Bar:HoldCount(group, max, soulFragments)

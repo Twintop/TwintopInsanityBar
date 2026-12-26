@@ -365,7 +365,8 @@ function blood.barPainters.boneShield(pass, group)
 				fill = ownColors.ossuary
 			end
 		end
-		Bar:SetBarNodeValue(pass.settings, nodeKeys.boneShield[x], node, stacks)
+		-- Its place as the maximum, as a plain count is scaled to the node's range.
+		Bar:SetBarNodeValue(pass.settings, nodeKeys.boneShield[x], node, stacks, x)
 		Bar:PaintCurvedNode(node, "boneShield", fill, colors.border, colors.background, nil, borderCurve, backgroundCurve, TRB.Data.resource)
 	end
 	Bar:HoldCount(group, max, stacks, ossuaryStacks)

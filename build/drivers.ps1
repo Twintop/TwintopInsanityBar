@@ -104,9 +104,9 @@
 	and Skyriding bars exactly when it has to; it runs once per class.
 	buff-rest checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone
 	never differs from resetting it on every read; it runs once per flavor.
-	secret-counts checks that a custom threshold line on a bar whose count the client keeps secret in combat, and its icon,
-	look the same in combat and out of it, which bars show such a count, and that Vengeance's saved Soul Fragments lines
-	keep the color they had in combat; it runs once per class.
+	secret-counts checks that a bar whose count the client keeps secret in combat fills as far in combat as out of it, that a
+	custom threshold line on it, and its icon, look the same in both, which bars show such a count, and that Vengeance's
+	saved Soul Fragments lines keep the color they had in combat; it runs once per class.
 	old-settings checks that settings from old versions go through every migration without an error and keep their values; it
 	runs once per flavor.
 	failed-load checks that an error while the settings load costs none of them: nothing runs after it, the logout gives the

@@ -1,4 +1,4 @@
--- Checks custom threshold lines on the bars whose count the client tells plainly out of combat and keeps secret in it (harness/README.md).
+-- Checks the bars whose count the client tells plainly out of combat and keeps secret in it, and the custom lines on them (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 local watch = desktop.require("drivers.watch")
@@ -8,6 +8,8 @@ local hooks = {}
 local COUNT, LINE = 3, 2
 local STATIC_COLOR = "FF336699"
 local world = { now = 5000, isSecret = false }
+-- The range each node was last given, as the stubs' status bars don't keep one.
+local ranges = {}
 
 -- Secrets still compare as the numbers they are, so only code that asks about one treats it as one.
 local SECRET = COUNT + 0.000123
@@ -32,6 +34,12 @@ end
 function hooks.afterLoad(ctx)
 	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
 	ctx.TRB.Functions.News.Init = function() end
+	local BarNode = ctx.TRB.Classes.BarNode
+	local setMinMax = BarNode.SetMinMax
+	BarNode.SetMinMax = function(self, min, max, ...)
+		ranges[self] = { min, max }
+		return setMinMax(self, min, max, ...)
+	end
 	-- Every buff the Cooldown Manager is asked about has the count as its stacks.
 	local cdm = ctx.TRB.Functions.CooldownManager
 	local resolve, read = cdm.ResolveTrackedSpellId, cdm.Read
@@ -157,14 +165,29 @@ function hooks.afterEvents(ctx)
 				end
 				return looks
 			end
+			---@return string # How full each node of the listed bars is, in percent
+			local function Fills()
+				local fills = {}
+				for name in (expected[label] or ""):gmatch("%S+") do
+					local group = TRB.Frames.barGroups[name]
+					for x = 1, group.nodeCount do
+						local node = group:GetNode(x)
+						local min, max = ranges[node][1], ranges[node][2]
+						fills[#fills + 1] = ("%s %d: %.0f"):format(name, x, math.min(math.max((node.frame:GetValue() - min) / (max - min), 0), 1) * 100)
+					end
+				end
+				return table.concat(fills, ", ")
+			end
 			Settings:GetEditEpoch()
 			-- Some bars only show, and draw their lines, once the first of these has.
 			Update(false)
 			Update(false)
 			local plain = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
+			local plainFills = Fills()
 			wipe(counted)
 			Update(true)
 			local secret = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
+			local secretFills = Fills()
 
 			local names, undrawn, changed, wrongStatic = {}, {}, {}, {}
 			for name, group in pairs(TRB.Frames.barGroups) do
@@ -194,6 +217,7 @@ function hooks.afterEvents(ctx)
 			end
 			table.sort(changed)
 			check(label .. ": the bars that show a secret count are the ones listed", table.concat(names, " ") == (expected[label] or ""), table.concat(names, " "))
+			check(label .. ": each of them fills as far with a plain count as with a secret one", plainFills == secretFills, plainFills .. " against " .. secretFills)
 			check(label .. ": each of them shows its custom lines", #undrawn == 0, table.concat(undrawn, ", "))
 			check(label .. ": each of them draws a Static line in its color", #wrongStatic == 0, table.concat(wrongStatic, "; "))
 			check(label .. ": a custom line and its icon keep their look as a count turns secret", #changed == 0, table.concat(changed, "; "))
