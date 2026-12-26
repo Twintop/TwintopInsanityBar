@@ -241,6 +241,8 @@ end
 ---@type TRB.Templates.ArchetypeSecondary
 local runes = {
 	resourceType = "Runes",
+	powerType = Enum.PowerType.Runes,
+	colorTarget = "runesBar",
 	name = L["ResourceRunes"],
 	nodeLabels = { L["Rune1"], L["Rune2"], L["Rune3"], L["Rune4"], L["Rune5"], L["Rune6"] },
 	maxNodes = 6,
@@ -248,12 +250,19 @@ local runes = {
 	descriptor = { thresholdValueAttribute = "runesReadyCount" },
 }
 
+-- Built-in Color Indicators that more than one spec has.
+---@type TRB.Templates.SpecIndicator
+local runeRegenOvercap = { key = "runeRegenOvercap", gate = true }
+---@type TRB.Templates.SpecIndicator
+local vampiricStrike = { key = "vampiricStrike", gate = "vampiricStrike" }
+
 TRB.Templates.Classes:DefineClass("deathknight", {
 	blood = {
 		archetype = "runicPower",
 		spells = FillBloodSpells,
 		icons = { "boneShield", "coagulatingBlood" },
 		barTextValues = BloodBarTextValues,
+		indicators = { runeRegenOvercap, vampiricStrike },
 		secondary = runes,
 		bars = {
 			{
@@ -261,6 +270,7 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 				frameName = "TwintopResourceBarFrame_BoneShield",
 				maxNodes = 12,
 				resourceType = "BoneShield",
+				colorTarget = "boneShield",
 				nodeLabels = {
 					L["BoneShield1"], L["BoneShield2"], L["BoneShield3"], L["BoneShield4"], L["BoneShield5"], L["BoneShield6"],
 					L["BoneShield7"], L["BoneShield8"], L["BoneShield9"], L["BoneShield10"], L["BoneShield11"], L["BoneShield12"],
@@ -272,6 +282,7 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 				frameName = "TwintopResourceBarFrame_CoagulatingBlood",
 				maxNodes = 1,
 				resourceType = "CoagulatingBlood",
+				colorTarget = "coagulatingBlood",
 				anchors = { { label = L["CoagulatingBloodBar"], frame = "CoagulatingBloodBar" } },
 			},
 		},
@@ -281,13 +292,16 @@ TRB.Templates.Classes:DefineClass("deathknight", {
 		archetype = "runicPower",
 		spells = FillFrostSpells,
 		barTextValues = FrostBarTextValues,
+		indicators = { runeRegenOvercap },
 		secondary = runes,
 	},
 	unholy = {
 		archetype = "runicPower",
 		spells = FillUnholySpells,
 		icons = { "runicCorruption" },
+		buffs = { "runicCorruption" },
 		barTextValues = UnholyBarTextValues,
+		indicators = { runeRegenOvercap, { key = "runicCorruption", buff = "runicCorruption", gate = true }, vampiricStrike },
 		secondary = runes,
 		descriptor = { pet = { power = "ENERGY" } },
 	},
