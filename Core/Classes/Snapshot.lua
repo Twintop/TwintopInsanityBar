@@ -2104,6 +2104,10 @@ function TRB.Classes.SnapshotCasting:SnapshotKnownSpell(spell, amount)
 	-- Adding 0 keeps a free cast's negated cost from reading as -0.
 	self.resourceRaw, self.resourceFinal = amount, amount + 0
 	self.spellId, self.icon = spell.id, spell.icon
+	if self.costSpell ~= spell then
+		-- Left by an earlier cast whose end was never heard; RefreshCost would price this one with it.
+		self.costSpell = nil
+	end
 end
 
 ---Reads a hardcast's cost and remembers the spell so RefreshCost can re-price it before it is spent.
