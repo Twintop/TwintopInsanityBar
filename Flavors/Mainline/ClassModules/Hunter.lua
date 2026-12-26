@@ -14,11 +14,7 @@ local beastMastery, marksmanship, survival = runtime.specs.beastMastery, runtime
 local function SnapshotCast(spell, bonus)
 	local casting = TRB.Data.snapshotData.casting --[[@as TRB.Classes.SnapshotCasting]]
 	local generated = (spell.resource or 0) + (bonus or 0)
-	casting.startTime = GetTime()
-	casting.resourceRaw = generated > 0 and generated or casting:ReadCastCost(spell)
-	casting.resourceFinal = casting.resourceRaw
-	casting.spellId = spell.id
-	casting.icon = spell.icon
+	casting:SnapshotKnownSpell(spell, generated > 0 and generated or casting:ReadCastCost(spell))
 end
 
 ---Snapshots the pet spells every specialization casts.

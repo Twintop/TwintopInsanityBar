@@ -2096,6 +2096,16 @@ function TRB.Classes.SnapshotCasting:Reset()
 	self.costDontReturnLastNonZero = nil
 end
 
+---Takes on a cast that has just begun, for the casting overlay and $casting.
+---@param spell TRB.Classes.SpellBase
+---@param amount number # what it generates, or its cost as a negative amount
+function TRB.Classes.SnapshotCasting:SnapshotKnownSpell(spell, amount)
+	self.startTime = GetTime()
+	-- Adding 0 keeps a free cast's negated cost from reading as -0.
+	self.resourceRaw, self.resourceFinal = amount, amount + 0
+	self.spellId, self.icon = spell.id, spell.icon
+end
+
 ---Reads a hardcast's cost and remembers the spell so RefreshCost can re-price it before it is spent.
 ---@param spell TRB.Classes.SpellBase|table
 ---@param dontReturnLastNonZero boolean?
