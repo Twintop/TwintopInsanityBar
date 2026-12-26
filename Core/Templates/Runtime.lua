@@ -76,6 +76,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public RefreshThresholdState fun(state: TRB.Classes.ThresholdState, pass: TRB.Templates.BarPass)? # what the spec's threshold snowflakes read
 ---@field public IsFlashing fun(pass: TRB.Templates.BarPass): boolean? # whether the resource bar's flash, when it's turned on, applies
 ---@field public ColorResourceBar fun(pass: TRB.Templates.BarPass, node: TRB.Classes.BarNode, colors: table)? # colors the resource bar in place of the template
+---@field public IsOvercapPaused fun(barKey: string): boolean? # whether the overcap colors of a bar and its text rest right now, besides in stealth
 ---@field public GetSecondaryCount fun(snapshotData: TRB.Classes.SnapshotData): integer # how many of the secondary bar's nodes are filled, when neither its power nor its buff says
 ---@field public GetCounterValue fun(snapshotData: TRB.Classes.SnapshotData): number # what the secondary bar's sounds go by, when it isn't the number of filled nodes
 ---@field public GetNodeFill fun(ownColors: table, place: integer, max: integer): table? # a filled secondary node's own color by its place, in place of Penultimate and Final; nil is the bar's
@@ -759,6 +760,15 @@ function TRB.Templates.Runtime:Install(className)
 		return max ~= nil and max > 0 and current >= Color:GetOvercapThreshold(overcap, max)
 	end
 
+	---Whether a bar's overcap colors, and its text's, rest right now.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param isStealthed boolean
+	---@return boolean
+	local function IsOvercapPaused(active, bar, isStealthed)
+		return (bar.pausesInStealth and isStealthed) or (active.IsOvercapPaused ~= nil and active.IsOvercapPaused(bar.key) == true)
+	end
+
 	---Whether the character has the ability a threshold line is for.
 	---@param spell TRB.Classes.SpellThreshold
 	---@return boolean?
@@ -834,7 +844,7 @@ function TRB.Templates.Runtime:Install(className)
 		if overThreshold ~= nil and overThreshold.enabled and IsOverThreshold(active, bar, settings) then
 			color = Color:GetResolvedTextColor(overcap.overThresholdText, overThreshold.color, key)
 		end
-		if overcapped == nil or not overcapped.enabled or (bar.pausesInStealth and character.isStealthed == true) then
+		if overcapped == nil or not overcapped.enabled or IsOvercapPaused(active, bar, character.isStealthed == true) then
 			return color, color, false
 		end
 
@@ -1135,7 +1145,7 @@ function TRB.Templates.Runtime:Install(className)
 		for i = 1, #overcapBars do
 			local bar = overcapBars[i]
 			-- Overcap's combat gate is its Only In Combat modifier.
-			conditions[bar.overcap.indicator] = not (bar.pausesInStealth and pass.isStealthed) and (secretValues or IsOvercapped(bar, specSettings))
+			conditions[bar.overcap.indicator] = not IsOvercapPaused(active, bar, pass.isStealthed) and (secretValues or IsOvercapped(bar, specSettings))
 		end
 		local indicators = active.indicators
 		for i = 1, #indicators do
@@ -1313,15 +1323,16 @@ function TRB.Templates.Runtime:Install(className)
 	---@param bar TRB.Templates.PowerBar
 	---@param pass TRB.Templates.BarPass
 	---@param node TRB.Classes.BarNode
+	---@param isPaused boolean # whether its overcap colors rest
 	---@param max number? # its maximum; nil when that is secret
 	---@return boolean followsOwnPower # its colors step at its own power alone
-	local function ColorPowerBar(active, bar, pass, node, max)
+	local function ColorPowerBar(active, bar, pass, node, isPaused, max)
 		local target, specSettings = bar.target, pass.specSettings
 		if target == nil then
 			return true
 		end
 		local colors, own = pass.colors[target], bar.ownGradients
-		if not secretValues or max == nil or bar.overcap == nil or (bar.pausesInStealth and pass.isStealthed)
+		if not secretValues or max == nil or bar.overcap == nil or isPaused
 			or next(Color:ResolveGradientTargets(specSettings.colors.shared, bar.ownConditions, target, own)) == nil then
 			Color:ApplyNodeGradientColors(node, target, colors, Color:GetResolvedGradients(target), active.spec.archetype.powerType, specSettings.overcap)
 			return false
@@ -1343,8 +1354,9 @@ function TRB.Templates.Runtime:Install(className)
 	---@param pass TRB.Templates.BarPass
 	---@param node TRB.Classes.BarNode
 	---@param power TRB.Classes.AdditionalPowerValues
+	---@param isPaused boolean # whether its overcap colors rest
 	---@return boolean followsOwnPower # its colors step at its own power alone
-	local function DrawPowerBar(active, bar, pass, node, power)
+	local function DrawPowerBar(active, bar, pass, node, power, isPaused)
 		local key, max, barMax = bar.key, power.max, power.max
 		local isSecret = issecretvalue(max)
 		if not isSecret then
@@ -1359,7 +1371,7 @@ function TRB.Templates.Runtime:Install(className)
 			node:SetMinMax(0, barMax)
 		end
 		Bar:SetBarNodeValue(pass.settings, key, node, power.current, barMax)
-		return ColorPowerBar(active, bar, pass, node, not isSecret and max or nil)
+		return ColorPowerBar(active, bar, pass, node, isPaused, not isSecret and max or nil)
 	end
 
 	---Updates a power bar, whose value and colors stand until its power, its settings, or an indicator changes.
@@ -1373,11 +1385,11 @@ function TRB.Templates.Runtime:Install(className)
 			return
 		end
 		local power = Character:GetAdditionalPowerValues(bar.token --[[@as string]])
-		-- Stealth and combat decide its own Overcap gradients.
-		local version, isStealthed, inCombat = power.version, pass.isStealthed, TRB.Data.character.inCombat
-		if not Bar:IsGroupHeld(group, 1, version, isStealthed, inCombat) then
-			local followsOwnPower = DrawPowerBar(active, bar, pass, node, power)
-			Bar:HoldGroup(group, 1, version, isStealthed, inCombat)
+		-- Combat decides its own Overcap gradients too.
+		local version, isPaused, inCombat = power.version, IsOvercapPaused(active, bar, pass.isStealthed), TRB.Data.character.inCombat
+		if not Bar:IsGroupHeld(group, 1, version, isPaused, inCombat) then
+			local followsOwnPower = DrawPowerBar(active, bar, pass, node, power, isPaused)
+			Bar:HoldGroup(group, 1, version, isPaused, inCombat)
 			if followsOwnPower then
 				-- The version covers its own power, so another power's event doesn't have to end the hold.
 				group.hold.power = nil
