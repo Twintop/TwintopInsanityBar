@@ -8,9 +8,16 @@ TRB.Functions = TRB.Functions or {}
 local FORM_CONDITIONS = TRB.Classes.SpecDescriptor:GetFormConditions()
 -- Hard-hide form conditions that stay with a specialization's bar, so Global Options and presets only ever add to them.
 local OWN_FORM_KEYS = {}
+-- displayBar flags that only settings from before that still have.
+local OLD_FORM_FLAGS = {}
 for _, group in ipairs(TRB.Classes.SpecDescriptor:GetFormConditionGroups()) do
-	for _, key in ipairs(group.staysWithBar and group.keys or {}) do
-		OWN_FORM_KEYS[key] = true
+	if group.staysWithBar then
+		for _, key in ipairs(group.keys) do
+			OWN_FORM_KEYS[key] = true
+		end
+		for _, flag in ipairs(group.oldFlags or {}) do
+			OLD_FORM_FLAGS[flag] = true
+		end
 	end
 end
 
@@ -626,19 +633,32 @@ function TRB.Functions.BarVisibility:UnlinkPreset(presetId)
 	end)
 end
 
+---Whether a specialization's form conditions stay with its bars, so that a preset can match whatever forms they hide in.
+---@param displayBar table # The specialization's
+---@return boolean
+function TRB.Functions.BarVisibility:KeepsFormConditions(displayBar)
+	for flag in pairs(OLD_FORM_FLAGS) do
+		if displayBar[flag] ~= nil then
+			return false
+		end
+	end
+	return true
+end
+
 ---Which preset an imported entry keeps: its own, only while the presets it will read hold that preset with the entry's
 ---values. Otherwise nil, so the bar shows its own values, which are what the exporter's bar showed.
 ---@param entry table # The entry as imported, a specialization's
 ---@param key string # Its displayBar key
 ---@param presets table<string, table>? # The presets the entry will read
+---@param displayBar table # The specialization's
 ---@return string?
-function TRB.Functions.BarVisibility:GetImportedPresetId(entry, key, presets)
+function TRB.Functions.BarVisibility:GetImportedPresetId(entry, key, presets, displayBar)
 	local preset = entry.presetId ~= nil and presets ~= nil and presets[entry.presetId] or nil
 	if type(preset) ~= "table" then
 		return nil
 	end
-	local profileKey = self:GetProfileKeyForBar(key)
-	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey, true) ~= self:GetPresetSignature(entry, profileKey, true) then
+	local profileKey, keepsForms = self:GetProfileKeyForBar(key), self:KeepsFormConditions(displayBar)
+	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey, keepsForms) ~= self:GetPresetSignature(entry, profileKey, keepsForms) then
 		return nil
 	end
 	return entry.presetId
@@ -653,7 +673,7 @@ function TRB.Functions.BarVisibility:SettleImportedPresetLinks(piece, presets)
 	end
 	for key, entry in pairs(piece.displayBar) do
 		if type(entry) == "table" then
-			entry.presetId = self:GetImportedPresetId(entry, key, presets)
+			entry.presetId = self:GetImportedPresetId(entry, key, presets, piece.displayBar)
 		end
 	end
 end

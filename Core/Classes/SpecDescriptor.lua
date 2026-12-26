@@ -132,6 +132,7 @@ end
 ---@field keys string[]
 ---@field conditions TRB.Classes.SpecDescriptor.FormCondition[]
 ---@field staysWithBar boolean # From `conditionsStayWithBar`
+---@field oldFlags string[]? # From `exportDisplayBarKeys`; with `staysWithBar`, only settings from before that have them
 
 -- Built on first use, after the Classes stage has declared every descriptor.
 ---@type TRB.Classes.SpecDescriptor.FormConditionGroup[]?
@@ -150,7 +151,7 @@ function TRB.Classes.SpecDescriptor:GetFormConditionGroups()
 			for _, specEntry in ipairs(classEntry.specs) do
 				local forms = specEntry.descriptor and specEntry.descriptor.forms
 				if forms ~= nil and forms.visibilityConditions ~= nil then
-					local group = { classId = classEntry.classId, title = forms.visibilityGroupTitle, keys = {}, conditions = forms.visibilityConditions, staysWithBar = forms.conditionsStayWithBar == true }
+					local group = { classId = classEntry.classId, title = forms.visibilityGroupTitle, keys = {}, conditions = forms.visibilityConditions, staysWithBar = forms.conditionsStayWithBar == true, oldFlags = forms.exportDisplayBarKeys }
 					for _, condition in ipairs(forms.visibilityConditions) do
 						table.insert(group.keys, condition.key)
 						if not seen[condition.key] then

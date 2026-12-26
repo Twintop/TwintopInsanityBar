@@ -530,6 +530,7 @@ local function LinkVisibilityPresets(settings, includeCore, classFilter)
 		if type(displayBar) ~= "table" or displayBar.presetAutoLink == true then
 			return
 		end
+		isSpec = isSpec and barVisibility:KeepsFormConditions(displayBar)
 		for key, entry in pairs(displayBar) do
 			if type(entry) == "table" and entry.presetId == nil then
 				local profileKey = barVisibility:GetProfileKeyForBar(key)
