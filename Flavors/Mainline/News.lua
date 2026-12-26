@@ -12,7 +12,7 @@ TRB.Flavor.newsContent = [====[
 ## General
 ### Bar Text
 
-- List the Bone Shield, Coagulating Blood, Runic Corruption, Ebon Might, Fire Blast, Power Word: Radiance, Holy Word, and Lightweaver variables under Resources instead of Abilities.
+- [#1111](#1111) List the Bone Shield, Coagulating Blood, Runic Corruption, and Ebon Might variables, and the charges or stacks of Fire Blast, Power Word: Radiance, Holy Words, and Lightweaver, under Resources instead of Abilities.
 
 ### Thresholds
 
