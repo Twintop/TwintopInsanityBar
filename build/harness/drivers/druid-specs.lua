@@ -218,6 +218,39 @@ function hooks.afterEvents(ctx)
 		stubs.fireEvents("PLAYER_DEAD", ctx.addonName)
 	end
 
+	-- Without the setting, the options don't offer it.
+	local withoutSetting = {}
+	for specName, piece in pairs(TRB.Data.settings.druid) do
+		for _, barKey in pairs(TRB.Functions.Character:GetSpecRegistryEntry("druid_" .. specName).descriptor.inPlaceBars) do
+			if piece.bars[barKey].inPlace ~= false then
+				withoutSetting[#withoutSetting + 1] = specName .. " " .. barKey
+			end
+		end
+	end
+	same("A new install offers the resource bar's place to the bar of every form, turned off", table.concat(withoutSetting, ", "), "")
+
+	-- What the resource bar is called where other bars can take its place, and what its text shows.
+	local L = TRB.Localization
+	local texts, names, percents = {}, {}, {}
+	for specId, specName in ipairs({ "balance", "feral", "guardian", "restoration" }) do
+		local piece = TRB.Data.settings.druid[specName]
+		local anchors = TRB.Classes.SpecDescriptor:GetByKey("druid_" .. specName).barTextAnchorFrames.primary or { {} }
+		for _, entry in ipairs(piece.displayText.barText) do
+			if entry.position.relativeToFrame == anchors[1].frame and not entry.text:find("{", 1, true) then
+				texts[#texts + 1] = anchors[1].frame .. " " .. entry.text
+			end
+		end
+		names[#names + 1] = Bar:GetBarDisplayName("primary", 11, specId) == L["AnchorBarPrimary"] and "own" or "power"
+		for _, target in ipairs(Threshold:GetCustomThresholdBarTargets(piece, 11, specId)) do
+			if target.barKey == "formMana" then
+				percents[#percents + 1] = tostring(target.isPercent)
+			end
+		end
+	end
+	same("A new install's text for the resource is on the bar by its own name and shows that power", table.concat(texts, ", "), "AstralPowerBar $astralPower, EnergyBar $energy, RageBar $rage, ManaBar $manaPercent%, ManaBar $mana")
+	same("The options don't name the resource bar after one power", table.concat(names, " "), "own own own own")
+	same("A custom line on the caster forms' Mana bar is a percent", table.concat(percents, " "), "true true true")
+
 	-- Balance.
 	Switch(BALANCE, MOONKIN)
 	local casting = TRB.Data.snapshotData.casting
@@ -346,6 +379,17 @@ function hooks.afterEvents(ctx)
 		return "nowhere"
 	end
 	same("Balance's $resource is the power of the form", Resources(), "$energy $rage $astralPower $mana")
+	---What $resource and its maximum are while the text has nothing else.
+	local function ResourceAlone(formId, token, value)
+		Shift(formId)
+		SetPower(token, value)
+		local inUse = TRB.Data.activeVariables
+		TRB.Data.activeVariables = { ["$resource"] = true, ["$resourceMax"] = true }
+		TRB.Functions.RefreshLookupData(true)
+		TRB.Data.activeVariables = inUse
+		return tostring(TRB.Data.lookupLogic["$resource"]) .. "/" .. tostring(TRB.Data.lookupLogic["$resourceMax"])
+	end
+	same("also when no other text needs that power", ResourceAlone(CAT, "ENERGY", 41) .. " " .. ResourceAlone(BEAR, "RAGE", 23) .. " " .. ResourceAlone(nil, "MANA", 640), "41/100 23/100 640/1000")
 	settings.displayBar.mana.neverShow = false
 	TRB.Functions.BarVisibility:MarkDirty()
 	same("In Moonkin Form text on the Mana bar goes to that form's", Anchored("ManaBar", MOONKIN), "mana1 shown")
@@ -746,6 +790,21 @@ function hooks.afterEvents(ctx)
 	Overlay(true, spells.clearcasting.id)
 	Tick()
 	same("and does again once it is on", Met("clearcasting"), "clearcasting")
+
+	-- The options list Max Bite and each bar's Overcap, whose colors step along a power, apart from the others.
+	local gradients = {}
+	local Indicators, Tabs = TRB.Functions.OptionsUi.Indicators, TRB.Functions.OptionsUi.Tabs
+	local GenerateIndicatorColorsPanel = Indicators.GenerateIndicatorColorsPanel
+	function Indicators:GenerateIndicatorColorsPanel(parent, controls, spec, classId, specId, yCoord, config)
+		for _, def in ipairs(config.gradientDefs or {}) do
+			gradients[#gradients + 1] = def.key
+		end
+		return GenerateIndicatorColorsPanel(self, parent, controls, spec, classId, specId, yCoord, config)
+	end
+	TRB.Details.addonData.optionsPanelFinished = true
+	TRB.Options:ConstructOptionsPanel()
+	Tabs:EnsureTabConstructed(Tabs.sectionedPanels.DRUID_feral, "indicatorColors")
+	same("Feral's options list the stepped colors apart", table.concat(gradients, " "), "maxBite borderOvercap rageOvercap")
 end
 
 return hooks
