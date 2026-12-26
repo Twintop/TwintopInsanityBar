@@ -37,7 +37,8 @@ local function FillAfflictionSpells(spells)
         id = 1260264,
         isTalent = true,
         buffId = 1260269,
-        maxStacks = 3
+        maxStacks = 3,
+        simpleBuff = "always"
     })
     -- Hellcaller: Blackened Soul damage can grant Shard Instability.
     spells.seedsOfTheirDemise = TRB.Classes.SpellBase:New({
@@ -57,8 +58,8 @@ local function AfflictionBarTextValues()
 		{ variable = "$soulShardsPlusCasting", description = L["WarlockAfflictionBarTextVariable_soulShardsPlusCasting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsPlusCasting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		-- The Unstable Affliction glow says the proc is up but carries no numbers; these render "??".
-		{ variable = "$shardInstabilityTime", description = L["WarlockAfflictionBarTextVariable_shardInstabilityTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$shardInstabilityStacks", description = L["WarlockAfflictionBarTextVariable_shardInstabilityStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$shardInstabilityTime", timer = "shardInstability", description = L["WarlockAfflictionBarTextVariable_shardInstabilityTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$shardInstabilityStacks", stacks = "shardInstability", description = L["WarlockAfflictionBarTextVariable_shardInstabilityStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$shardInstabilityMaxStacks", description = L["WarlockAfflictionBarTextVariable_shardInstabilityMaxStacks"], printInSettings = true, color = false },
 	}
 end
@@ -182,7 +183,8 @@ local function FillDemonologySpells(spells)
     spells.demonicCore = TRB.Classes.SpellBase:New({
         id = 264173,
         duration = 20,
-        maxStacks = 4
+        maxStacks = 4,
+        simpleBuff = "always"
     })
     -- One buff per demon (Overlord, Mother of Chaos, Pit Lord); the Cooldown Manager shows all three as one entry.
     spells.diabolicRitual = TRB.Classes.SpellBase:New({
@@ -212,12 +214,12 @@ local function DemonologyBarTextValues()
 		{ variable = "$soulShardsPlusCasting", description = L["WarlockDemonologyBarTextVariable_soulShardsPlusCasting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsPlusCasting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		-- The Demonbolt glow stays lit unchanged as stacks come and go; these render "??" without it.
-		{ variable = "$demonicCoreTime", description = L["WarlockDemonologyBarTextVariable_demonicCoreTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$demonicCoreStacks", description = L["WarlockDemonologyBarTextVariable_demonicCoreStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$demonicCoreTime", timer = "demonicCore", description = L["WarlockDemonologyBarTextVariable_demonicCoreTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$demonicCoreStacks", stacks = "demonicCore", description = L["WarlockDemonologyBarTextVariable_demonicCoreStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$demonicCoreMaxStacks", description = L["WarlockDemonologyBarTextVariable_demonicCoreMaxStacks"], printInSettings = true, color = false },
-		{ variable = "$doaTime", description = L["WarlockDemonologyBarTextVariable_doaTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$infernalBoltTime", description = L["WarlockDemonologyBarTextVariable_infernalBoltTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$ruinationTime", description = L["WarlockDemonologyBarTextVariable_ruinationTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$doaTime", timer = "dominionOfArgus", description = L["WarlockDemonologyBarTextVariable_doaTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$infernalBoltTime", timer = "infernalBolt", description = L["WarlockDemonologyBarTextVariable_infernalBoltTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$ruinationTime", timer = "ruination", description = L["WarlockDemonologyBarTextVariable_ruinationTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
 		{ variable = "$demonicArtTime", description = L["WarlockDemonologyBarTextVariable_demonicArtTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$diabolicRitualTime", description = L["WarlockDemonologyBarTextVariable_diabolicRitualTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 	}
@@ -296,8 +298,8 @@ local function DestructionBarTextValues()
 		{ variable = "$resourceTotal", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$soulShardsPlusCasting", description = L["WarlockDestructionBarTextVariable_soulShardsPlusCasting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsPlusCasting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$infernalBoltTime", description = L["WarlockDestructionBarTextVariable_infernalBoltTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$ruinationTime", description = L["WarlockDestructionBarTextVariable_ruinationTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$infernalBoltTime", timer = "infernalBolt", description = L["WarlockDestructionBarTextVariable_infernalBoltTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
+		{ variable = "$ruinationTime", timer = "ruination", description = L["WarlockDestructionBarTextVariable_ruinationTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
 	}
 end
 
@@ -375,6 +377,7 @@ local function SoulShards(decimals)
 		nodeLabels = { L["SoulShard1"], L["SoulShard2"], L["SoulShard3"], L["SoulShard4"], L["SoulShard5"] },
 		maxNodes = 5,
 		powerType = Enum.PowerType.SoulShards,
+		colorTarget = "soulShardsBar",
 		variable = "soulShards",
 		aliases = { "comboPoints" },
 		labels = { value = L["WarlockAfflictionBarTextVariable_soulShards"], max = L["WarlockAfflictionBarTextVariable_soulShardsMax"] },
@@ -398,12 +401,18 @@ local ruinationCue = {
 	tooltip = L["WarlockAudioCheckboxRuinationTooltip"],
 }
 
+local dominionOfArgusRanks = { "dominionOfArgus", "dominionOfArgus2", "dominionOfArgus3" }
+
 TRB.Templates.Classes:DefineClass("warlock", {
 	affliction = {
 		archetype = "mana",
 		spells = FillAfflictionSpells,
 		icons = { "seedOfCorruption", "unstableAffliction", "shadowOfDeath", "shardInstability" },
+		buffs = { "shardInstability" },
 		barTextValues = AfflictionBarTextValues,
+		indicators = {
+			{ key = "shardInstability", buff = "shardInstability", gate = { "shardInstability", "seedsOfTheirDemise" } },
+		},
 		tickProfiles = AfflictionTickProfiles,
 		secondary = SoulShards(0),
 	},
@@ -417,7 +426,16 @@ TRB.Templates.Classes:DefineClass("warlock", {
 			{ spell = "demonicArt", names = { "demonicArt" }, description = L["WarlockDemonologyIconDescription_demonicArt"] },
 			{ spell = "diabolicRitual", names = { "diabolicRitual" }, description = L["WarlockDemonologyIconDescription_diabolicRitual"] },
 		},
+		buffs = { "dominionOfArgus", "demonicCore", "infernalBolt", "ruination" },
 		barTextValues = DemonologyBarTextValues,
+		indicators = {
+			{ key = "dominionOfArgus", buff = "dominionOfArgus", gate = dominionOfArgusRanks },
+			{ key = "dominionOfArgusEnd", buff = "dominionOfArgus", gate = dominionOfArgusRanks, endOf = { key = "dominionOfArgus" } },
+			{ key = "demonicArt", gate = "diabolicRitual" },
+			{ key = "demonicCore", buff = "demonicCore", gate = true },
+			{ key = "infernalBolt", buff = "infernalBolt", gate = "secretsOfTheCoven" },
+			{ key = "ruination", buff = "ruination" },
+		},
 		tickProfiles = DemonologyTickProfiles,
 		secondary = SoulShards(0),
 		audioCues = {
@@ -443,7 +461,12 @@ TRB.Templates.Classes:DefineClass("warlock", {
 		archetype = "mana",
 		spells = FillDestructionSpells,
 		icons = { "incinerate", "soulFire", "infernalBolt", "chaosBolt", "ruination" },
+		buffs = { "infernalBolt", "ruination" },
 		barTextValues = DestructionBarTextValues,
+		indicators = {
+			{ key = "infernalBolt", buff = "infernalBolt", gate = "secretsOfTheCoven" },
+			{ key = "ruination", buff = "ruination" },
+		},
 		tickProfiles = DestructionTickProfiles,
 		tickModifiers = DestructionTickModifiers,
 		secondary = SoulShards(1),
