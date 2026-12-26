@@ -123,8 +123,8 @@
 	bar-place checks a bar that is drawn in the resource bar's place in some shapeshift forms: its look, lines, text, sounds,
 	and room there, what is anchored to it, and its options; it runs once per class.
 	druid-port checks that 12.1.7's Druid settings show the same bars once each form's bar has settings of its own: values,
-	Color Indicators, sounds, and, with random settings, visibility in every form, and which settings are brought over when;
-	it runs once per class.
+	Color Indicators, sounds, added bars, and, with random settings, visibility in every form, and which settings are
+	brought over when; it runs once per class.
 	druid-specs checks what Mainline's Druid works out itself in each specialization: buffs, procs, Combo Points, Max Bite,
 	Ironfur, text, and sounds, by form, talent, and time; it runs once per class.
 	own-forms checks the shapeshift forms that a bar's own settings keep on Global Options or a visibility preset; it runs
@@ -135,7 +135,7 @@
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, hidden-bars, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, settings-edges, class-edges, failed-load, bar-text-seeds, forms, bar-place, druid-specs, own-forms). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, hidden-bars, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, settings-edges, class-edges, failed-load, bar-text-seeds, forms, bar-place, druid-specs, druid-port, own-forms). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -220,6 +220,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "forms"; EveryClass = $true },
 	[pscustomobject]@{ Name = "bar-place"; EveryClass = $true },
 	[pscustomobject]@{ Name = "druid-specs"; EveryClass = $true },
+	[pscustomobject]@{ Name = "druid-port"; EveryClass = $true },
 	[pscustomobject]@{ Name = "own-forms"; EveryClass = $true }
 )
 $known = $drivers | ForEach-Object { $_.Name }

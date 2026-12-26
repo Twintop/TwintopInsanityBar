@@ -146,7 +146,7 @@ function hooks.afterEvents(ctx)
 				return bar.anchor.xOffset .. ", " .. bar.anchor.yOffset
 			end
 			local label = isGlobal and " by Global Options" or ""
-			for _, bar in ipairs({ { "evoker", "preservation" }, { "paladin", "holy" } }) do
+			for _, bar in ipairs({ { "druid", "guardian" }, { "evoker", "preservation" }, { "paladin", "holy" } }) do
 				check("The " .. bar[1] .. "'s resource bar stays where it was drawn" .. label, PortPlace(bar[1], bar[2], "screen"), "-247, -150")
 				check("and one on another bar stays on it" .. label, PortPlace(bar[1], bar[2], "health"), "0, -200")
 			end
