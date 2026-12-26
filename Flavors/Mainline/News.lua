@@ -14,6 +14,11 @@ TRB.Flavor.newsContent = [====[
 
 - [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
 
+## Demon Hunter
+### Vengeance
+
+- Fix custom threshold lines on the Soul Fragments bar changing color when combat starts or ends. As on Bone Shield, they now have one color.
+
 ## Rogue
 ### Outlaw
 

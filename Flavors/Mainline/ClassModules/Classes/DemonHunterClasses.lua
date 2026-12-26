@@ -708,7 +708,9 @@ function TRB.Classes.Mainline.DemonHunter.BarGroupsFactory:GetSpecConfiguration(
             secondary = {
                 maxNodes = 6,
                 isPrimary = false,
-                resourceType = "SoulFragments"
+                resourceType = "SoulFragments",
+                -- The count is secret in combat, so a custom threshold line can't follow it and keeps one color.
+                usesSecretValue = true
             },
             health = {
                 maxNodes = 1,
