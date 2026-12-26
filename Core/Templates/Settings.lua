@@ -319,7 +319,12 @@ end
 ---@return TRB.Classes.Settings.DisplayTextEntry[]
 function TRB.Templates.Settings:LoadBarText(spec, specOptions, classic)
 	local textSettings = specOptions.barText ~= nil and specOptions.barText(spec, classic) or {}
+	local ownAnchor = spec.anchors ~= nil and spec.anchors[1] or nil
 	for _, entry in ipairs(Settings:GlobalLoadDefaultBarTextSettings(spec.archetype.defaultText, classic)) do
+		local position = entry.position
+		if ownAnchor ~= nil and position.relativeToFrame == "Resource" then
+			position.relativeToFrame, position.relativeToFrameName = ownAnchor.frame, ownAnchor.label
+		end
 		textSettings[#textSettings + 1] = entry
 	end
 	for _, bar in ipairs(spec.bars) do
