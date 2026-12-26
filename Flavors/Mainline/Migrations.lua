@@ -72,11 +72,11 @@ function TRB.Flavor.ShowMidnightBarTextResetMessage(className)
 end
 
 ---What a bar split off from another one takes over while that one's visibility is still a word, alone (before 12.0.1.3) or as
----`visibility` (before 12.0.1.29). A later step turns the word into conditions.
+---`visibility` without `conditions` (before 12.0.1.29). A later step turns the word into conditions.
 ---@param entry string|table?
 ---@return table?
 local function CopyVisibilityWord(entry)
-	local word = type(entry) == "string" and entry or type(entry) == "table" and entry.visibility or nil
+	local word = type(entry) == "string" and entry or type(entry) == "table" and entry.conditions == nil and entry.visibility or nil
 	if word == nil then
 		return nil
 	end

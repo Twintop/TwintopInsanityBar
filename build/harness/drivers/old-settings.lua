@@ -84,7 +84,11 @@ function hooks.afterEvents(ctx)
 		for _, bar in ipairs({ { "priest", "holy", "holyWords" }, { "evoker", "augmentation", "ebonMight" } }) do
 			local className, specName, key = bar[1], bar[2], bar[3]
 			for _, isGlobal in ipairs({ false, true }) do
-				for shape, entry in pairs({ ["a word"] = "combat", ["a word in a table"] = { visibility = "combat", smooth = false } }) do
+				for shape, entry in pairs({
+					["a word"] = "combat",
+					["a word in a table"] = { visibility = "combat", smooth = false },
+					["the conditions beside an old word"] = { visibility = "always", neverShow = false, conditions = { inCombat = true }, smooth = false },
+				}) do
 					save = EmptySave(TRB)
 					save.core.displayBar = { secondary = isGlobal and entry or "always" }
 					save.core.global = { [className] = { [specName] = { displayBar = isGlobal } } }
