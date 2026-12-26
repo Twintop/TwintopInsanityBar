@@ -306,6 +306,22 @@ function hooks.afterEvents(ctx)
 	world.now = world.now + 1.05
 	TRB.Functions.RefreshLookupData(false)
 	check("It is marked dirty once an ability can be used, with no event and no line on screen", TRB.Data.lookupDirty == true)
+
+	-- A specialization may decide on its Over Threshold color itself.
+	local runtime = TRB.Templates.Runtime.installed
+	local active = runtime ~= nil and runtime.specs[TRB.Data.character.specName] or nil
+	if active ~= nil then
+		local isOverThreshold = active.IsOverThreshold
+		active.IsOverThreshold = function() return other:IsUsable() end
+		world.usable[OTHER_ID] = { false, true }
+		TRB.Functions.RefreshLookupData(true)
+		TRB.Data.lookupDirty = false
+		world.usable[OTHER_ID] = { true, false }
+		world.now = world.now + 1.05
+		TRB.Functions.RefreshLookupData(false)
+		check("So is one whose specialization has its own rule for the color", TRB.Data.lookupDirty == true)
+		active.IsOverThreshold = isOverThreshold
+	end
 	settings.colors.text.overThreshold.enabled = false
 	SetLines(false)
 	world.now = world.now + 1.05

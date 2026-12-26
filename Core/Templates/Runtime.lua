@@ -959,8 +959,8 @@ function TRB.Templates.Runtime:Install(className)
 		elseif use.resource and data.character.inCombat then
 			-- What can be used may change without an event, and only a line on screen reads it by itself. Reading it marks the text.
 			local overThreshold = active.cache.settings.colors.text.overThreshold
-			if overThreshold ~= nil and overThreshold.enabled and active.IsOverThreshold == nil then
-				AnyThresholdUsable(active.cache.settings)
+			if overThreshold ~= nil and overThreshold.enabled then
+				(active.IsOverThreshold or AnyThresholdUsable)(active.cache.settings)
 			end
 		end
 		if use.secondary and (isDirty ~= false or active.secondaryBuff ~= nil or active.GetSecondaryCount ~= nil) then
