@@ -87,7 +87,7 @@ function hooks.afterEvents(ctx)
 	local function Resolve(a, b)
 		conditions.driverA, conditions.driverB = a, b
 		TRB.Data.lookupDirty = false
-		try("ApplyIndicatorColors", function() Color:ApplyIndicatorColors(shared, conditions, nil) end)
+		try("resolve the Color Indicators", function() parity.ResolveIndicators(Color, shared, conditions, nil) end)
 		return TRB.Data.lookupDirty == true
 	end
 

@@ -313,13 +313,6 @@ function TRB.Classes.SnapshotBuff:New(parent, simpleBuff, onlyRefreshOnRequest)
 	return self
 end
 
----Sets the list of custom properties to be parsed out of a UnitAura() call when SnapshotBuff:Refresh() is called
----@param customProperties TRB.Classes.BuffCustomProperty[]
-function TRB.Classes.SnapshotBuff:SetCustomProperties(customProperties)
-	self.customPropertyDefinitions = customProperties
-	self:Reset()
-end
-
 ---Resets the object to default values
 ---@param includeAttributes boolean? # If true or nil, also resets custom attributes
 ---@param force boolean? # If true, reset even if currently paused

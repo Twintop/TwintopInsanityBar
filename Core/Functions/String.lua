@@ -369,14 +369,6 @@ function TRB.Functions.String:Contains(original, sub)
     return string.find(original, sub, 1, true) ~= nil
 end
 
----Checks if the original string starts with the string provided
----@param original string
----@param start string
----@return boolean
-function TRB.Functions.String:StartsWith(original, start)
-    return string.sub(original, 1, #start) == start
-end
-
 ---Checks if the original string ends with the string provided
 ---@param original string
 ---@param ending string

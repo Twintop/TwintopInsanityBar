@@ -233,7 +233,7 @@ function hooks.afterEvents(ctx)
 		cdm.ReadCondition = function(_, condition) return cdmReads[condition.cooldownID] end
 		local function Resolve(conditionMap)
 			local barColorMap = { testBar = {}, otherBar = {} }
-			try("resolve", function() Color:ApplyIndicatorColors(shared, conditionMap, barColorMap) end)
+			try("resolve", function() parity.ResolveIndicators(Color, shared, conditionMap, barColorMap) end)
 			return barColorMap.testBar, barColorMap.otherBar
 		end
 
@@ -273,7 +273,7 @@ function hooks.afterEvents(ctx)
 		---The test bar's colors after a resolve with this condition and the unlearned set.
 		local function ResolveUnlearned(met)
 			local barColorMap = { testBar = {}, otherBar = {} }
-			try("resolve unlearned", function() Color:ApplyIndicatorColors(shared, { builtIn = met }, barColorMap, unlearned) end)
+			try("resolve unlearned", function() parity.ResolveIndicators(Color, shared, { builtIn = met }, barColorMap, unlearned) end)
 			return barColorMap.testBar
 		end
 		check("and the resolve paints neither while it isn't met", ResolveUnlearned(false).border == nil)
@@ -335,7 +335,7 @@ function hooks.afterEvents(ctx)
 		} }
 		local function Resolved()
 			local own = Color:ResolveGradientTargets(gradientShared, { overcap = true }, "testBar", {})
-			try("resolve gradients", function() Color:ApplyIndicatorColors(gradientShared, { overcap = true }, { testBar = {} }) end)
+			try("resolve gradients", function() parity.ResolveIndicators(Color, gradientShared, { overcap = true }, { testBar = {} }) end)
 			local sharedBar = Color:GetResolvedGradients("healthBar")
 			return own.border ~= nil, sharedBar ~= nil and sharedBar.border ~= nil
 		end
@@ -350,7 +350,7 @@ function hooks.afterEvents(ctx)
 		own, sharedBar = Resolved()
 		check("with Only In Combat off, it applies out of combat too", own and sharedBar)
 		character.inCombat = wasInCombat
-		try("clear gradients", function() Color:ApplyIndicatorColors({ nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
+		try("clear gradients", function() parity.ResolveIndicators(Color, { nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
 	end
 
 	-- Gradient glows: every met row's glows run on their own host, shown at or above the row's step, beside flat glows.
@@ -385,7 +385,7 @@ function hooks.afterEvents(ctx)
 		local node = { frame = frame, GetFrame = function(self) return self.frame end }
 		local function Render(conditionMap)
 			conditionMap.flat = true
-			try("resolve gradient glows", function() Color:ApplyIndicatorColors(glowShared, conditionMap, { testBar = {} }) end)
+			try("resolve gradient glows", function() parity.ResolveIndicators(Color, glowShared, conditionMap, { testBar = {} }) end)
 			try("apply gradient glows", function() Glow:ApplyIndicatorGlow(node, "healthBar") end)
 		end
 		---The running glow and alpha on a row's host, or nil when nothing runs there.
@@ -447,7 +447,7 @@ function hooks.afterEvents(ctx)
 		---@param barKey string?
 		---@return integer # How many glow passes the step ran
 		local function Step(conditionMap, barKey)
-			try("resolve for the step", function() Color:ApplyIndicatorColors(glowShared, conditionMap, { testBar = {} }) end)
+			try("resolve for the step", function() parity.ResolveIndicators(Color, glowShared, conditionMap, { testBar = {} }) end)
 			glowPasses = 0
 			try("apply the step", function() Bar:ApplyNodeIndicators(stepNode, barKey) end)
 			return glowPasses
@@ -502,7 +502,7 @@ function hooks.afterEvents(ctx)
 		TRB.Data.resource = savedResource
 		core.glows = savedGlows
 		libs.CustomGlow = savedLib
-		try("clear gradient glows", function() Color:ApplyIndicatorColors({ nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
+		try("clear gradient glows", function() parity.ResolveIndicators(Color, { nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
 	end
 
 	-- Copies take their built-in's default modifiers they leave unset, as the login's merge does for the built-in.
