@@ -2315,8 +2315,8 @@ function TRB.Functions.Class:RecreateThresholds(settings, barGroups)
 		if primaryNode then
 			local existingThresholds = primaryNode:GetThresholds()
 			local thresholdSpells = TRB.Data.cache.thresholdSpells
-			-- Check if thresholds need to be created (either empty or wrong count)
-			if thresholdSpells and #thresholdSpells > 0 and (not existingThresholds or #existingThresholds ~= #thresholdSpells) then
+			-- Also with no spell left, or the last ones' lines would stay on the bar.
+			if #existingThresholds ~= #thresholdSpells then
 				primaryNode:ClearThresholds()
 				for _ = 1, #thresholdSpells do
 					local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())

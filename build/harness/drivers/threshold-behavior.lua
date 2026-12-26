@@ -181,6 +181,17 @@ function hooks.afterEvents(ctx)
 	end
 	local snapshots = snapshotData.snapshots
 
+	-- A talent change that leaves no ability with a line.
+	local resourceNode = TRB.Frames.barGroups.primary:GetNode(1)
+	local function ListAgain(spells)
+		TRB.Functions.Character:GetThresholdSpells(spells, TRB.Data.talents)
+		TRB.Functions.Class:RecreateThresholds(TRB.Data.specCache[TRB.Data.character.compositeKey].settings, TRB.Frames.barGroups)
+	end
+	resourceNode:RegisterThreshold(G.CreateFrame("Frame"))
+	ListAgain({})
+	check("The resource bar keeps no line once no ability with one is left", #resourceNode:GetThresholds() == 0, #resourceNode:GetThresholds())
+	ListAgain(TRB.Data.spellsData.spells)
+
 	-- Forever lists only known spells, and the stubs know none.
 	local isSpellKnown = G.C_SpellBook.IsSpellKnown
 	if TRB.Flavor.thresholdsRequireKnown then
