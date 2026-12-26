@@ -10,6 +10,9 @@ TRB.Flavor.newsContent = [====[
 
 # 12.1.7.2-release (2026-12-24)
 ## General
+
+- [#1114](#1114) Fix a Lua error on login, and every setting being reset on the next one, when updating from a version older than 12.0.5.0.
+
 ### Bar Text
 
 - [#1111](#1111) List the Bone Shield, Coagulating Blood, Runic Corruption, and Ebon Might variables, and the charges or stacks of Fire Blast, Power Word: Radiance, Holy Words, and Lightweaver, under Resources instead of Abilities in the bar text variables list.
@@ -33,6 +36,11 @@ TRB.Flavor.newsContent = [====[
 ### Preservation
 
 - [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
+
+## Priest
+### Holy
+
+- [#1114](#1114) Fix the Holy Words bar never showing after updating from a version older than 12.0.1.3.
 
 ## Rogue
 ### Outlaw

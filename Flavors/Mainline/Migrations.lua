@@ -71,6 +71,18 @@ function TRB.Flavor.ShowMidnightBarTextResetMessage(className)
 	print(string.format(L["MidnightBarTextResetMessage"], className))
 end
 
+---What a bar split off from another one takes over while that one's visibility is still a word, alone (before 12.0.1.3) or as
+---`visibility` without `conditions` (before 12.0.1.29). A later step turns the word into conditions.
+---@param entry string|table?
+---@return table?
+local function CopyVisibilityWord(entry)
+	local word = type(entry) == "string" and entry or type(entry) == "table" and entry.conditions == nil and entry.visibility or nil
+	if word == nil then
+		return nil
+	end
+	return { visibility = word, smooth = type(entry) == "table" and entry.smooth == true }
+end
+
 ---Applies every historical settings migration to a saved-variables shaped table.
 ---@param settings table? # Defaults to the live saved variables
 function TRB.Flavor.PortForwardSettings(settings)
@@ -1506,7 +1518,8 @@ function TRB.Flavor.PortForwardSettings(settings)
 						MigrateDisplayBar(specSettings.displayBar)
 					end
 
-					if specSettings.textures and not specSettings.healthBar then
+					-- A class that was never played can have textures from a later step, and no bar text.
+					if specSettings.textures and specSettings.displayText and specSettings.displayText.barText and not specSettings.healthBar then
 						specSettings.healthBar = TRB.Functions.Settings:DefaultHealthDimensions(true)
 						
 						specSettings.textures.healthBackground="Interface\\Tooltips\\UI-Tooltip-Background"
@@ -1907,10 +1920,10 @@ function TRB.Flavor.PortForwardSettings(settings)
 						-- When global displayBar was active, the effective secondary visibility came from
 						-- core.displayBar.secondary, not spec.displayBar.secondary. Bake the global value.
 						if specSettings.displayBar and not specSettings.displayBar.holyWords then
-							local visSource = nil
-							if useGlobalDisplayBar and coreSettings and coreSettings.displayBar and coreSettings.displayBar.secondary then
+							local gs = useGlobalDisplayBar and coreSettings and coreSettings.displayBar and coreSettings.displayBar.secondary or nil
+							local visSource = CopyVisibilityWord(gs or specSettings.displayBar.secondary)
+							if visSource == nil and gs then
 								-- Deep copy from global so we don't alias the shared core table
-								local gs = coreSettings.displayBar.secondary
 								visSource = {
 									neverShow = gs.neverShow,
 									alwaysShow = gs.alwaysShow,
@@ -1935,7 +1948,7 @@ function TRB.Flavor.PortForwardSettings(settings)
 										visSource.hideConditions[ck] = cv
 									end
 								end
-							elseif specSettings.displayBar.secondary then
+							elseif visSource == nil and specSettings.displayBar.secondary then
 								visSource = specSettings.displayBar.secondary
 							end
 
@@ -2252,11 +2265,13 @@ function TRB.Flavor.PortForwardSettings(settings)
 							specSettings.displayBar = {}
 						end
 						if not specSettings.displayBar.ebonMight then
-							local visSource = nil
 							local coreSettings = TwintopInsanityBarSettings.core
 							local globalAug = coreSettings and coreSettings.global and coreSettings.global.evoker and coreSettings.global.evoker.augmentation
-							if globalAug and globalAug.displayBar == true and coreSettings.displayBar and coreSettings.displayBar.secondary then
-								local gs = coreSettings.displayBar.secondary
+							local gs = globalAug and globalAug.displayBar == true and coreSettings.displayBar and coreSettings.displayBar.secondary or nil
+							local visSource = CopyVisibilityWord(gs or specSettings.displayBar.secondary)
+							if visSource then
+								visSource.smooth = true
+							elseif gs then
 								visSource = {
 									neverShow = gs.neverShow,
 									alwaysShow = gs.alwaysShow,
@@ -4751,8 +4766,9 @@ function TRB.Flavor.PortForwardSettings(settings)
 			oldSmoothSetting = TwintopInsanityBarSettings.core.smoothBarValueUpdates
 		end
 
-		-- Keys within displayBar that should be converted from string to table
-		local displayBarVisibilityKeys = { "primary", "secondary", "health", "mana", "stagger", "defensives", "utility" }
+		-- Keys within displayBar that should be converted from string to table. Up to 12.1.7.1, holyWords could take over
+		-- secondary's word and keep it.
+		local displayBarVisibilityKeys = { "primary", "secondary", "health", "mana", "stagger", "defensives", "utility", "holyWords" }
 
 		--- Determines if the secondary bar should default to smooth animation for a given class/spec.
 		--- Only Demon Hunter Vengeance and Devourer have continuous secondary bars (Soul Fragments).
