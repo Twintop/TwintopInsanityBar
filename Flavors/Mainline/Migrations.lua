@@ -8923,6 +8923,28 @@ function TRB.Flavor.PortForwardSettings(settings)
 			shatter.chargeView = false
 		end
 	end
+
+	-- Vengeance: custom lines on Soul Fragments, whose count is secret in combat, are Static now. They keep the color combat showed.
+	do
+		local vengeance = TwintopInsanityBarSettings ~= nil and type(TwintopInsanityBarSettings.demonhunter) == "table"
+			and TwintopInsanityBarSettings.demonhunter.vengeance or nil
+		local thresholds = type(vengeance) == "table" and vengeance.thresholds or nil
+		if type(thresholds) == "table" and type(thresholds.customThresholds) == "table" and type(thresholds.thresholdDictionary) == "table" then
+			for guid, line in pairs(thresholds.customThresholds) do
+				local entry = type(line) == "table" and line.barTarget == "secondary"
+					and thresholds.thresholdDictionary[TRB.Functions.Settings:GetCustomThresholdDictionaryKey(line.guid or guid)] or nil
+				local colors = type(entry) == "table" and entry.colors or nil
+				if type(colors) == "table" and colors.colorMode ~= "static" then
+					local own = TRB.Functions.Threshold:GetColorMode(colors.over) == "override" and colors.over
+						or TRB.Functions.Threshold:GetColorMode(colors.under) == "override" and colors.under or nil
+					if own ~= nil then
+						colors.staticColor = { color = own.color }
+					end
+					colors.colorMode = "static"
+				end
+			end
+		end
+	end
 end
 
 ---Runs the one-shot manual migrations kept behind settings.manualUpdateChecks for one class, right after
