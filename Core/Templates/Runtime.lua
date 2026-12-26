@@ -1474,7 +1474,8 @@ function TRB.Templates.Runtime:Install(className)
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
 			-- have their own visibility, so they still need coloring when the resource bar is set to Never Show.
 			UpdateIndicators(active, pass)
-			if TRB.Data.cache.thresholdSpells[1] ~= nil then
+			local thresholdSpells = data.cache.thresholdSpells
+			if thresholdSpells[1] ~= nil or thresholdData.thresholdSpells ~= thresholdSpells then
 				RefreshThresholdRules(active, pass)
 			end
 			-- A bar that rests stays as it was drawn last while its shapeshift form hides it.
