@@ -1351,7 +1351,7 @@ function TRB.Templates.Runtime:Install(className)
 					group:SetMaxNodes(nodeCount)
 					-- Core lays out as many nodes as the last rebuild drew.
 					group.lastRebuildNodeCount = nodeCount
-					if nodeCount > 0 then
+					if nodeCount > 0 and TRB.Data.specSupported then
 						group:Show()
 					else
 						group:Hide()
