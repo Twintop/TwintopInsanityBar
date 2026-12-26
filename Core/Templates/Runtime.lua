@@ -34,6 +34,9 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public colors table<string, table> # bar, border, and background color by color target
 ---@field public claimed table<string, table<string, boolean>> # which of those an indicator set
 ---@field public gateState TRB.IndicatorGateState
+---@field public healthVersion integer? # the health values version the hidden health, pet, and totem bars last took in
+---@field public petVersion integer? # the same for the pet's values
+---@field public totemsVersion integer? # and for which totems are up
 
 ---What Install builds for the player's class, with the hooks its class module may fill. A hook or value set on one of
 ---`specs` is that specialization's alone.
@@ -107,6 +110,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public secondary boolean
 ---@field public stealth boolean
 ---@field public buffs TRB.Templates.BuffVariable[]
+---@field public timers TRB.Classes.SnapshotBuff[] # the buffs whose time or stacks the text shows
 ---@field public powers TRB.Templates.PowerBar[]
 
 ---@class TRB.Templates.AnchorNode
@@ -146,7 +150,8 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public use TRB.Templates.VariableUse
 ---@field public validVariables table<string, boolean|fun(var: string): boolean?> # bare checks of its bar text variables; the class module may add its own
 ---@field public anchorNodes table<string, TRB.Templates.AnchorNode|false> # the node behind each normalized bar text anchor; the class module may add its own
----@field public barPainters table<string, fun(pass: TRB.Templates.BarPass, group: TRB.Classes.BarGroup)> # draws one of the spec's other bars, by bar key; the class module's own, called while the bar is on
+---@field public barPainters table<string, fun(pass: TRB.Templates.BarPass, group: TRB.Classes.BarGroup)> # draws one of the spec's other bars, by bar key; the class module's own, set as it loads and called while the bar is on
+---@field public paintedBars { key: string, paint: fun(pass: TRB.Templates.BarPass, group: TRB.Classes.BarGroup) }[] # the bars with a painter, in the spec's order
 
 ---Whether a cast is showing a cost or gain.
 ---@return boolean
@@ -367,10 +372,11 @@ local function NewSpecRuntime(runtime, spec)
 		indicators = indicators,
 		gates = next(gates) ~= nil and gates or nil,
 		buffVariables = buffVariables,
-		use = { activeVars = false, buffs = {}, powers = {} },
+		use = { activeVars = false, buffs = {}, timers = {}, powers = {} },
 		validVariables = BuildValidVariables(spec, buffVariables, powerBars),
 		anchorNodes = BuildAnchorNodes(spec),
 		barPainters = {},
+		paintedBars = {},
 	}, { __index = runtime }) --[[@as TRB.Templates.SpecRuntime]]
 end
 
@@ -390,6 +396,18 @@ local function ResolveTrackedBuffs(active)
 	end
 end
 
+---Collects the bars of a spec that something draws.
+---@param active TRB.Templates.SpecRuntime
+local function ResolvePaintedBars(active)
+	wipe(active.paintedBars)
+	for _, bar in ipairs(active.spec.bars) do
+		local paint = active.barPainters[bar.key]
+		if paint ~= nil then
+			active.paintedBars[#active.paintedBars + 1] = { key = bar.key, paint = paint }
+		end
+	end
+end
+
 ---Works out which of a spec's variables the bar text in use has.
 ---@param active TRB.Templates.SpecRuntime
 ---@param activeVars table<string, boolean>?
@@ -405,9 +423,14 @@ local function ResolveVariableUse(active, activeVars)
 	use.secondary = secondary ~= nil and (BarText:IsAnyInUse(activeVars, secondary.values) or BarText:IsAnyInUse(activeVars, secondary.maxes))
 	use.stealth = spec.stealth == true and BarText:IsAnyInUse(activeVars, { "$inStealth" })
 	wipe(use.buffs)
+	wipe(use.timers)
 	for _, entry in ipairs(active.buffVariables) do
-		if BarText:IsAnyInUse(activeVars, { entry.variable }) then
+		local isShown = BarText:IsAnyInUse(activeVars, { entry.variable })
+		if isShown then
 			use.buffs[#use.buffs + 1] = entry
+		end
+		if isShown or (use.secondary and entry.buff == active.secondaryBuff) then
+			use.timers[#use.timers + 1] = entry.buff
 		end
 	end
 	wipe(use.powers)
@@ -486,6 +509,7 @@ function TRB.Templates.Runtime:Install(className)
 				specRuntime.InitializeCache(cache, cache.spellsData.spells)
 			end
 			ResolveTrackedBuffs(specRuntime)
+			ResolvePaintedBars(specRuntime)
 		end
 	end
 
@@ -1156,10 +1180,22 @@ function TRB.Templates.Runtime:Install(className)
 		end
 	end
 
+	---Whether health or pet values came in, or a totem came or went, since the last update that asked.
+	---@param pass TRB.Templates.BarPass
+	---@return boolean
+	local function HasNewValues(pass)
+		local healthVersion, petVersion, totemsVersion = Character.healthValuesVersion, Character.petValuesVersion, TRB.Functions.Totems:GetActiveVersion()
+		if pass.healthVersion == healthVersion and pass.petVersion == petVersion and pass.totemsVersion == totemsVersion then
+			return false
+		end
+		pass.healthVersion, pass.petVersion, pass.totemsVersion = healthVersion, petVersion, totemsVersion
+		return true
+	end
+
 	---@param active TRB.Templates.SpecRuntime
 	local function UpdateResourceBar(active)
-		local refreshText = false
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+		local refreshText, data = false, TRB.Data
+		local snapshotData, character = data.snapshotData --[[@as TRB.Classes.SnapshotData]], data.character
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
 		-- Always call HideResourceBar first to ensure visibility is correctly determined
@@ -1169,7 +1205,7 @@ function TRB.Templates.Runtime:Install(className)
 		if not (barGroups and barGroups.primary) then
 			return
 		end
-		local primaryNode, character = barGroups.primary:GetNode(1), TRB.Data.character
+		local primaryNode = barGroups.primary:GetNode(1)
 		if primaryNode == nil or character.maxResource == nil then
 			return
 		end
@@ -1179,7 +1215,7 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		local spec, pass = active.spec, active.pass
-		local specSettings, settings = TRB.Data.settings[className][spec.entry.specName], active.cache.settings
+		local specSettings, settings = data.settings[className][spec.entry.specName], active.cache.settings
 		local displayBar = specSettings.displayBar
 		pass.currentTime, pass.barGroups = GetTime(), barGroups
 		pass.specSettings, pass.settings = specSettings, settings
@@ -1210,24 +1246,27 @@ function TRB.Templates.Runtime:Install(className)
 					UpdateSecondaryBar(active, pass, secondaryCount)
 				end
 			end
-			for i = 1, #spec.bars do
-				local barKey = spec.bars[i].key
-				local paint, display, group = active.barPainters[barKey], displayBar[barKey], barGroups[barKey]
-				if paint ~= nil and group ~= nil and display ~= nil and not display.neverShow then
+			local paintedBars = active.paintedBars
+			for i = 1, #paintedBars do
+				local bar = paintedBars[i]
+				local display, group = displayBar[bar.key], barGroups[bar.key]
+				if group ~= nil and display ~= nil and not display.neverShow then
 					refreshText = true
-					paint(pass, group)
+					bar.paint(pass, group)
 				end
 			end
 		end
-		-- These keep up while hidden, so a bar that comes back doesn't start from an old value.
-		if not displayBar.health.neverShow then
-			refreshText = true
-			Bar:UpdateHealthBar(barGroups, snapshotData, settings)
+		-- Hidden bars only take in new values, so one that comes back doesn't start from an old one.
+		if attributes.isTracking or HasNewValues(pass) then
+			if not displayBar.health.neverShow then
+				refreshText = true
+				Bar:UpdateHealthBar(barGroups, snapshotData, settings)
+			end
+			if active.hasPet then
+				refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
+			end
+			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, settings) or refreshText
 		end
-		if active.hasPet then
-			refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
-		end
-		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, settings) or refreshText
 
 		-- Threshold line sounds (independent of bar visibility)
 		Threshold:UpdateSpellThresholdAudio(settings, snapshotData, nil, active.thresholdAudioTarget)
@@ -1533,18 +1572,22 @@ function TRB.Templates.Runtime:Install(className)
 	---changed or ran out.
 	---@return boolean
 	function TRB.Functions.Class:HasActiveTimers()
-		local active = specsById[TRB.Data.character.specId]
+		local data = TRB.Data
+		local active = specsById[data.character.specId]
 		if active == nil then
 			return false
 		end
 		if active.HasClassTimers ~= nil and active.HasClassTimers() then
 			return true
 		end
-		local variables, activeVars = active.buffVariables, TRB.Data.activeVariables
-		for i = 1, #variables do
-			local entry = variables[i]
-			local buff = entry.buff
-			if buff.isActive and (not activeVars or activeVars[entry.variable] or (buff == active.secondaryBuff and active.use.secondary)) then
+		local use = active.use
+		if use.activeVars ~= data.activeVariables then
+			-- The text changed since the last refresh, so any buff may be in it.
+			ResolveVariableUse(active, data.activeVariables)
+		end
+		local timers = use.timers
+		for i = 1, #timers do
+			if timers[i].isActive then
 				return true
 			end
 		end
