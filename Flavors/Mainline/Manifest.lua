@@ -276,10 +276,10 @@ TRB.Flavor = {
 			{ specId = 3, specName = "windwalker", specGlobalId = 269, resources = { energy = 150 } },
 		} },
 		{ classId = 11, className = "druid", classToken = "DRUID", classModuleName = "Druid", specs = {
-			{ specId = 1, specName = "balance", specGlobalId = 102, resources = { astralPower = 140 } },
+			{ specId = 1, specName = "balance", specGlobalId = 102, resources = { astralPower = 140, energy = 160 } },
 			{ specId = 2, specName = "feral", specGlobalId = 103, resources = { energy = 160 } },
-			{ specId = 3, specName = "guardian", specGlobalId = 104, resources = { rage = 100 } },
-			{ specId = 4, specName = "restoration", specGlobalId = 105 },
+			{ specId = 3, specName = "guardian", specGlobalId = 104, resources = { rage = 100, energy = 160 } },
+			{ specId = 4, specName = "restoration", specGlobalId = 105, resources = { energy = 160 } },
 		} },
 		{ classId = 12, className = "demonhunter", classToken = "DEMONHUNTER", classModuleName = "DemonHunter", specs = {
 			{ specId = 1, specName = "havoc", specGlobalId = 577, resources = { fury = 170 } },

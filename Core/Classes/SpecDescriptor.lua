@@ -26,7 +26,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field forms table<string, boolean> # currentShapeshiftForm values that meet it
 
 ---@class TRB.Classes.SpecDescriptor.Forms
----@field IsBarEligibleForLayout fun(barKey: string, activeSpecSettings: table?): boolean? # Whether a form-dependent bar (secondary, mana, ...) is eligible to show given the current shapeshift form; nil = no opinion
+---@field IsBarEligibleForLayout? fun(barKey: string, activeSpecSettings: table?): boolean? # Whether a form-dependent bar (secondary, mana, ...) is eligible to show given the current shapeshift form; nil = no opinion
 ---@field exportDisplayBarKeys string[]? # Spec displayBar flags that travel with bar display exports (e.g. enableFormSwitching)
 ---@field defaultForm string? # The form the character counts as in before the class module reports one
 ---@field freesSpace table<string, boolean>? # Keys of the bars that give up their room in the stack while one of their own form conditions hides them

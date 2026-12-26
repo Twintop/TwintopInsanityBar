@@ -970,8 +970,6 @@ function hooks.afterEvents(ctx)
 			entries[#entries + 1] = entry
 		end
 	end
-	-- Each live Druid specialization draws its own bars only in its form.
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
 		force = nil
@@ -982,11 +980,6 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == label)
-		local form = TRB.Flavor.id == "mainline" and druidForms[label] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
-		end
 		local rows = TRB.Data.settings[entry.className][entry.specName].colors.shared.indicatorColors
 		local keys = {}
 		for key, row in pairs(rows) do
@@ -1017,7 +1010,7 @@ function hooks.afterEvents(ctx)
 		check(label .. ": curves are left alone too", audit.curved == 0 or audit.curvesHeld > 0, audit.curvesHeld .. " of " .. audit.curved)
 		check(label .. ": with nothing left to paint", audit.late == nil, audit.late)
 		check(label .. ": a pass left standing holds what seeding and resolving it again gives", audit.reseeded == nil, audit.reseeded)
-		check(label .. ": and passes stand", (reseed.asked > 0) == (form == nil), reseed.asked)
+		check(label .. ": and passes stand", reseed.asked > 0, reseed.asked)
 	end
 
 	print(string.format("DRIVER node-paint: %d failures", errors))

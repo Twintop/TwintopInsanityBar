@@ -7,7 +7,9 @@ local hooks = {}
 local world = { formId = nil, now = 5000, sounds = 0, usable = true }
 
 function hooks.afterInstall(ctx)
-	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
+	-- On Mainline, Restoration, whose resource is Mana as well.
+	local isLiveDruid = ctx.classId == 11 and not ctx.tocRel:find("^Flavors/")
+	parity.Install(ctx, { spec = isLiveDruid and 4 or 1, holdDeferredSetup = true })
 	local costs = {}
 	for _, powerType in pairs(desktop.Enum.PowerType) do
 		costs[#costs + 1] = { type = powerType, cost = 30, minCost = 30 }
@@ -36,8 +38,8 @@ function hooks.afterEvents(ctx)
 	local function same(label, value, expected)
 		check(label, value == expected, tostring(value) .. " instead of " .. tostring(expected))
 	end
-	if ctx.classId ~= 11 or TRB.Flavor.id == "mainline" then
-		check("Only the newer flavors' Druids have bars to try this on", true)
+	if ctx.classId ~= 11 then
+		check("Only Druids have bars to try this on", true)
 		return
 	end
 	stubs.fireEvents(parity.releaseEvent, ctx.addonName)
@@ -113,14 +115,16 @@ function hooks.afterEvents(ctx)
 		return ApplyBarGroupsLayout(self, ...)
 	end
 
-	-- What a class whose bars take the resource bar's place does on a new form.
-	TRB.Functions.Forms:OnChange(function()
-		TRB.Functions.BarVisibility:MarkDirty()
-		TRB.Data.lookupDirty = true
-		if Bar:SwitchPlace() then
-			TRB.Functions.Class:TriggerResourceBarUpdates()
-		end
-	end)
+	-- What a class whose bars take the resource bar's place does on a new form, as Mainline's Druid does.
+	if TRB.Flavor.id ~= "mainline" then
+		TRB.Functions.Forms:OnChange(function()
+			TRB.Functions.BarVisibility:MarkDirty()
+			TRB.Data.lookupDirty = true
+			if Bar:SwitchPlace() then
+				TRB.Functions.Class:TriggerResourceBarUpdates()
+			end
+		end)
+	end
 	local function Tick()
 		world.now = world.now + 0.05
 		TRB.Functions.Class:TriggerResourceBarUpdates()
@@ -206,6 +210,16 @@ function hooks.afterEvents(ctx)
 	Shift(CAT)
 	Shift(nil)
 	check("And the resource bar keeps its place", layouts == before, layouts - before)
+	if TRB.Flavor.id == "mainline" then
+		powers[PowerType.Energy], powers[PowerType.Mana] = 42, 610
+		Shift(CAT)
+		same("A power that moved without an event is read with the form", barGroups.energy:GetNode(1).frame:GetValue(), 42)
+		Shift(nil)
+		same("and so is the resource bar's own", place.frame:GetValue(), 610)
+		powers[PowerType.Energy], powers[PowerType.Mana] = 55, 640
+		Shift(CAT)
+		Shift(nil)
+	end
 
 	Edit(function() energy.inPlace, rage.inPlace = true, true end)
 	same("The resource bar has its place in its own form", Place(), MANA_BAR)
@@ -269,6 +283,12 @@ function hooks.afterEvents(ctx)
 	same("with its own lines alone", ShownLines(place), ownLines)
 	frame, _, isVisible = BarText:GetAnchorFrame("EnergyBar")
 	check("Text on the Energy bar is gone with it", (frame == nil or not isVisible) and not HasTextOn("EnergyBar", place))
+	if TRB.Flavor.id == "mainline" then
+		TRB.Data.character.isMounted = true
+		Shift(TRAVEL)
+		check("A shapeshift straight from a mount ends it at once, also without another bar in the place", TRB.Data.character.isMounted == false and Place() == MANA_BAR)
+		Shift(nil)
+	end
 	Shift(CAT)
 	Shift(BEAR)
 	Shift(CAT)

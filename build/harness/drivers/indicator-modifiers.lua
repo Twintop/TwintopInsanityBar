@@ -973,8 +973,10 @@ function hooks.afterEvents(ctx)
 		return ok
 	end
 	local ORIGINAL, COPY = "FF0F0F01", "FF0F0F02"
-	-- Each live Druid specialization draws its own bars only in its form.
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
+	-- A live Druid's Energy and Rage Overcap rows rest outside of the form that spends the resource.
+	local overcapForms = TRB.Flavor.id == "mainline" and ctx.classId == 11 and { energyOvercap = 1, rageOvercap = 5 } or {}
+	-- The forms a new install shows its resource bars in; a bar that its form hides isn't drawn.
+	local ownForms = { druid_balance = 31, druid_feral = 1, druid_guardian = 5 }
 
 	local asksTalents = false
 	for _, entry in ipairs(entries) do
@@ -985,12 +987,6 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == entry.compositeKey)
-		local form = TRB.Flavor.id == "mainline" and druidForms[entry.compositeKey] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId = form[1]
-			TRB.Data.character.currentShapeshiftForm = form[2]
-		end
 		-- A draw only looks up which Color Indicators are learned again once the spellbook has changed.
 		stubs.fireEventWith("SPELLS_CHANGED")
 		wipe(drv.talentsAsked)
@@ -1097,6 +1093,11 @@ function hooks.afterEvents(ctx)
 		for _, seededKey in ipairs(Table:DeepCopy(shared.gradientOrder or {}) --[[@as string[] ]]) do
 			local indicator = shared.indicatorColors[seededKey]
 			if indicator ~= nil and indicator.copyOf == nil and indicator.enabled and indicator.modifiers ~= nil and indicator.modifiers.onlyInCombat == true then
+				local formId = overcapForms[seededKey] or (TRB.Flavor.id == "mainline" and seededKey == "borderOvercap" and ownForms[label] or nil)
+				if formId ~= nil then
+					desktop.GetShapeshiftFormID = function() return formId end
+					try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
+				end
 				indicator.color = SEEDED
 				TRB.Data.character.inCombat = true
 				Draw()
@@ -1107,6 +1108,14 @@ function hooks.afterEvents(ctx)
 				indicator.modifiers = { onlyInCombat = false }
 				Draw()
 				check(label .. ": until Only In Combat is turned off", drv.curves[SEEDED] == true)
+				if formId ~= nil then
+					desktop.GetShapeshiftFormID = function() return nil end
+					try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
+					if overcapForms[seededKey] ~= nil then
+						Draw()
+						check(label .. ": and rests outside of its form", not drv.curves[SEEDED])
+					end
+				end
 				Restore(shared, backup)
 			end
 		end

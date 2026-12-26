@@ -473,6 +473,8 @@ function hooks.afterEvents(ctx)
 		mainline = {
 			deathknight_blood = "boneShield secondary", deathknight_frost = "secondary", deathknight_unholy = "secondary",
 			demonhunter_devourer = "secondary", demonhunter_vengeance = "secondary",
+			druid_balance = "energy formMana mana rage secondary", druid_feral = "formMana rage secondary",
+			druid_guardian = "energy formMana secondary", druid_restoration = "energy rage secondary",
 			evoker_devastation = "secondary", evoker_preservation = "secondary", evoker_augmentation = "secondary",
 			hunter_survival = "secondary",
 			mage_arcane = "arcaneSalvo secondary", mage_frost = "secondary shatter",
@@ -494,7 +496,6 @@ function hooks.afterEvents(ctx)
 			entries[#entries + 1] = entry
 		end
 	end
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
 		force = nil
@@ -505,11 +506,6 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == label)
-		local form = TRB.Flavor.id == "mainline" and druidForms[label] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
-		end
 
 		-- Bars that a new install or a shapeshift form hides are drawn too.
 		for _, ownSettings in ipairs({ TRB.Data.settings[entry.className][entry.specName], Character:GetActiveSpecCache().settings }) do

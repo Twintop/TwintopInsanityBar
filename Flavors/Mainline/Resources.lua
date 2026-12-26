@@ -46,6 +46,7 @@ TRB.Flavor.resourceTypes = {
 	FireBlastCharges = { name = L["MageFireBlastCharges"] },
 	Brews = { name = L["ResourceMonkBrews"] },
 	Ironfur = { name = L["ResourceDruidIronfur"] },
+	CasterFormMana = { name = L["ResourceManaCasterForms"], percentScale = true, powerType = Enum.PowerType.Mana },
 }
 
 -- Global Bar Text anchors beyond the bars every spec has, keyed by the bar group they sort with.

@@ -4150,3 +4150,6 @@ L["DisabledReasonInPlaceMatchSize"] = "This bar matches the main resource bar's 
 L["BarVisibilityOwnForms"] = "Always Hide In: %s"
 L["BarVisibilityOwnFormsTooltip"] = "The forms this bar always hides in. They belong to this bar, so they also work while it uses Global Options or a preset."
 L["ThresholdDetailColorsModeOff"] = "Don't Change Color"
+L["ResourceManaCasterForms"] = "Mana (Caster Forms)"
+L["ShowBarVisibilityConditionDruidTreeOfLifeForm"] = "Tree of Life Form"
+L["ShowBarVisibilityConditionDruidTreantForm"] = "Treant Form"
