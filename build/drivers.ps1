@@ -90,8 +90,9 @@
 	bar-holds checks that a bar of several nodes is drawn on the pass after anything it is drawn from, or anything else that
 	writes to it, changes, and that on every specialization's real update drawing the bars it left alone changes nothing;
 	it runs once per class.
-	hidden-bars checks that a bar that hides for want of a talent keeps its size, and that a bar can match the width of any
-	other bar of its specialization, hidden or not; it runs once per class.
+	hidden-bars checks that a bar that hides for want of a talent keeps its size, that a bar can match the width of any
+	other bar of its specialization, hidden or not, and that a second resource bar keeps its own width while the frame that
+	Edit Mode matches it to is gone; it runs once per class.
 	castbar-frames checks that a cast bar's frames between two ticks do nothing, that its ticks write only what changed, and
 	that a hidden or rebuilt bar, a stop that never came, a crafting run that stopped, an empower's next stage, and another
 	cast don't wait for one; it runs once per class.

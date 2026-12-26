@@ -4541,7 +4541,10 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	local matchHeight = self:GetMatchHeight(groupSettings)
 	local growthDir = groupSettings.growthDirection or "leftRight"
 	local isVertGrowth = (growthDir == "topBottom" or growthDir == "bottomTop")
-	local fullWidth = isVertGrowth and (matchHeight or config.cdmHeightMatched) or (matchWidth or config.cdmWidthMatched)
+	-- A frame that is gone or has no size yet gives nothing to match, so the bar keeps its own size.
+	local cdmWidthMatched = config.cdmWidthMatched and (config.rootEffectiveWidth or 0) > 0
+	local cdmHeightMatched = config.cdmHeightMatched and (config.rootEffectiveHeight or 0) > 0
+	local fullWidth = isVertGrowth and (matchHeight or cdmHeightMatched) or (matchWidth or cdmWidthMatched)
 	targetGroup:SetLayout(self:GetEffectiveSpacing(groupSettings), fullWidth, "HORIZONTAL", groupSettings.growthDirection)
 
 	-- Set frame strata
@@ -4644,13 +4647,13 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	-- This handles the case where the bar's own anchor is "primary" with matchWidth=true
 	-- (resolved above to primary's width), but Edit Mode has positioned the wrapper at CDM
 	-- with a wider CDM width.
-	if config.cdmWidthMatched and config.rootEffectiveWidth then
+	if cdmWidthMatched then
 		groupWidth = config.rootEffectiveWidth
 	end
 
 	-- Height matching override: when Edit Mode has anchor frame height matching active,
 	-- use the anchor frame's height instead of settings height.
-	if config.cdmHeightMatched and config.rootEffectiveHeight then
+	if cdmHeightMatched then
 		groupHeight = config.rootEffectiveHeight
 	end
 
@@ -4681,9 +4684,9 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	if config.useApplyLayout then
 		local nodeSpacing = self:GetEffectiveSpacing(groupSettings)
 		local activeNodeCount = targetGroup.nodeCount or nodes or 1
-		if isVertGrowth and not matchHeight and not config.cdmHeightMatched then
+		if isVertGrowth and not matchHeight and not cdmHeightMatched then
 			groupHeight = ((groupSettings.height or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
-		elseif (not isVertGrowth) and not matchWidth and not config.cdmWidthMatched then
+		elseif (not isVertGrowth) and not matchWidth and not cdmWidthMatched then
 			groupWidth = ((groupSettings.width or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
 		end
 	end
