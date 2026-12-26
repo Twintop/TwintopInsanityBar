@@ -4149,3 +4149,4 @@ L["DisabledReasonInPlaceMatchHeight"] = "This bar's height matches the main reso
 L["DisabledReasonInPlaceMatchSize"] = "This bar matches the main resource bar's width and height, so its border and fill direction match too."
 L["BarVisibilityOwnForms"] = "Always Hide In: %s"
 L["BarVisibilityOwnFormsTooltip"] = "The forms this bar always hides in. They belong to this bar, so they also work while it uses Global Options or a preset."
+L["ThresholdDetailColorsModeOff"] = "Don't Change Color"

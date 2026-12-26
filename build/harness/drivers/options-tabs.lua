@@ -1994,6 +1994,19 @@ function hooks.afterEvents(ctx)
 									TRB_.Data.cache.values.rangeInfo = {}
 									st.events.OnClick(nil, nil, st.rows, nil, index, index, 1, st, "LeftButton")
 								end
+								if hasRange and oorDropdown ~= nil and oorDropdown.__generator ~= nil then
+									local lineColors = panel.spec.thresholds.thresholdDictionary[key].colors
+									local savedMode = lineColors.outOfRange.mode
+									local root = drv.newDesc("root", "root")
+									oorDropdown.__generator(oorDropdown, root)
+									for _, c in ipairs(root.children) do
+										if c.data == "off" then c.setSelected(c.data) end
+									end
+									if lineColors.outOfRange.mode ~= "off" then
+										problems[#problems + 1] = "outOfRange:choose=" .. tostring(lineColors.outOfRange.mode)
+									end
+									lineColors.outOfRange.mode = savedMode
+								end
 								if noTargetDropdown == nil or noTargetDropdown.__generator == nil or (noTargetDropdown.__shown == true) ~= needsTarget then
 									problems[#problems + 1] = "noTarget=" .. tostring(noTargetDropdown and noTargetDropdown.__shown)
 								elseif needsTarget then

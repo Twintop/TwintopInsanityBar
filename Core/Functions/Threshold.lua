@@ -228,7 +228,7 @@ function TRB.Functions.Threshold:GetColorMode(colorEntry)
 	return GetMode(colorEntry)
 end
 
----Like GetMode, but an out-of-range entry with show == false also resolves to "hidden".
+---Like GetMode, but an out-of-range entry with show == false also resolves to "hidden", and one can be "off": out of range changes nothing.
 ---@param colorEntry table?
 ---@return string
 local function GetOorMode(colorEntry)
@@ -3899,7 +3899,8 @@ function TRB.Functions.Threshold:HasOwnOutOfRangeLine(settings)
 		return false
 	end
 	for _, dictEntry in pairs(settings.thresholds.thresholdDictionary or {}) do
-		if dictEntry.colors ~= nil and GetOorMode(dictEntry.colors.outOfRange) ~= "shared" then
+		local oorMode = dictEntry.colors ~= nil and GetOorMode(dictEntry.colors.outOfRange) or "shared"
+		if oorMode ~= "shared" and oorMode ~= "off" then
 			return true
 		end
 	end
@@ -4046,10 +4047,11 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 	local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
 	local colors = dictEntry ~= nil and dictEntry.colors or nil
 	local isStatic = colors ~= nil and colors.colorMode == "static"
+	local oorMode = outOfRange and colors ~= nil and GetOorMode(colors.outOfRange) or nil
 
 	-- Check if we're out of range
-	if TRB.Data.character.inCombat and (TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
-		or (settings.colors.threshold.outOfRange ~= nil and colors ~= nil and GetOorMode(colors.outOfRange) ~= "shared")) then
+	if TRB.Data.character.inCombat and oorMode ~= "off" and (TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
+		or (settings.colors.threshold.outOfRange ~= nil and oorMode ~= nil and oorMode ~= "shared")) then
 		local shared = settings.colors.threshold.outOfRange
 		if outOfRange and not shared.show then
 			-- The plain draw hides the line, or shows it in its own color with its own Hide and icon choices.
@@ -4061,7 +4063,7 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 		end
 		-- The line's own colors go first, as in AdjustThresholdDisplay, which doesn't draw on every pass.
 		if outOfRange and not isStatic then
-			if colors ~= nil and GetOorMode(colors.outOfRange) == "override" then
+			if colors ~= nil and oorMode == "override" then
 				thresholdColor = colors.outOfRange.color or shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
 			elseif shared.enabled then
@@ -4291,7 +4293,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		local oorMode = plan.oorMode
 		local outOfRangeOverride = plan.oorOverride
 
-		if pass.showsOutOfRange or (pass.ownOutOfRange and oorMode ~= "shared") then
+		if oorMode ~= "off" and (pass.showsOutOfRange or (pass.ownOutOfRange and oorMode ~= "shared")) then
 			if oorMode == "hidden" then
 				if outOfRange and threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
