@@ -87,22 +87,21 @@ function TRB.Functions.OptionsUi.ColorPickers:ColorOnMouseDown(button, colorTabl
 			if TRB.Functions.OptionsUi.GlobalSettings:IsEditingActiveSpec(classId, specId) then
 				if frame ~= nil then
 					if frameType == "backdrop" then
-						-- Handle both single frame and array of frames
-						if type(frame) == "table" and frame[1] ~= nil then
+						-- A bar passes a list of its nodes' frames, which is empty while it has none.
+						if frame.SetBackdropColor ~= nil then
+							TRB.Functions.Color:SetBackdropColor(frame, nil, r_1, g_1, b_1, a_1)
+						else
 							for _, f in ipairs(frame) do
 								TRB.Functions.Color:SetBackdropColor(f, nil, r_1, g_1, b_1, a_1)
 							end
-						else
-							TRB.Functions.Color:SetBackdropColor(frame, nil, r_1, g_1, b_1, a_1)
 						end
 					elseif frameType == "border" then
-						-- Handle both single frame and array of frames
-						if type(frame) == "table" and frame[1] ~= nil then
+						if frame.SetBackdropBorderColor ~= nil then
+							TRB.Functions.Color:SetBackdropBorderColorFromRGBAString(frame, nil, newColorString)
+						else
 							for _, f in ipairs(frame) do
 								TRB.Functions.Color:SetBackdropBorderColorFromRGBAString(f, nil, newColorString)
 							end
-						else
-							TRB.Functions.Color:SetBackdropBorderColorFromRGBAString(frame, nil, newColorString)
 						end
 					elseif frameType == "bar" then
 						TRB.Functions.Color:SetStatusBarColorFromRGBAString(frame, nil, newColorString)
