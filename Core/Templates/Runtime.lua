@@ -596,6 +596,26 @@ function TRB.Templates.Runtime:Install(className)
 		BarVisibility:MarkDirty()
 	end
 
+	-- Whether each bar that needs a talent was left out of the current layout, by bar key.
+	local barGatesHidden = {}
+
+	---Records which of a specialization's bars their talents leave out.
+	---@param active TRB.Templates.SpecRuntime
+	---@return boolean isChanged # Whether any of them came or went
+	local function ReadBarGates(active)
+		local isChanged = false
+		for _, bar in ipairs(active.spec.bars) do
+			if bar.talent ~= nil then
+				local hidden = Bar:IsBarTalentGatedHidden(bar.key)
+				if barGatesHidden[bar.key] ~= hidden then
+					barGatesHidden[bar.key] = hidden
+					isChanged = true
+				end
+			end
+		end
+		return isChanged
+	end
+
 	local function ConstructResourceBar(settings)
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 		if not TRB.Data.specSupported then
@@ -638,6 +658,7 @@ function TRB.Templates.Runtime:Install(className)
 			end
 		end
 		secondaryGateHidden = Bar:IsBarTalentGatedHidden("secondary")
+		ReadBarGates(active)
 		if barGroups and active.OnBarsBuilt ~= nil then
 			active.OnBarsBuilt(settings, barGroups)
 		end
@@ -1388,6 +1409,11 @@ function TRB.Templates.Runtime:Install(className)
 			if secondary.buff ~= nil then
 				RefreshSecondaryGate(active)
 			end
+		end
+
+		-- A bar that comes or goes with a talent leaves the others to close up or make room.
+		if TRB.Data.barConstructedForSpec == spec.entry.compositeKey and ReadBarGates(active) then
+			runtime.LayOutBars()
 		end
 
 		if active.CheckClassCharacter ~= nil then
