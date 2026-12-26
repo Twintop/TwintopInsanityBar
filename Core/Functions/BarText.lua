@@ -776,6 +776,23 @@ local function BarGroupContainsFrame(frame, barGroup)
 	return false
 end
 
+---The bar one of a spec's own anchor names belongs to, as its descriptor lists it.
+---@param relativeToFrame string
+---@param classId integer?
+---@param specId integer?
+---@return string?
+local function GetSpecAnchorBarGroupKey(relativeToFrame, classId, specId)
+	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
+	for barKey, anchors in pairs(descriptor ~= nil and descriptor.barTextAnchorFrames or {}) do
+		for _, anchor in ipairs(anchors) do
+			if anchor.frame == relativeToFrame then
+				return barKey
+			end
+		end
+	end
+	return nil
+end
+
 ---@param barTextEntry table?
 ---@param barGroupKey string
 ---@param classId integer?
@@ -790,6 +807,12 @@ function TRB.Functions.BarText:IsEntryAnchoredToBarGroup(barTextEntry, barGroupK
 	local containerBarGroupKey = GetContainerAnchorBarGroupKey(relativeToFrame)
 	if containerBarGroupKey ~= nil then
 		return containerBarGroupKey == barGroupKey
+	end
+
+	-- By its name first, because a bar in the resource bar's place shares that one's frames.
+	local specBarGroupKey = GetSpecAnchorBarGroupKey(relativeToFrame, classId, specId)
+	if specBarGroupKey ~= nil then
+		return specBarGroupKey == barGroupKey
 	end
 
 	local activeClassId = TRB.Data.character.classId

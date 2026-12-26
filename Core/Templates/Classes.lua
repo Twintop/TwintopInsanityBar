@@ -151,6 +151,7 @@ local L = TRB.Localization
 ---@field public aliasesResource boolean? # its variables also refresh while the text uses $resource, which the class module copies from them
 ---@field public textColor TRB.Templates.BarTextColor? # without one its text takes the resource's
 ---@field public colorTarget string|TRB.Templates.ColorTarget|nil # what Color Indicators call the bar; nil is its key and "Bar" for a power bar, and any other bar they can't color
+---@field public inPlaceForms string[]? # the shapeshift forms it is drawn in the resource bar's place in, while its `inPlace` setting is on
 ---@field public allowContainerAnchor boolean? # false offers no bar text anchor to the bar as a whole
 ---@field public colors TRB.Templates.BarColor[]? # more of its bar type's colors to offer, between its fill colors and its border
 ---@field public smooth boolean? # its fill moves smoothly by default
@@ -680,7 +681,7 @@ local function BuildDescriptor(spec, declared)
 		descriptor[key] = value
 	end
 
-	local anchorFrames, talentGates, customBars = { primary = spec.anchors }, {}, {}
+	local anchorFrames, talentGates, customBars, inPlaceBars = { primary = spec.anchors }, {}, {}, {}
 	local secondary = spec.secondary
 	if secondary ~= nil then
 		local traits = secondary.descriptor
@@ -694,10 +695,14 @@ local function BuildDescriptor(spec, declared)
 		anchorFrames[bar.key] = BarAnchors(bar)
 		talentGates[bar.key] = bar.talent
 		customBars[#customBars + 1] = bar.key
+		for _, form in ipairs(bar.inPlaceForms or {}) do
+			inPlaceBars[form] = bar.key
+		end
 	end
 	descriptor.barTextAnchorFrames = next(anchorFrames) ~= nil and anchorFrames or nil
 	descriptor.talentGatedBars = next(talentGates) ~= nil and talentGates or nil
 	descriptor.customBars = next(customBars) ~= nil and customBars or nil
+	descriptor.inPlaceBars = next(inPlaceBars) ~= nil and inPlaceBars or nil
 
 	for key, value in pairs(declared or {}) do
 		descriptor[key] = value

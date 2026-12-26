@@ -210,6 +210,9 @@ local function AddBars(settings, spec, classic)
 		local barType = TRB.Classes.BarTypeRegistry:GetInstance():Get(bar.key)
 		settings.bars = settings.bars or {}
 		settings.bars[bar.key] = barType:GetDefaultDimensions(classic)
+		if bar.inPlaceForms ~= nil then
+			settings.bars[bar.key].inPlace = false
+		end
 		settings.colors.bars = settings.colors.bars or {}
 		settings.colors.bars[bar.key] = barType:GetDefaultColors()
 		settings.displayBar[bar.key] = BarVisibility(bar.startsHidden, bar.smooth, spec.hiddenWhen[bar.key])

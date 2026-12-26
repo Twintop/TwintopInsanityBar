@@ -1723,11 +1723,14 @@ end
 ---Reasons the Options position and size sliders of a bar don't apply right now; nil where the slider applies.
 ---@param barKey string
 ---@param anchor table # The bar's anchor block from its settings
+---@param isInPlace boolean? # Whether the bar is drawn in the resource bar's place, whatever it is anchored to
 ---@return string? positionReason
 ---@return string? widthReason
 ---@return string? heightReason
-function TRB.Functions.EditMode:GetOptionsOverrideReasons(barKey, anchor)
-	if anchor.barKey ~= "screen" then
+function TRB.Functions.EditMode:GetOptionsOverrideReasons(barKey, anchor, isInPlace)
+	if isInPlace then
+		return L["DisabledReasonInPlace"], anchor.matchWidth and L["DisabledReasonInPlaceMatchWidth"] or nil, anchor.matchHeight and L["DisabledReasonInPlaceMatchHeight"] or nil
+	elseif anchor.barKey ~= "screen" then
 		return nil, anchor.matchWidth and L["DisabledReasonMatchAnchorWidth"] or nil, anchor.matchHeight and L["DisabledReasonMatchAnchorHeight"] or nil
 	end
 
