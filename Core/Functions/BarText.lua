@@ -4794,6 +4794,46 @@ function TRB.Functions.BarText:TrackedTimerText(isActive, remaining, remainingTe
 	return remainingText or self:UnknownTimerValue()
 end
 
+---Whether the bar text in use has any of these variables. Until that is known, it may.
+---@param activeVars table<string, boolean>?
+---@param variables string[]
+---@return boolean
+function TRB.Functions.BarText:IsAnyInUse(activeVars, variables)
+	if not activeVars then
+		return true
+	end
+	for i = 1, #variables do
+		if activeVars[variables[i]] then
+			return true
+		end
+	end
+	return false
+end
+
+---Refreshes variables that all show one number in one of the text colors, if the bar text in use has any of them.
+---@param variables string[]
+---@param value number
+---@param format string
+---@param colorKey string
+---@param textColors table # the composed colors.text
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table<string, boolean>?
+function TRB.Functions.BarText:RefreshColoredNumber(variables, value, format, colorKey, textColors, lookup, lookupLogic, prevState, activeVars)
+	if not self:IsAnyInUse(activeVars, variables) then
+		return
+	end
+	local color, text = TRB.Functions.Color:GetResolvedTextColor(colorKey, textColors[colorKey].color), nil
+	if self.LookupChanged(prevState, variables[1], value, color) then
+		text = TRB.Functions.Color:WrapText(color, string.format(format, value))
+	end
+	for i = 1, #variables do
+		local variable = variables[i]
+		lookupLogic[variable], lookup[variable] = value, text or lookup[variable]
+	end
+end
+
 ---Refreshes a variable with a buff's time left as the Cooldown Manager reads it.
 ---@param variable string
 ---@param buff TRB.Classes.SnapshotBuff

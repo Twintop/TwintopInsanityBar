@@ -152,6 +152,9 @@ function holy.UpdateClassAudio(pass)
 	AudioCues:Fire(pass.specSettings, pass.snapshotData, "infusionOfLight", spells.flashOfLight:IsInstant())
 end
 
+local CASTING_VARIABLES = { "$castingHolyPower" }
+local TOTAL_VARIABLES = { "$holyPowerPlusCasting", "$comboPointsPlusCasting" }
+
 holy.validVariables["$holyPowerPlusCasting"] = true
 holy.validVariables["$comboPointsPlusCasting"] = true
 holy.validVariables["$castingHolyPower"] = function()
@@ -163,27 +166,10 @@ end
 ---@param prevState table
 ---@param activeVars table?
 function holy.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
-	local usesCasting = not activeVars or activeVars["$castingHolyPower"]
-	local usesTotal = not activeVars or activeVars["$holyPowerPlusCasting"] or activeVars["$comboPointsPlusCasting"]
-	if not usesCasting and not usesTotal then
-		return
-	end
-	local color = TRB.Functions.Color:GetResolvedTextColor("casting", holy.cache.settings.colors.text.casting.color)
-	local casting = GetCastingHolyPower()
-	if usesCasting then
-		lookupLogic["$castingHolyPower"] = casting
-		if TRB.Functions.BarText.LookupChanged(prevState, "$castingHolyPower", casting, color) then
-			lookup["$castingHolyPower"] = TRB.Functions.Color:WrapText(color, tostring(casting))
-		end
-	end
-	if usesTotal then
-		local total = TRB.Data.snapshotData.attributes.resource2 + casting
-		lookupLogic["$holyPowerPlusCasting"], lookupLogic["$comboPointsPlusCasting"] = total, total
-		if TRB.Functions.BarText.LookupChanged(prevState, "$holyPowerPlusCasting", total, color) then
-			local text = TRB.Functions.Color:WrapText(color, tostring(total))
-			lookup["$holyPowerPlusCasting"], lookup["$comboPointsPlusCasting"] = text, text
-		end
-	end
+	local BarText, textColors = TRB.Functions.BarText, holy.cache.settings.colors.text
+	local casting, holyPower = GetCastingHolyPower(), TRB.Data.snapshotData.attributes.resource2
+	BarText:RefreshColoredNumber(CASTING_VARIABLES, casting, "%d", "casting", textColors, lookup, lookupLogic, prevState, activeVars)
+	BarText:RefreshColoredNumber(TOTAL_VARIABLES, holyPower + casting, "%d", "casting", textColors, lookup, lookupLogic, prevState, activeVars)
 end
 
 

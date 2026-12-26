@@ -390,22 +390,6 @@ local function ResolveTrackedBuffs(active)
 	end
 end
 
----Whether the bar text in use has any of these variables. Until that is known, it may.
----@param activeVars table<string, boolean>?
----@param variables string[]
----@return boolean
-local function IsAnyInUse(activeVars, variables)
-	if not activeVars then
-		return true
-	end
-	for _, variable in ipairs(variables) do
-		if activeVars[variable] then
-			return true
-		end
-	end
-	return false
-end
-
 ---Works out which of a spec's variables the bar text in use has.
 ---@param active TRB.Templates.SpecRuntime
 ---@param activeVars table<string, boolean>?
@@ -413,22 +397,22 @@ local function ResolveVariableUse(active, activeVars)
 	local spec, use = active.spec, active.use
 	local variables, secondary = spec.variables, spec.secondaryVariables
 	use.activeVars = activeVars
-	use.value = IsAnyInUse(activeVars, { variables.value, "$resource" })
-	use.max = IsAnyInUse(activeVars, { variables.max, "$resourceMax" })
-	use.percent = variables.percent ~= nil and IsAnyInUse(activeVars, { variables.percent, "$resourcePercent" })
+	use.value = BarText:IsAnyInUse(activeVars, { variables.value, "$resource" })
+	use.max = BarText:IsAnyInUse(activeVars, { variables.max, "$resourceMax" })
+	use.percent = variables.percent ~= nil and BarText:IsAnyInUse(activeVars, { variables.percent, "$resourcePercent" })
 	use.resource = use.value or use.max or use.percent
-	use.casting = variables.casting ~= nil and IsAnyInUse(activeVars, { variables.casting })
-	use.secondary = secondary ~= nil and (IsAnyInUse(activeVars, secondary.values) or IsAnyInUse(activeVars, secondary.maxes))
-	use.stealth = spec.stealth == true and IsAnyInUse(activeVars, { "$inStealth" })
+	use.casting = variables.casting ~= nil and BarText:IsAnyInUse(activeVars, { variables.casting })
+	use.secondary = secondary ~= nil and (BarText:IsAnyInUse(activeVars, secondary.values) or BarText:IsAnyInUse(activeVars, secondary.maxes))
+	use.stealth = spec.stealth == true and BarText:IsAnyInUse(activeVars, { "$inStealth" })
 	wipe(use.buffs)
 	for _, entry in ipairs(active.buffVariables) do
-		if IsAnyInUse(activeVars, { entry.variable }) then
+		if BarText:IsAnyInUse(activeVars, { entry.variable }) then
 			use.buffs[#use.buffs + 1] = entry
 		end
 	end
 	wipe(use.powers)
 	for _, bar in ipairs(active.powerBars) do
-		if bar.variables ~= nil and IsAnyInUse(activeVars, { bar.variables.value, bar.variables.max, bar.variables.percent }) then
+		if bar.variables ~= nil and BarText:IsAnyInUse(activeVars, { bar.variables.value, bar.variables.max, bar.variables.percent }) then
 			use.powers[#use.powers + 1] = bar
 		end
 	end
