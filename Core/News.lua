@@ -41,6 +41,7 @@ TRB.Details.coreNewsContent = [====[
 ## Thresholds
 
 - [#1108](#1108) Fix threshold line icons losing their desaturation with cooldown addons such as CDM Dark Mode.
+- [#1112](#1112) Fix the Desaturate icons when not usable option staying grayed out on the Threshold Shared Settings tab after opening the Threshold Lines tab.
 
 ---
 

@@ -954,8 +954,6 @@ local function BeastMasteryConstructThresholdListPanel(parent)
 	local controls = interfaceSettingsFrame.controls.hunter_beastMastery
 	local yCoord = 5
 
-	controls.colors.threshold = {}
-
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 3, 1, yCoord, {
 		barTargetLabels = {
 			primary = L["ResourceFocus"],
@@ -1371,8 +1369,6 @@ local function MarksmanshipConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.hunter_marksmanship
 	local yCoord = 5
-
-	controls.colors.threshold = {}
 
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 3, 2, yCoord, {
 		labels = marksmanshipThresholdLabels,
@@ -1872,8 +1868,6 @@ local function SurvivalConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.hunter_survival
 	local yCoord = 5
-
-	controls.colors.threshold = {}
 
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 3, 3, yCoord, {
 		barTargetLabels = {

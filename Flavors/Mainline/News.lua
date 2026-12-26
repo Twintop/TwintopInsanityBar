@@ -17,6 +17,7 @@ TRB.Flavor.newsContent = [====[
 ### Thresholds
 
 - [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
+- [#1112](#1112) Fix an error when changing a color on the Threshold Shared Settings tab after opening the Threshold Lines tab, for all Death Knights, Demon Hunters, Hunters, and Warriors, for Balance, Feral, and Guardian Druids, and for Brewmaster and Windwalker Monks.
 
 ## Evoker
 ### Preservation

@@ -1108,8 +1108,6 @@ local function BrewmasterConstructThresholdListPanel(parent)
 	local controls = interfaceSettingsFrame.controls.monk_brewmaster
 	local yCoord = 5
 
-	controls.colors.threshold = {}
-
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 10, 1, yCoord, {
 		barTargetLabels = {
 			primary = L["ResourceEnergy"],
@@ -2075,8 +2073,6 @@ local function WindwalkerConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.monk_windwalker
 	local yCoord = 5
-
-	controls.colors.threshold = {}
 
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 10, 3, yCoord, {
 		barTargetLabels = {
