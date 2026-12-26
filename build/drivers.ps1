@@ -90,6 +90,8 @@
 	bar-holds checks that a bar of several nodes is drawn on the pass after anything it is drawn from, or anything else that
 	writes to it, changes, and that on every specialization's real update drawing the bars it left alone changes nothing;
 	it runs once per class.
+	hidden-bars checks that a bar that hides for want of a talent keeps its size, and that a bar can match the width of any
+	other bar of its specialization, hidden or not; it runs once per class.
 	castbar-frames checks that a cast bar's frames between two ticks do nothing, that its ticks write only what changed, and
 	that a hidden or rebuilt bar, a stop that never came, a crafting run that stopped, an empower's next stage, and another
 	cast don't wait for one; it runs once per class.
@@ -118,7 +120,7 @@
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load, bar-text-seeds, forms). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, hidden-bars, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load, bar-text-seeds, forms). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -189,6 +191,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "indicator-pass-skip"; EveryClass = $false },
 	[pscustomobject]@{ Name = "node-paint"; EveryClass = $true },
 	[pscustomobject]@{ Name = "bar-holds"; EveryClass = $true },
+	[pscustomobject]@{ Name = "hidden-bars"; EveryClass = $true },
 	[pscustomobject]@{ Name = "castbar-frames"; EveryClass = $true },
 	[pscustomobject]@{ Name = "update-tick"; EveryClass = $false },
 	[pscustomobject]@{ Name = "visibility-holds"; EveryClass = $true },

@@ -1393,9 +1393,12 @@ function TRB.Templates.Runtime:Install(className)
 				local group, sharedSettings = barGroups and barGroups.secondary, active.cache.settings
 				if group and sharedSettings then
 					local nodeCount = GetSecondaryNodeCount(active, secondary, sharedSettings)
-					group:SetMaxNodes(nodeCount)
-					-- Core lays out as many nodes as the last rebuild drew.
-					group.lastRebuildNodeCount = nodeCount
+					-- A bar without any hides with the nodes it had, since others may match its size.
+					if nodeCount > 0 then
+						group:SetMaxNodes(nodeCount)
+						-- Core lays out as many nodes as the last rebuild drew.
+						group.lastRebuildNodeCount = nodeCount
+					end
 					if nodeCount > 0 and TRB.Data.specSupported then
 						group:Show()
 					else
