@@ -694,7 +694,7 @@ function TRB.Templates.Runtime:Install(className)
 			local primaryNode = barGroups.primary:GetNode(1)
 			if primaryNode then
 				primaryNode:ClearThresholds()
-				for _ = 1, TRB.Data.cache.thresholdLineCounts.primary or 0 do
+				for _ = 1, Threshold:GetPrimaryLineCount() or 0 do
 					local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
 					Threshold:ResetThresholdLine(thresholdFrame, settings, true)
 					primaryNode:RegisterThreshold(thresholdFrame)
@@ -1364,7 +1364,8 @@ function TRB.Templates.Runtime:Install(className)
 				max = bar.defaultMax
 			end
 			barMax = Bar:GetCustomBarMaxValue(pass.specSettings.bars[key], max)
-			bar.thresholdBar:Set(node, barMax, bar.powerType, pass.settings.bars[key], max)
+			-- The node has the size, border, and fill direction the bar is drawn with, wherever that is.
+			bar.thresholdBar:Set(node, barMax, bar.powerType, node, max)
 		end
 		-- A secret value goes to the StatusBar as it is, so the range has to be the bar's own maximum.
 		if isSecret or node.rangeMax ~= barMax then
@@ -1425,7 +1426,7 @@ function TRB.Templates.Runtime:Install(className)
 	local function UpdateResourceBar(active)
 		local data = TRB.Data
 		local snapshotData, character = data.snapshotData --[[@as TRB.Classes.SnapshotData]], data.character
-		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+		local barGroups = TRB.Frames.barGroups --[[@as TRB.Classes.BarGroups]]
 
 		-- Always call HideResourceBar first to ensure visibility is correctly determined
 		-- even if we return early due to missing data
@@ -1467,7 +1468,8 @@ function TRB.Templates.Runtime:Install(className)
 			if TRB.Data.cache.thresholdSpells[1] ~= nil then
 				RefreshThresholdRules(active, pass)
 			end
-			if not displayBar.primary.neverShow then
+			local standIn = barGroups.standIn
+			if standIn == nil and not displayBar.primary.neverShow then
 				UpdatePrimaryBar(active, pass, primaryNode)
 			end
 			if secondaryShown and barGroups.secondary and not displayBar.secondary.neverShow then
@@ -1480,9 +1482,17 @@ function TRB.Templates.Runtime:Install(className)
 			local paintedBars = active.paintedBars
 			for i = 1, #paintedBars do
 				local bar = paintedBars[i]
-				local display, group = displayBar[bar.key], barGroups[bar.key]
-				if group ~= nil and display ~= nil and not display.neverShow then
+				local key = bar.key
+				local display, group = displayBar[key], barGroups[key]
+				if key == standIn then
+					group = barGroups.primary
+				end
+				if group ~= nil and not group.parked and display ~= nil and not display.neverShow then
 					bar.paint(pass, group)
+					if key == standIn then
+						-- The resource's own casts show on whichever bar has its place.
+						Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, settings)
+					end
 				end
 			end
 		end
@@ -1706,7 +1716,7 @@ function TRB.Templates.Runtime:Install(className)
 
 		---@type TRB.Classes.SnapshotData
 		local snapshotData = TRB.Data.snapshotData or TRB.Classes.SnapshotData:New()
-		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+		local barGroups = TRB.Frames.barGroups --[[@as TRB.Classes.BarGroups]]
 		local active = Active()
 
 		if active ~= nil then
@@ -1715,12 +1725,14 @@ function TRB.Templates.Runtime:Install(className)
 			local secondaryNodes = secondary ~= nil and GetSecondaryNodeCount(active, secondary, sharedSettings) or nil
 			local hasSecondary = secondaryNodes ~= nil and secondaryNodes > 0 and not IsSecondaryGateHidden()
 			local entries = BarVisibility:BeginEntries()
-			BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
+			local placeKey = barGroups ~= nil and barGroups.standIn or "primary"
+			BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar[placeKey], true, 1, nil)
 			BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasSecondary, secondaryNodes, nil)
 			for _, bar in ipairs(active.spec.bars) do
 				local nodeCount = active.GetBarNodeCount ~= nil and active.GetBarNodeCount(bar.key, sharedSettings) or bar.maxNodes
-				local hasBar = nodeCount > 0 and not (bar.talent ~= nil and Bar:IsBarTalentGatedHidden(bar.key))
-				BarVisibility:AddEntry(entries, barGroups and barGroups[bar.key], sharedSettings and sharedSettings.displayBar[bar.key], hasBar, nodeCount, nil)
+				local group = barGroups and barGroups[bar.key]
+				local hasBar = nodeCount > 0 and not (bar.talent ~= nil and Bar:IsBarTalentGatedHidden(bar.key)) and not (group ~= nil and group.parked)
+				BarVisibility:AddEntry(entries, group, sharedSettings and sharedSettings.displayBar[bar.key], hasBar, nodeCount, nil)
 			end
 			BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
 			BarVisibility:AppendPetEntries(entries, barGroups, sharedSettings)
@@ -1799,7 +1811,7 @@ function TRB.Templates.Runtime:Install(className)
 	---@param relativeToFrame string
 	---@return Frame?, boolean, boolean
 	function TRB.Functions.Class:GetBarTextFrame(relativeToFrame)
-		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+		local barGroups = TRB.Frames.barGroups --[[@as TRB.Classes.BarGroups]]
 		if not (barGroups and barGroups.primary) then
 			return nil, true, false
 		end
@@ -1815,7 +1827,7 @@ function TRB.Templates.Runtime:Install(className)
 			end
 		end
 		local anchor = GetAnchorNode(active, anchorKey)
-		local group = anchor ~= nil and barGroups[anchor.bar] or nil
+		local group = anchor ~= nil and Bar:GetDrawnGroup(barGroups, anchor.bar) or nil
 		local node = anchor ~= nil and group ~= nil and group:GetNode(anchor.node) or nil
 		if group ~= nil and node ~= nil then
 			return node:GetFrame(), true, group.isVisible and node.isVisible

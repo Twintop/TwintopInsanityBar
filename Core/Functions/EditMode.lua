@@ -316,7 +316,7 @@ end
 function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
 	local forms = descriptor and descriptor.forms
-	if forms == nil or forms.IsBarEligibleForLayout == nil then
+	if forms == nil or (forms.IsBarEligibleForLayout == nil and forms.freesSpace == nil) then
 		return
 	end
 
@@ -343,12 +343,26 @@ function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 	-- Fallback to the passed-in settings only if the specCache isn't ready yet.
 	local visSource = activeSettings or settings
 
+	---Whether the form rules a bar out, nil for a bar that forms have no say in.
+	---@param barKey string
+	---@return boolean?
+	local function IsHiddenByForm(barKey)
+		if forms.freesSpace == nil then
+			local eligible = forms.IsBarEligibleForLayout(barKey, visSource)
+			if eligible == nil then
+				return nil
+			end
+			return not eligible
+		elseif not forms.freesSpace[barKey] then
+			return nil
+		end
+		return TRB.Functions.BarVisibility:IsHiddenByForm(visSource and visSource.displayBar and visSource.displayBar[barKey])
+	end
+
 	-- A wrapper carries its root's whole tree, so it hides only when every bar in that tree is ruled out
-	-- by the form (the class module decides) or by Never Show; a bar the module has no opinion on keeps it up.
+	-- by the form or by Never Show; a bar that forms have no say in keeps it up.
 	local function TreeCanShow(node)
-		local eligible = forms.IsBarEligibleForLayout(node.barKey, visSource)
-		local vis = visSource and visSource.displayBar and visSource.displayBar[node.barKey]
-		if eligible ~= false and (not vis or not vis.neverShow) then
+		if not IsHiddenByForm(node.barKey) and not TRB.Functions.Bar:IsBarNeverShow(visSource, node.barKey) then
 			return true
 		end
 		for _, child in ipairs(node.children or {}) do
@@ -360,7 +374,7 @@ function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 	end
 	for rootBarKey, rootNode in pairs(forest or {}) do
 		local wrapper = editModeWrapperFrames[rootBarKey]
-		if wrapper ~= nil and forms.IsBarEligibleForLayout(rootBarKey, visSource) ~= nil then
+		if wrapper ~= nil and IsHiddenByForm(rootBarKey) ~= nil then
 			if TreeCanShow(rootNode) then
 				wrapper:Show()
 			else

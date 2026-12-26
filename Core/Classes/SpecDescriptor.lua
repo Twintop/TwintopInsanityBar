@@ -29,6 +29,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field IsBarEligibleForLayout fun(barKey: string, activeSpecSettings: table?): boolean? # Whether a form-dependent bar (secondary, mana, ...) is eligible to show given the current shapeshift form; nil = no opinion
 ---@field exportDisplayBarKeys string[]? # Spec displayBar flags that travel with bar display exports (e.g. enableFormSwitching)
 ---@field defaultForm string? # The form the character counts as in before the class module reports one
+---@field freesSpace table<string, boolean>? # Keys of the bars that give up their room in the stack while one of their own form conditions hides them
 ---@field visibilityConditions TRB.Classes.SpecDescriptor.FormCondition[]? # The form conditions bar visibility offers, in option order
 ---@field visibilityGroupTitle string? # Localized title of those conditions' options group
 
@@ -48,6 +49,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field manaBar boolean? # The spec shows a mana bar / mana bar text, so mana precision options apply
 ---@field secondary TRB.Classes.SpecDescriptor.Secondary?
 ---@field forms TRB.Classes.SpecDescriptor.Forms? # Declared by every spec of a class whose display follows shapeshift forms
+---@field inPlaceBars table<string, string>? # form -> the bar that is drawn in the resource bar's place in it, while that bar's `inPlace` setting is on
 ---@field talentGatedBars table<string, string>? # barKey -> key in spellsData.spells whose talent must be active (or, for a spell that is no talent, learned) for the bar to show
 ---@field barTextAnchorFrames table<string, TRB.Classes.SpecDescriptor.AnchorFrame[]>? # Extra "relative to" anchor frames offered by the bar text editor, keyed by the bar group they sort with (e.g. secondary, boneShield); a key that is no bar group sorts with the spec bars
 ---@field exportExtras string[]? # Extra top-level spec settings keys exported with the Font & Text section
