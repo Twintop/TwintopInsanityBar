@@ -596,6 +596,11 @@ function TRB.Templates.Runtime:Install(className)
 		if active.OnBarsBuilding ~= nil then
 			active.OnBarsBuilding(settings)
 		end
+		local nodeCount = secondary ~= nil and GetSecondaryNodeCount(active, secondary, settings) or 0
+		if barGroups and barGroups.secondary and nodeCount > barGroups.secondary.maxNodes then
+			-- A new group only has its declared nodes, and a specialization that comes back can already have a higher maximum.
+			barGroups.secondary:SetMaxNodes(nodeCount)
+		end
 
 		if barGroups and barGroups.primary then
 			local primaryNode = barGroups.primary:GetNode(1)
@@ -613,13 +618,10 @@ function TRB.Templates.Runtime:Install(className)
 		if barGroups and barGroups.secondary then
 			if active.BuildSecondary ~= nil then
 				active.BuildSecondary(settings, barGroups.secondary)
+			elseif nodeCount > 0 then
+				barGroups.secondary:RebuildNodes(nodeCount, settings)
 			else
-				local nodeCount = secondary ~= nil and GetSecondaryNodeCount(active, secondary, settings) or 0
-				if nodeCount > 0 then
-					barGroups.secondary:RebuildNodes(nodeCount, settings)
-				else
-					barGroups.secondary:Hide()
-				end
+				barGroups.secondary:Hide()
 			end
 		end
 		secondaryGateHidden = Bar:IsBarTalentGatedHidden("secondary")
