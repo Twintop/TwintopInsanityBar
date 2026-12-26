@@ -312,9 +312,6 @@ local defensives = {
 	ignorePainAbsorb = { spell = "ignorePain", target = "defensivesIgnorePainAbsorbBar", anchor = protection.anchorNodes.IgnorePainAbsorb },
 	shieldBlock = { spell = "shieldBlock", target = "defensivesShieldBlockBar", anchor = protection.anchorNodes.ShieldBlock },
 }
-for _, defensive in pairs(defensives) do
-	protection.pass.colors[defensive.target], protection.pass.claimed[defensive.target] = {}, {}
-end
 
 -- Bar text can also attach to the nodes by number.
 for i = 1, 3 do
