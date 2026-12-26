@@ -2519,6 +2519,7 @@ end
 ---@field public defaultColorsFunc function? # Function returning default colors
 ---@field public defaultTexturesFunc function? # Function returning default textures
 ---@field public visibilityKey string # Key in displayBar for visibility setting (e.g., "stagger", "mana")
+---@field public globalKey string? # The shared bar whose Global Options visibility this bar follows, for a bar Global Options has no entry for
 ---@field public nodeColors TRB.Classes.BarTypeDefinition.NodeColorEntry[]? # Per-node color/enable definitions (e.g., Warrior defensives: Ignore Pain + Shield Block)
 ---@field public hasOrdering boolean # True if node display order can be customized by the user
 ---@field public definitionNodeOrder string[]? # nodeColors keys in declared order (GetDefinitionNodeOrder)
@@ -2611,6 +2612,7 @@ function TRB.Classes.BarTypeDefinition:New(config)
 	self.defaultColorsFunc = config.defaultColorsFunc
 	self.defaultTexturesFunc = config.defaultTexturesFunc
 	self.visibilityKey = config.visibilityKey or config.key
+	self.globalKey = config.globalKey
 	self.nodeColors = config.nodeColors -- Array of {key, displayName, hasEnabled} for per-node colors
 	self.hasOrdering = config.hasOrdering or false -- Whether node display order can be customized
 	self.orderUpTooltip = config.orderUpTooltip -- Localized tooltip for the "move up" arrow button

@@ -525,7 +525,8 @@ local function LinkVisibilityPresets(settings, includeCore, classFilter)
 	local candidates = {}
 
 	---@param displayBar table?
-	local function LinkTable(displayBar)
+	---@param isSpec boolean # A preset can match whatever forms a specialization's bar hides in, since those stay with the bar
+	local function LinkTable(displayBar, isSpec)
 		if type(displayBar) ~= "table" or displayBar.presetAutoLink == true then
 			return
 		end
@@ -541,7 +542,7 @@ local function LinkVisibilityPresets(settings, includeCore, classFilter)
 						end
 					end
 				end
-				local preset = candidates[profileKey][barVisibility:GetPresetSignature(entry, profileKey)]
+				local preset = candidates[profileKey][barVisibility:GetPresetSignature(entry, profileKey, isSpec)]
 				if preset ~= nil then
 					entry.presetId = preset.guid
 				end
@@ -551,7 +552,7 @@ local function LinkVisibilityPresets(settings, includeCore, classFilter)
 	end
 
 	if includeCore then
-		LinkTable(core.displayBar)
+		LinkTable(core.displayBar, false)
 	end
 	for _, classEntry in ipairs(TRB.Data.classRegistryOrder) do
 		local classPiece = settings[classEntry.className]
@@ -559,7 +560,7 @@ local function LinkVisibilityPresets(settings, includeCore, classFilter)
 			for _, specEntry in ipairs(classEntry.specs) do
 				local piece = classPiece[specEntry.specName]
 				if type(piece) == "table" then
-					LinkTable(piece.displayBar)
+					LinkTable(piece.displayBar, true)
 				end
 			end
 		end

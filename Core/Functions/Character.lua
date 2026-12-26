@@ -1595,6 +1595,13 @@ function TRB.Functions.Character:FillSpecializationCacheSettings(className, spec
 
 	if s.comboPoints then
 		specCache.settings.comboPoints = core.comboPoints
+		local own = spec.comboPoints ~= nil and spec.comboPoints.anchor or nil
+		local anchorBar = own ~= nil and TRB.Classes.BarTypeRegistry:GetInstance():Get(own.barKey) or nil
+		if anchorBar ~= nil and anchorBar.globalKey ~= nil then
+			-- Global Options can't name that bar, and would put them on the bar it follows, where it sits itself.
+			local shared = core.comboPoints.anchor or {}
+			specCache.settings.comboPoints = OverlayOn(core.comboPoints, { anchor = OverlayOn(own, { matchWidth = shared.matchWidth, matchHeight = shared.matchHeight }) })
+		end
 	else
 		specCache.settings.comboPoints = spec.comboPoints
 	end
@@ -2016,7 +2023,8 @@ function TRB.Functions.Character:FillSpecializationCacheSettings(className, spec
 		local specDisplayBar = spec.displayBar or {}
 		for k, v in pairs(specDisplayBar) do
 			if type(v) == "table" then
-				displayBar[k] = barVisibility:ComposeEntry(barVisibility:IsEntryGlobal(k, core.displayBar, specDisplayBar, s.displayBar, className, specName) and core.displayBar[k] or v)
+				local isGlobal = barVisibility:IsEntryGlobal(k, core.displayBar, specDisplayBar, s.displayBar, className, specName)
+				displayBar[k] = barVisibility:ComposeEntry(isGlobal and barVisibility:GetGlobalEntry(k, core.displayBar) or v, v)
 			else
 				-- Flags such as enableFormSwitching and showComboPoints.
 				displayBar[k] = v

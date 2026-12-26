@@ -367,7 +367,7 @@ function TRB.Functions.OptionsUi.Visibility:ResolveBarVisibilityEntry(classId, s
 	end
 	local barVisibility = TRB.Functions.BarVisibility
 
-	local globalEntry = core.displayBar and core.displayBar[visibilityKey]
+	local globalEntry = barVisibility:GetGlobalEntry(visibilityKey, core.displayBar)
 	if classId == nil or specId == nil then
 		return globalEntry and barVisibility:ComposeEntry(globalEntry), false, globalEntry
 	end
@@ -381,9 +381,9 @@ function TRB.Functions.OptionsUi.Visibility:ResolveBarVisibilityEntry(classId, s
 	-- also asks IsGlobalScopeBar, so a stale core entry for a class-scoped bar can't take its spec row
 	-- hostage (it would go read-only against a global entry with no UI behind it).
 	if barVisibility:IsEntryGlobal(visibilityKey, core.displayBar, spec and spec.displayBar, barVisibility:SpecFollowsGlobal(core, className, specName, "displayBar"), className, specName) then
-		return barVisibility:ComposeEntry(globalEntry), true, globalEntry
+		return barVisibility:ComposeEntry(globalEntry, specEntry), true, globalEntry
 	end
-	return specEntry and barVisibility:ComposeEntry(specEntry), false, specEntry
+	return specEntry and barVisibility:ComposeEntry(specEntry, specEntry), false, specEntry
 end
 
 ---Turns a bar on or off from its tab's header or its Visibility row. Does nothing while Global Options owns the bar.
@@ -403,7 +403,7 @@ function TRB.Functions.OptionsUi.Visibility:SetBarEnabled(classId, specId, visib
 
 	-- A bar nothing would ever show falls back to Always Show, leaving its preset first so the other bars keep theirs.
 	if not saved.neverShow and self:IsBarUnreachable(visSettings) then
-		TRB.Functions.BarVisibility:UnlinkEntry(saved)
+		TRB.Functions.BarVisibility:UnlinkEntry(saved, classId ~= nil)
 		saved.alwaysShow = true
 	end
 
@@ -955,19 +955,23 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 	---@param fn fun(specEntry: table, followsGlobal: boolean)
 	local function ForEachSpecEntryOfListedBars(fn)
 		local core = TRB.Data.settings.core
+		local listedKeys = {}
+		for _, entry in ipairs(barEntries) do
+			listedKeys[entry.displayBarKey] = true
+		end
 		for _, specRegistryEntry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
 			local classPiece = TRB.Data.settings[specRegistryEntry.className]
 			local piece = classPiece and classPiece[specRegistryEntry.specName]
 			if piece ~= nil and piece.displayBar ~= nil then
 				local specFollowsGlobal = barVisibility:SpecFollowsGlobal(core, specRegistryEntry.className, specRegistryEntry.specName, "displayBar")
-				for _, entry in ipairs(barEntries) do
-					local specEntry = piece.displayBar[entry.displayBarKey]
+				for displayBarKey, specEntry in pairs(piece.displayBar) do
 					-- A spec that owns its Totems visibility outright has no Global Options to put it on.
-					if type(specEntry) == "table" and coreDisplayBar[entry.displayBarKey] ~= nil
-						and TRB.Classes.BarTypeRegistry:IsGlobalScopeBar(entry.displayBarKey)
-						and (not TRB.Classes.BarTypeRegistry:IsTotemBar(entry.displayBarKey)
+					if type(specEntry) == "table" and listedKeys[barVisibility:GetGlobalKey(displayBarKey)]
+						and barVisibility:GetGlobalEntry(displayBarKey, coreDisplayBar) ~= nil
+						and TRB.Classes.BarTypeRegistry:IsGlobalScopeBar(displayBarKey)
+						and (not TRB.Classes.BarTypeRegistry:IsTotemBar(displayBarKey)
 							or TRB.Classes.BarTypeRegistry:CanTotemVisibilityFollowGlobal(specRegistryEntry.classId, specRegistryEntry.specId)) then
-						fn(specEntry, barVisibility:IsEntryGlobal(entry.displayBarKey, coreDisplayBar, piece.displayBar, specFollowsGlobal,
+						fn(specEntry, barVisibility:IsEntryGlobal(displayBarKey, coreDisplayBar, piece.displayBar, specFollowsGlobal,
 							specRegistryEntry.className, specRegistryEntry.specName))
 					end
 				end
@@ -1851,14 +1855,20 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 			if registryDef then
 				globalDisplayName = registryDef.globalDisplayName
 			end
+			local globalLabel = string.format(L["ShowBarVisibilityCustom"], globalDisplayName)
+			for _, listed in ipairs(allBarEntries) do
+				if listed.displayBarKey == barTypeDef.globalKey then
+					globalLabel = listed.globalLabel
+				end
+			end
 			table.insert(allBarEntries, {
 				key = barTypeDef.key,
 				displayBarKey = barTypeDef.visibilityKey,
 				label = string.format(L["ShowBarVisibilityCustom"], classId == nil and globalDisplayName or barTypeDef.displayName),
-				globalLabel = string.format(L["ShowBarVisibilityCustom"], globalDisplayName),
+				globalLabel = globalLabel,
 				isCustomBar = true,
 				hidesSmooth = barTypeDef.timerDrivenFill == true,
-				isGlobal = (classId ~= nil and coreDisplayBar[barTypeDef.visibilityKey] ~= nil),
+				isGlobal = (classId ~= nil and barVisibility:GetGlobalEntry(barTypeDef.visibilityKey, coreDisplayBar) ~= nil),
 			})
 		end
 	end
@@ -2120,14 +2130,16 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 	---@return table|nil preset # The preset in use, when the source is a preset
 	local function ResolveRow(entry)
 		local key = entry.displayBarKey
-		if IsRowControlledByGlobal(entry) then
-			local coreEntry = coreDisplayBar[key]
-			return "global", barVisibility:ComposeEntry(coreEntry), coreEntry, nil
-		end
 		local saved = spec.displayBar[key]
+		-- Global Options' own bars have no form conditions apart from what they show.
+		local own = classId ~= nil and saved or nil
+		if IsRowControlledByGlobal(entry) then
+			local coreEntry = barVisibility:GetGlobalEntry(key, coreDisplayBar)
+			return "global", barVisibility:ComposeEntry(coreEntry, own), coreEntry, nil
+		end
 		local preset = saved ~= nil and barVisibility:GetPreset(saved.presetId) or nil
 		if preset ~= nil then
-			return "preset", barVisibility:ComposeEntry(saved), saved, preset
+			return "preset", barVisibility:ComposeEntry(saved, own), saved, preset
 		end
 		return "own", saved, saved, nil
 	end
@@ -2378,9 +2390,26 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 		end
 	end)
 
+	controls.dropDown = controls.dropDown or {}
+	-- Above the cover for the same reason: the forms a bar always hides in stay its own on Global Options or a preset.
+	local ownFormProfile = nil
+	for _, group in ipairs(FORM_CONDITION_GROUPS) do
+		if group.classId == classId and group.staysWithBar then
+			ownFormProfile = { hideKeys = group.keys, hideLabels = CONDITION_LABELS, hideGroups = { group } }
+		end
+	end
+	local ownFormsDropdown = nil
+	if ownFormProfile ~= nil then
+		ownFormsDropdown = CreateFrame("DropdownButton", "TwintopResourceBar_" .. namePrefix .. "_SelectedOwnForms", detailFrame, "WowStyle1DropdownTemplate")
+		ownFormsDropdown:SetWidth(oUi.sliderWidth)
+		ownFormsDropdown:SetPoint("TOPLEFT", oUi.xCoord2, detailYCoord)
+		InstallDropdownDisplayTextHook(ownFormsDropdown)
+		SetDropdownTooltip(ownFormsDropdown, L["BarVisibilityOwnFormsTooltip"])
+		controls.dropDown.selectedOwnForms = ownFormsDropdown
+	end
+
 	detailYCoord = detailYCoord - 30
 	local detailCoverTop = detailYCoord
-	controls.dropDown = controls.dropDown or {}
 	controls.dropDown.selectedBarVisibility = CreateFrame("DropdownButton", "TwintopResourceBar_" .. namePrefix .. "_SelectedBarVisibility", detailFrame, "WowStyle1DropdownTemplate")
 	controls.dropDown.selectedBarVisibility:SetWidth(oUi.sliderWidth)
 	controls.dropDown.selectedBarVisibility.label = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(detailFrame, L["ShowBarVisibilityShowColumnHeader"], oUi.xCoord, detailYCoord)
@@ -2564,7 +2593,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 				if preset ~= nil then
 					TRB.Functions.OptionsUi.Visibility:OpenGlobalPreset(preset.guid)
 				else
-					TRB.Functions.OptionsUi.Visibility:OpenGlobalVisibility(e.displayBarKey)
+					TRB.Functions.OptionsUi.Visibility:OpenGlobalVisibility(barVisibility:GetGlobalKey(e.displayBarKey))
 				end
 				return
 			end
@@ -2798,6 +2827,27 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 			end
 		end
 
+		if ownFormsDropdown ~= nil and ownFormProfile ~= nil then
+			local saved = spec.displayBar[barEntry.displayBarKey]
+			-- A row that isn't covered has the forms in its Always Hide menu.
+			local isOffered = source ~= "own" and saved ~= nil and profile.hideGroups == hideConditionGroups
+			ownFormsDropdown:SetShown(isOffered)
+			if isOffered then
+				local function GetText()
+					return string.format(L["BarVisibilityOwnForms"], (GetHideVisibilityDisplayName(saved, ownFormProfile)))
+				end
+				ownFormsDropdown:SetupMenu(function(_, rootDescription)
+					BuildHideVisibilityDropdownItems(rootDescription, saved, function()
+						local _, shown = ResolveRow(barEntry)
+						visSettings.hideConditions = shown ~= nil and shown.hideConditions or nil
+						ownFormsDropdown:SetText(GetText())
+						OnHideVisibilityChange()
+					end, ownFormProfile)
+				end)
+				UpdateDropdownDisplayText(ownFormsDropdown, GetText)
+			end
+		end
+
 		-- A row following Global Options or a preset is shown read-only behind a cover.
 		detailCover:SetShown(source ~= "own")
 		if source == "global" then
@@ -2856,7 +2906,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 		end
 		local source, _, saved = ResolveRow(barEntry)
 		if source == "preset" then
-			barVisibility:UnlinkEntry(saved)
+			barVisibility:UnlinkEntry(saved, classId ~= nil)
 		elseif source == "global" then
 			DetachFromGlobal(barEntry)
 		else
@@ -2873,7 +2923,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 			return
 		end
 		local saved = spec.displayBar[barEntry.displayBarKey]
-		barVisibility:CopyPresetFields(source, saved)
+		barVisibility:CopyPresetFields(source, saved, classId ~= nil)
 		saved.presetId = nil
 		AfterRowEdit()
 	end
@@ -2885,7 +2935,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 		if barEntry == nil then
 			return
 		end
-		barVisibility:LinkEntry(spec.displayBar[barEntry.displayBarKey], presetId)
+		barVisibility:LinkEntry(spec.displayBar[barEntry.displayBarKey], presetId, classId ~= nil)
 		AfterRowEdit()
 	end
 
@@ -2914,7 +2964,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 			message = L["BarVisibilitySaveAsPresetPrompt"],
 			initialName = barEntry.label,
 			onAccept = function(name)
-				barVisibility:NewPreset(shown, profileKey, name)
+				barVisibility:NewPreset(shown, profileKey, name, classId ~= nil)
 				TRB.Functions.OptionsUi.Visibility:RefreshAllApis()
 			end,
 		})
@@ -2941,7 +2991,7 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 				if classId ~= nil and barEntry.isGlobal then
 					sources = sources + 1
 					copyMenu:CreateButton(L["BarVisibilityCopyFromGlobal"], function()
-						CopyOntoSelected(barVisibility:ComposeEntry(coreDisplayBar[barEntry.displayBarKey]))
+						CopyOntoSelected(barVisibility:ComposeEntry(barVisibility:GetGlobalEntry(barEntry.displayBarKey, coreDisplayBar)))
 					end)
 				end
 				for _, other in ipairs(allBarEntries) do
@@ -3001,9 +3051,9 @@ function TRB.Functions.OptionsUi.Visibility:GenerateBarVisibilityOptions(parent,
 					DetachFromGlobal(target)
 				end
 				if linkPresetId ~= nil then
-					barVisibility:LinkEntry(saved, linkPresetId)
+					barVisibility:LinkEntry(saved, linkPresetId, classId ~= nil)
 				else
-					barVisibility:CopyPresetFields(source, saved)
+					barVisibility:CopyPresetFields(source, saved, classId ~= nil)
 					saved.presetId = nil
 				end
 				applied = applied + 1
