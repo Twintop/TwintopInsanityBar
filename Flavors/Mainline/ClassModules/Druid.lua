@@ -524,7 +524,8 @@ local function UpdateShapeshiftForm()
 	local oldId = TRB.Data.character.currentShapeshiftFormId
 	local oldForm = TRB.Data.character.currentShapeshiftForm
 
-	if formId == oldId then
+	-- After an error while the settings loaded, there is nothing to update.
+	if formId == oldId or not TRB.Details.addonData.loaded then
 		return
 	end
 
