@@ -10,6 +10,9 @@ TRB.Flavor.newsContent = [====[
 
 # 12.1.7.2-release (2026-12-24)
 ## General
+
+- Fix a Lua error on login, and every setting being reset on the next one, when updating from a version older than 12.0.5.0.
+
 ### Bar Text
 
 - [#1111](#1111) List the Bone Shield, Coagulating Blood, Runic Corruption, and Ebon Might variables, and the charges or stacks of Fire Blast, Power Word: Radiance, Holy Words, and Lightweaver, under Resources instead of Abilities in the bar text variables list.
