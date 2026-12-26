@@ -840,6 +840,12 @@ function hooks.afterEvents(ctx)
 	local fading = StartCast()
 	local alphaMid = primary.currentAlpha
 	check("Nothing is kept over a fade", fading == "full" and alphaMid > 0 and alphaMid < 1 and BarVisibility.fading, fading .. " " .. tostring(alphaMid))
+	local hidesOutOfCombat = visibility.hideConditions.outOfCombat
+	visibility.hideConditions.outOfCombat = true
+	BarVisibility:MarkDirty()
+	Pass()
+	check("A condition that comes to hide a bar leaves its fade alone", primary.currentAlpha == alphaMid and BarVisibility.fading, primary.currentAlpha)
+	visibility.hideConditions.outOfCombat = hidesOutOfCombat
 	local fades = 0
 	for _ = 1, 30 do
 		world.now = world.now + TICK
@@ -854,6 +860,26 @@ function hooks.afterEvents(ctx)
 	StopCast()
 	if formHides ~= nil then
 		formHides.isDruidHumanoidForm = hidesInForm
+		-- The bar of a form that is left while it fades, or while it waits to.
+		for _, wait in ipairs({ 0, 5 }) do
+			character.inCombat = true
+			Rest()
+			visibility.fadeDelay = wait
+			character.inCombat = false
+			BarVisibility:MarkDirty()
+			Pass()
+			world.now = world.now + TICK
+			StartCast()
+			local before = primary.currentAlpha
+			local hidesPrimary = visibility.hideConditions.isDruidHumanoidForm
+			visibility.hideConditions.isDruidHumanoidForm = true
+			BarVisibility:MarkDirty()
+			Pass()
+			check("A bar leaves with its form in a fade", before > 0 and primary.currentAlpha == 0 and not primary.isVisible and not BarVisibility.fading, before .. " " .. primary.currentAlpha)
+			visibility.hideConditions.isDruidHumanoidForm = hidesPrimary
+			StopCast()
+		end
+		visibility.fadeDelay = 0
 	end
 	character.inCombat = true
 	Rest()

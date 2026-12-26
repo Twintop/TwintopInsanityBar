@@ -1598,6 +1598,10 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 					targetAlpha = 0
 					fadeDuration = 0
 					fadeDelay = 0
+					-- A bar leaves with its shapeshift form, also during a fade: another one can have its place by now.
+					if entry.barGroup.currentAlpha > 0 and self:IsHiddenByForm(visSettings) then
+						entry.barGroup.targetAlpha = -1
+					end
 				elseif hasCurve and boolShow then
 					-- Boolean conditions already satisfied (OR short-circuit).
 					-- Show at active alpha; the curve is not needed this tick.
