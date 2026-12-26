@@ -49,6 +49,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public ConstructResourceBar fun(settings: table)
 ---@field public FillSpellData table<string, fun()> # keyed by specName
 ---@field public LayOutBars fun() # lays out and paints the active specialization's bars again, after what decides their nodes changed
+---@field public RebuildSecondary fun() # builds the active specialization's secondary bar again, after an option changed how many nodes it has
 ---@field public stance string? # stance the class module last read, matched against a threshold's `stances` set
 ---@field public events string[]? # client events OnEvent gets while the specialization is active and turned on
 ---@field public castCostEvents table<string, boolean>? # the cast events that read a mana cast's cost; nil is its start and pushback
@@ -617,6 +618,21 @@ function TRB.Templates.Runtime:Install(className)
 		return isChanged
 	end
 
+	---Builds the secondary bar's nodes.
+	---@param active TRB.Templates.SpecRuntime
+	---@param settings table
+	---@param group TRB.Classes.BarGroup
+	---@param nodeCount integer
+	local function BuildSecondary(active, settings, group, nodeCount)
+		if active.BuildSecondary ~= nil then
+			active.BuildSecondary(settings, group)
+		elseif nodeCount > 0 then
+			group:RebuildNodes(nodeCount, settings)
+		else
+			group:Hide()
+		end
+	end
+
 	local function ConstructResourceBar(settings)
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 		if not TRB.Data.specSupported then
@@ -650,13 +666,7 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		if barGroups and barGroups.secondary then
-			if active.BuildSecondary ~= nil then
-				active.BuildSecondary(settings, barGroups.secondary)
-			elseif nodeCount > 0 then
-				barGroups.secondary:RebuildNodes(nodeCount, settings)
-			else
-				barGroups.secondary:Hide()
-			end
+			BuildSecondary(active, settings, barGroups.secondary, nodeCount)
 		end
 		secondaryGateHidden = Bar:IsBarTalentGatedHidden("secondary")
 		ReadBarGates(active)
@@ -669,6 +679,14 @@ function TRB.Templates.Runtime:Install(className)
 		TRB.Functions.Class:TriggerResourceBarUpdates()
 	end
 	runtime.ConstructResourceBar = ConstructResourceBar
+
+	function runtime.RebuildSecondary()
+		local active, group = Active(), TRB.Frames.barGroups.secondary
+		if active ~= nil and group ~= nil then
+			local settings = active.cache.settings
+			BuildSecondary(active, settings, group, GetSecondaryNodeCount(active, active.spec.secondary, settings))
+		end
+	end
 
 	function runtime.LayOutBars()
 		local active = Active()
