@@ -471,22 +471,25 @@ end
 ---lines of its own.
 ---@param key string
 ---@param archetype TRB.Templates.Archetype
-function TRB.Templates.Settings:RegisterPowerBarType(key, archetype)
-	TRB.Classes.BarTypeRegistry:GetInstance():Register(TRB.Classes.BarTypeDefinition:New({
+---@param fields table? # bar type fields in place of the usual ones
+function TRB.Templates.Settings:RegisterPowerBarType(key, archetype, fields)
+	-- A custom line on such a resource is a percent of it, as on a resource bar.
+	local isPercent = TRB.Flavor.resourceTypes[archetype.resourceType].percentScale == true
+	local definition = {
 		key = key,
 		displayName = archetype.resourceName,
 		isMultiNode = false,
 		maxNodes = 1,
 		hasSameColor = false,
 		-- The runtime ranges it to the power's own maximum, capped by the bar's override.
-		minMaxMode = "custom",
+		minMaxMode = isPercent and "mana" or "custom",
 		hasSpacing = false,
 		hasThresholds = true,
-		powerType = archetype.powerType,
+		powerType = not isPercent and archetype.powerType or nil,
 		visibilityKey = key,
 		-- thresholdMax only sizes the slider; lines place against the live max, capped by the bar's override.
 		thresholdScaleFromLiveMax = true,
-		thresholdMax = archetype.defaultMax,
+		thresholdMax = isPercent and 100 or archetype.defaultMax,
 		thresholdDecimals = 0,
 		defaultDimensionsFunc = function(classic)
 			local dimensions = Settings:DefaultCustomBarDimensions(classic)
@@ -502,7 +505,11 @@ function TRB.Templates.Settings:RegisterPowerBarType(key, archetype)
 		defaultTexturesFunc = function()
 			return Settings:DefaultCustomBarTextures()
 		end,
-	}))
+	}
+	for field, value in pairs(fields or {}) do
+		definition[field] = value
+	end
+	TRB.Classes.BarTypeRegistry:GetInstance():Register(TRB.Classes.BarTypeDefinition:New(definition))
 end
 
 ---The bar types of a spec's bars besides its resource, secondary, and health bars.
