@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 -- Elemental's talent choices for the usability checks, resolved in SwitchSpec right after the talents refresh.
@@ -261,17 +258,6 @@ local function FillSpellData_Restoration()
 	---@type TRB.Classes.SpellsData
 	specCache.shaman_restoration.spellsData:FillSpellData()
 	TRB.Classes.Mainline.Shaman.RestorationSpells.FillBarTextVariables(specCache.shaman_restoration)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -954,7 +940,6 @@ local function UpdateSnapshot()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
 	local currentTime = GetTime()
-	Character:UpdateSnapshot()
 
 	snapshots[spells.ascendance.id].buff:GetRemainingTime(currentTime)
 end
@@ -1057,9 +1042,7 @@ local scratch = {
 	conditionMap1 = {},
 	maelstromBarColors1 = {},
 	barColorMap1 = {},
-	overcapCurves1 = {},
 	manaBarColors1 = {},
-	manaOvercapCurves1 = {},
 	conditionMap3 = {},
 	manaBarColors2 = {},
 	barColorMap3 = {},
@@ -1068,8 +1051,6 @@ local scratch = {
 	manaBarColors3 = {},
 	barColorMap4 = {},
 	elementalBlastBuffColors1 = { criticalStrike = {}, haste = {}, mastery = {} },
-	maelstromGradients1 = {},
-	manaGradients1 = {},
 }
 
 ---Renders each enabled Elemental Blast buff on its node, in the user's order.
@@ -1092,23 +1073,10 @@ local function UpdateElementalBlastBuffs(specSettings)
 			local nodeInfo = elementalBlastBuffNodes[key]
 			local spellId = spells[nodeInfo.spellKey].id
 			local colors = scratch.elementalBlastBuffColors1[key]
-			local gradientTargets = Color:GetResolvedGradients(nodeInfo.targetKey)
+			local _, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients(nodeInfo.targetKey), colors, specSettings.overcap)
 
 			-- Colors first: the engine fill mirrors this node's art, so it would otherwise trail a color change by a frame.
-			Color:ApplyFillColor(buffNode, colors.bar)
-			if gradientTargets and gradientTargets.border then
-				local borderCurve = Color:BuildResourceThresholdCurve(specSettings, colors.border, gradientTargets.border.color)
-				buffNode:SetBorderColorCurve(UnitPowerPercent("player", TRB.Data.resource, true, borderCurve), Color:EvaluateEndCapCurve(buffNode, borderCurve))
-			else
-				buffNode:SetBorderColor(colors.border)
-			end
-			if gradientTargets and gradientTargets.background then
-				local backgroundCurve = Color:BuildResourceThresholdCurve(specSettings, colors.background, gradientTargets.background.color)
-				buffNode:SetBackgroundColorCurve(UnitPowerPercent("player", TRB.Data.resource, true, backgroundCurve))
-			else
-				buffNode:SetBackgroundColorFromString(colors.background)
-			end
-			Bar:ApplyNodeIndicators(buffNode, nodeInfo.targetKey)
+			Bar:PaintCurvedNode(buffNode, nodeInfo.targetKey, colors.bar, colors.border, colors.background, nil, borderCurve, backgroundCurve, TRB.Data.resource)
 
 			TRB.Functions.AuraEngine:SetText(buffNode, TRB.Functions.BarText:GetEngineTimerStyle(TRB.Data.specCache.shaman_elemental.settings.displayText, nodeInfo.frame))
 
@@ -1168,10 +1136,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local earthquakeUsable = (elementalTalentGates.earthquake and spells.earthquake:IsUsable())
 				or (elementalTalentGates.earthquakeTargeted and spells.earthquakeTargeted:IsUsable())
 			local sharedColors = specSettings.colors.shared
@@ -1204,34 +1168,35 @@ local function UpdateResourceBar()
 			conditionMap.tempest = snapshotData.attributes.tempestActive == true
 			conditionMap.tempest2 = snapshotData.attributes.tempestStacks == spells.tempest.maxStacks
 			local maelstromBarColors = scratch.maelstromBarColors1
-			wipe(maelstromBarColors)
-			maelstromBarColors.bar = barColor
-			maelstromBarColors.border = barBorderColor
-			maelstromBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.maelstromBar = maelstromBarColors
-			local showMana = specSettings.displayBar.mana ~= nil and not specSettings.displayBar.mana.neverShow
 			local manaBarColors = scratch.manaBarColors1
-			if showMana then
-				local manaColors = specSettings.colors.bars.mana
-				wipe(manaBarColors)
-				manaBarColors.bar = manaColors.bar.color
-				manaBarColors.border = manaColors.border.color
-				manaBarColors.background = manaColors.background.color
-				barColorMap.manaBar = manaBarColors
+			local showMana = specSettings.displayBar.mana ~= nil and not specSettings.displayBar.mana.neverShow
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(maelstromBarColors)
+				maelstromBarColors.bar = specSettings.colors.bar.base
+				maelstromBarColors.border = specSettings.colors.bar.border.color
+				maelstromBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.maelstromBar = maelstromBarColors
+				if showMana then
+					local manaColors = specSettings.colors.bars.mana
+					wipe(manaBarColors)
+					manaBarColors.bar = manaColors.bar.color
+					manaBarColors.border = manaColors.border.color
+					manaBarColors.background = manaColors.background.color
+					barColorMap.manaBar = manaBarColors
+				end
+				local elementalBlastBuffColors = specSettings.colors.bars.elementalBlastBuffs
+				for key, node in pairs(elementalBlastBuffNodes) do
+					local nodeColors = scratch.elementalBlastBuffColors1[key]
+					wipe(nodeColors)
+					nodeColors.bar = elementalBlastBuffColors.nodeColors[key]
+					nodeColors.border = elementalBlastBuffColors.border.color
+					nodeColors.background = elementalBlastBuffColors.background.color
+					barColorMap[node.targetKey] = nodeColors
+				end
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
 			end
-			local elementalBlastBuffColors = specSettings.colors.bars.elementalBlastBuffs
-			for key, node in pairs(elementalBlastBuffNodes) do
-				local nodeColors = scratch.elementalBlastBuffColors1[key]
-				wipe(nodeColors)
-				nodeColors.bar = elementalBlastBuffColors.nodeColors[key]
-				nodeColors.border = elementalBlastBuffColors.border.color
-				nodeColors.background = elementalBlastBuffColors.background.color
-				barColorMap[node.targetKey] = nodeColors
-			end
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1243,30 +1208,11 @@ local function UpdateResourceBar()
 				end
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "maelstromBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Shaman.ElementalSpells.thresholdSnowflakes)
-
-				local maelstromGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "maelstromBar", scratch.maelstromGradients1)
-
-				barColor = maelstromBarColors.bar
-				barBorderColor = maelstromBarColors.border
-				barBackgroundColor = maelstromBarColors.background
-
-				local overcapCurves = scratch.overcapCurves1
-				wipe(overcapCurves)
-				if maelstromGradients.border then
-					overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, maelstromGradients.border.color)
-				end
-				if maelstromGradients.bar then
-					overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, maelstromGradients.bar.color)
-				end
-				if maelstromGradients.background then
-					overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, maelstromGradients.background.color)
-				end
 
 				-- Flash is tied to Earth Shock / Elemental Blast only
 				if earthShockUsable then
@@ -1279,26 +1225,7 @@ local function UpdateResourceBar()
 					Bar:ClearPrimaryPulse(barGroups)
 				end
 
-				if overcapCurves.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-
-				if overcapCurves.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-
-				if overcapCurves.background then
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "maelstromBar", maelstromBarColors, Color:GetResolvedGradients("maelstromBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1316,44 +1243,10 @@ local function UpdateResourceBar()
 					local mana = Character:GetAdditionalPowerValues("MANA")
 					local currentMana = mana.current
 					local maxMana = mana.max
-					local manaGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "manaBar", scratch.manaGradients1)
 
 					manaNode:SetMinMax(0, maxMana)
 					manaNode:SetValue(currentMana)
-					Bar:ApplyNodeIndicators(manaNode, "manaBar")
-
-					local manaOvercapCurves = scratch.manaOvercapCurves1
-					wipe(manaOvercapCurves)
-					if manaGradients.border then
-						manaOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, manaBarColors.border, manaGradients.border.color)
-					end
-					if manaGradients.bar then
-						manaOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, manaBarColors.bar, manaGradients.bar.color)
-					end
-					if manaGradients.background then
-						manaOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, manaBarColors.background, manaGradients.background.color)
-					end
-
-					if manaOvercapCurves.border then
-						local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, manaOvercapCurves.border)
-						manaNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(manaNode, manaOvercapCurves.border))
-					else
-						manaNode:SetBorderColor(manaBarColors.border)
-					end
-
-					if manaOvercapCurves.bar then
-						local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, manaOvercapCurves.bar)
-						manaNode:SetColorCurve(barColorResult)
-					else
-						TRB.Functions.Color:ApplyFillColor(manaNode, manaBarColors.bar)
-					end
-
-					if manaOvercapCurves.background then
-						local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, manaOvercapCurves.background)
-						manaNode:SetBackgroundColorCurve(backgroundColorResult)
-					else
-						manaNode:SetBackgroundColorFromString(manaBarColors.background)
-					end
+					Color:ApplyNodeGradientColors(manaNode, "manaBar", manaBarColors, Color:GetResolvedGradients("manaBar"), TRB.Data.resource, specSettings.overcap)
 				end
 			end
 
@@ -1378,11 +1271,7 @@ local function UpdateResourceBar()
 		if snapshotData.attributes.isTracking then
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local ascendanceActive = snapshots[spells.ascendance.id].buff.isActive
 			local ascendanceEndMet = false
 
@@ -1408,19 +1297,20 @@ local function UpdateResourceBar()
 			conditionMap.tempest = snapshotData.attributes.tempestActive == true
 			conditionMap.tempest2 = snapshotData.attributes.tempestStacks == spells.tempest.maxStacks
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			-- Seeded empty, so an element holds a color only when an indicator claimed it.
 			local maelstromWeaponIndicated = scratch.maelstromWeaponIndicated1
-			wipe(maelstromWeaponIndicated)
-			barColorMap.maelstromWeaponBar = maelstromWeaponIndicated
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				-- Seeded empty, so an element holds a color only when an indicator claimed it.
+				wipe(maelstromWeaponIndicated)
+				barColorMap.maelstromWeaponBar = maelstromWeaponIndicated
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -1433,30 +1323,25 @@ local function UpdateResourceBar()
 
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 
 				Bar:ClearPrimaryPulse(barGroups)
-				
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 			
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
 				-- Update Maelstrom Weapon stacks using BarNodes
-				if barGroups.secondary then
-					local maxStacks = spells.maelstromWeapon.maxStacks
-					local currentStacks = snapshots[spells.maelstromWeapon.id].buff.applications
-					local compressedView = specSettings.colors.comboPoints.compressedView
-					local displayNodes = compressedView and math.ceil(maxStacks / 2) or maxStacks
+				local maxStacks = spells.maelstromWeapon.maxStacks
+				local currentStacks = snapshots[spells.maelstromWeapon.id].buff.applications
+				local compressedView = specSettings.colors.comboPoints.compressedView
+				local displayNodes = compressedView and math.ceil(maxStacks / 2) or maxStacks
+				if barGroups.secondary and not Bar:IsGroupHeld(barGroups.secondary, displayNodes, currentStacks, maxStacks) then
 					local mwBarOverride = maelstromWeaponIndicated.bar
 					local mwBorderOverride = maelstromWeaponIndicated.border
 					local mwBackgroundOverride = maelstromWeaponIndicated.background
 
 					local cpBackgroundColor = mwBackgroundOverride or specSettings.colors.comboPoints.background.color
-					local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpBackgroundColor, true)
 					local cpBorderColor = mwBorderOverride or specSettings.colors.comboPoints.border.color
 					local barOverrideActive = mwBarOverride ~= nil
 					
@@ -1520,10 +1405,7 @@ local function UpdateResourceBar()
 									Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[nodeIndex], stackNode, 0, 1)
 								end
 								
-								stackNode:SetBorderColor(cpBorderColor)
-								TRB.Functions.Color:ApplyFillColor(stackNode, cpColor)
-								stackNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-								Bar:ApplyNodeIndicators(stackNode, "maelstromWeaponBar")
+								Bar:PaintNode(stackNode, "maelstromWeaponBar", cpColor, cpBorderColor, cpBackgroundColor)
 							end
 						end
 					else
@@ -1572,13 +1454,11 @@ local function UpdateResourceBar()
 									Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], stackNode, 0, 1)
 								end
 								
-								stackNode:SetBorderColor(cpBorderColor)
-								TRB.Functions.Color:ApplyFillColor(stackNode, cpColor)
-								stackNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-								Bar:ApplyNodeIndicators(stackNode, "maelstromWeaponBar")
+								Bar:PaintNode(stackNode, "maelstromWeaponBar", cpColor, cpBorderColor, cpBackgroundColor)
 							end
 						end
 					end
+					Bar:HoldGroup(barGroups.secondary, displayNodes, currentStacks, maxStacks)
 				end
 			end
 
@@ -1603,11 +1483,7 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 			local ascendanceActive = snapshots[spells.ascendance.id].buff.isActive
 			local ascendanceEndMet = false
 
@@ -1629,26 +1505,23 @@ local function UpdateResourceBar()
 			conditionMap.ascendanceEnd = ascendanceActive and ascendanceEndMet
 			conditionMap.ascendance = ascendanceActive
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = barColor
-			manaBarColors.border = barBorderColor
-			manaBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap4
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1659,15 +1532,6 @@ local function UpdateResourceBar()
 			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		end
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

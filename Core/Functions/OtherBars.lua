@@ -80,8 +80,9 @@ end
 -- Blizzard exposes three pooled mirror timer frames; GetMirrorTimerInfo indexes the same range.
 local MIRROR_TIMER_COUNT = 3
 
--- Per-bar live state. `active` drives the updater; mirror bars also carry their scale (max value in
--- seconds) so the node's min/max is set once per timer rather than every frame.
+-- Per-bar live state. `active` drives the updater and holds only running timers' keys; mirror bars also carry their scale
+-- (max value in seconds) so the node's min/max is set once per timer rather than every frame.
+---@type table<string, true?>
 local active = {}
 local mirrorMax = {}
 -- The DurationObject currently bound to the GCD node, or nil.
@@ -292,6 +293,47 @@ local function GetRestingAlpha(visibility)
 	return ((visibility.inactiveAlpha) or 0) / 100
 end
 
+-- The show conditions about a bar's own timer, which the shared check of the environment ones never reads.
+local TIMER_CONDITIONS = { whenActive = true, heldByMovement = true }
+
+---Whether a bar could ever rest on screen: GetRestingAlpha is 0 without Always Show, an inactive alpha, or a ticked
+---environment condition.
+---@param visibility table?
+---@return boolean
+local function CouldRest(visibility)
+	if visibility == nil or not IsEnabled(visibility) then
+		return false
+	end
+	if visibility.alwaysShow or (visibility.inactiveAlpha or 0) > 0 then
+		return true
+	end
+	for condition, ticked in pairs(visibility.conditions or {}) do
+		if ticked and not TIMER_CONDITIONS[condition] then
+			return true
+		end
+	end
+	return false
+end
+
+-- The BARS entries CouldRest holds for, and the composed visibility settings and edit epoch that was found with.
+local restingBars = { entries = {}, displayBar = nil, epoch = nil }
+
+---@param displayBar table
+---@return table[]
+local function GetRestingBars(displayBar)
+	local epoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	if restingBars.displayBar ~= displayBar or restingBars.epoch ~= epoch then
+		restingBars.displayBar, restingBars.epoch = displayBar, epoch
+		local entries = wipe(restingBars.entries)
+		for _, entry in ipairs(BARS) do
+			if CouldRest(displayBar[entry.key]) then
+				entries[#entries + 1] = entry
+			end
+		end
+	end
+	return restingBars.entries
+end
+
 ---Seconds until the ranged shot can fire: the swing's remaining time or the stand-still time, whichever is longer.
 ---@param now number
 ---@return number
@@ -428,7 +470,7 @@ local function ShowAt(group, node, alpha)
 	group.currentAlpha = alpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	if node ~= nil then
 		node:Show()
@@ -624,21 +666,23 @@ end
 ---Whether any bar still needs the per-frame updater. Deliberately asks GetRestingAlpha rather than
 ---GetIdleAlpha: a bar that rests visible but is currently force-hidden must keep the updater alive, or
 ---mounting would shut it down and dismounting would never bring the bar back.
+---@param settings table? # The composed active display settings, read here unless passed in
 ---@return boolean
-local function NeedsUpdater()
+local function NeedsUpdater(settings)
 	-- Edit Mode and Preview Mode show these bars through ProcessBars; a live tick would hide the idle ones.
 	if TRB.Functions.EditMode:IsShowingAllBars() then
 		return false
 	end
-	if fsrExpiry ~= nil then
+	if fsrExpiry ~= nil or next(active) ~= nil or next(fadeStart) ~= nil then
 		return true
 	end
-	for _, entry in ipairs(BARS) do
-		if active[entry.key] or fadeStart[entry.key] ~= nil then
-			return true
-		end
-		local _, _, visibility = GetBarConfig(entry.key)
-		if IsAvailable(entry.key) and GetRestingAlpha(visibility) > 0 then
+	settings = settings or GetActiveSettings()
+	local displayBar = settings and settings.displayBar
+	if displayBar == nil then
+		return false
+	end
+	for _, entry in ipairs(GetRestingBars(displayBar)) do
+		if IsAvailable(entry.key) and GetRestingAlpha(displayBar[entry.key]) > 0 then
 			return true
 		end
 	end
@@ -662,7 +706,7 @@ local function BeginRender(entry)
 	if not IsEnabled(visibility) then
 		forceHidden[entry.key] = nil
 		ApplyInactiveState(entry.key)
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		SyncUpdater()
 		return
 	end
@@ -673,7 +717,7 @@ local function BeginRender(entry)
 		forceHidden[entry.key] = nil
 		ApplyVisibleState(entry)
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 end
 
@@ -690,7 +734,7 @@ local function BeginFadeOut(barKey)
 	else
 		fadeStart[barKey] = GetTime()
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 end
 
@@ -700,7 +744,7 @@ local function StopTimer(entry)
 	if not active[entry.key] then
 		return
 	end
-	active[entry.key] = false
+	active[entry.key] = nil
 	if entry.kind == "gcd" then
 		gcdDuration = nil
 		gcdExpiry = nil
@@ -791,7 +835,7 @@ local function RefreshWeapons()
 			end
 			weaponEquipped[entry.key] = hasWeapon
 			if entry.requiresWeapon and not hasWeapon then
-				active[entry.key] = false
+				active[entry.key] = nil
 				fadeStart[entry.key] = nil
 				swingStart[entry.key] = nil
 				swingLength[entry.key] = nil
@@ -1235,11 +1279,11 @@ local function StartFiveSecondRule()
 	end
 	-- A fresh pause outside the window takes a running bar back down until the window opens again.
 	if active[entry.key] then
-		active[entry.key] = false
+		active[entry.key] = nil
 		fadeStart[entry.key] = nil
 		forceHidden[entry.key] = nil
 		ApplyInactiveState(entry.key)
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	SyncUpdater()
 end
@@ -1859,7 +1903,7 @@ function TRB.Functions.OtherBars:Disable()
 		SyncCombatLogSwingEvents(false, false)
 	end
 	for _, entry in ipairs(BARS) do
-		active[entry.key] = false
+		active[entry.key] = nil
 		fadeStart[entry.key] = nil
 		forceHidden[entry.key] = nil
 		mirrorMax[entry.key] = nil
@@ -1905,21 +1949,14 @@ end
 ---Whether any Other Bar is fading out after its timer ended.
 ---@return boolean
 function TRB.Functions.OtherBars:IsAnyFadingOut()
-	for _, entry in ipairs(BARS) do
-		if fadeStart[entry.key] ~= nil then
-			return true
-		end
-	end
-	return false
+	return next(fadeStart) ~= nil
 end
 
 ---Wakes the parked updater when a bar should now rest visible: a show condition changing only marks
 ---visibility dirty, so ProcessBars calls this. Edit Mode previews these bars as ProcessBars entries.
-function TRB.Functions.OtherBars:EnsureIdleState()
-	if updaterFrame:IsShown() or TRB.Functions.EditMode:IsShowingAllBars() then
-		return
-	end
-	if NeedsUpdater() then
+---@param settings table? # The composed active display settings, read here unless passed in
+function TRB.Functions.OtherBars:EnsureIdleState(settings)
+	if not updaterFrame:IsShown() and NeedsUpdater(settings) then
 		ForceThrottleTick()
 		updaterFrame:Show()
 	end
@@ -1941,15 +1978,7 @@ end
 ---is worth doing at all.
 ---@return boolean
 function TRB.Functions.OtherBars:HasActiveTimer()
-	if fsrExpiry ~= nil then
-		return true
-	end
-	for _, entry in ipairs(BARS) do
-		if active[entry.key] then
-			return true
-		end
-	end
-	return self:IsRangedShotPending()
+	return next(active) ~= nil or fsrExpiry ~= nil or (rangedSwingEnd ~= nil and self:IsRangedShotPending())
 end
 
 ---Seconds until the next ranged shot can fire, counting the stand-still time movement adds. 0 when nothing is pending.

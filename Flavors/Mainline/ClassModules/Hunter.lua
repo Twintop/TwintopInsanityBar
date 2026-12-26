@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 ---@type TRB.Classes.Talents
 local talents
 
@@ -246,17 +243,6 @@ end
 
 local function UpdateCastingResourceFinal()
 	TRB.Data.snapshotData.casting.resourceFinal = TRB.Data.snapshotData.casting.resourceRaw
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -748,14 +734,6 @@ end
 local spellEventFrame = CreateFrame("Frame")
 spellEventFrame:SetScript("OnEvent", HunterEvent)
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.HunterBaseSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-end
-
 local function UpdateDarkRanger()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells|TRB.Classes.Mainline.Hunter.MarksmanshipSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -763,7 +741,6 @@ local function UpdateDarkRanger()
 end
 
 local function UpdateSnapshot_BeastMastery()
-	UpdateSnapshot()
 	UpdateDarkRanger()
 	
 	local currentTime = GetTime()
@@ -775,7 +752,6 @@ local function UpdateSnapshot_BeastMastery()
 end
 
 local function UpdateSnapshot_Marksmanship()
-	UpdateSnapshot()
 	UpdateDarkRanger()
 
 	local currentTime = GetTime()
@@ -803,8 +779,6 @@ local function UpdateSnapshot_Marksmanship()
 end
 
 local function UpdateSnapshot_Survival()
-	UpdateSnapshot()
-
 	local currentTime = GetTime()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.SurvivalSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
@@ -839,23 +813,15 @@ local scratch = {
 	conditionMap1 = {},
 	focusBarColors1 = {},
 	barColorMap1 = {},
-	overcapCurves1 = {},
 	conditionMap2 = {},
 	focusBarColors2 = {},
 	barColorMap2 = {},
-	overcapCurves2 = {},
 	conditionMap3 = {},
 	focusBarColors3 = {},
 	tipOfTheSpearBarColors1 = {},
 	tipOfTheSpearOverrides1 = {},
 	indicatorTargets1 = {},
 	barColorMap3 = {},
-	focusOvercapCurves1 = {},
-	tipOfTheSpearOvercapCurves1 = {},
-	focusGradients1 = {},
-	focusGradients2 = {},
-	focusGradients3 = {},
-	tipOfTheSpearGradients1 = {},
 }
 
 local function UpdateResourceBar()
@@ -865,7 +831,6 @@ local function UpdateResourceBar()
 	local classSettings = TRB.Data.settings.hunter
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
-	local target = snapshotData.targetData.targets[snapshotData.targetData.currentTargetGuid]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
 	-- Always call HideResourceBar first to ensure visibility is correctly determined
@@ -899,10 +864,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local sharedColors = specSettings.colors.shared
 			local conditionMap = scratch.conditionMap1
 			wipe(conditionMap)
@@ -918,19 +879,19 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors1
-			wipe(focusBarColors)
-			focusBarColors.bar = barColor
-			focusBarColors.border = barBorderColor
-			focusBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
-				local gcd = Character:GetCurrentGCDTime(true)
 				local currentResource = snapshotData.attributes.resource
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
@@ -939,25 +900,11 @@ local function UpdateResourceBar()
 				end
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "focusBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Hunter.BeastMasterySpells.thresholdSnowflakes)
-
-				local overcapCurves = scratch.overcapCurves1
-				wipe(overcapCurves)
-				local focusGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "focusBar", scratch.focusGradients1)
-				if focusGradients.border then
-					overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.border, focusGradients.border.color)
-				end
-				if focusGradients.bar then
-					overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.bar, focusGradients.bar.color)
-				end
-				if focusGradients.background then
-					overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.background, focusGradients.background.color)
-				end
 
 				if spells.bestialWrath:IsUsable() then
 					if specSettings.colors.bar.flashEnabled and TRB.Data.character.inCombat then
@@ -969,24 +916,7 @@ local function UpdateResourceBar()
 					Bar:ClearPrimaryPulse(barGroups)
 				end
 
-				if overcapCurves.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-				else
-					primaryNode:SetBorderColor(focusBarColors.border)
-				end
-				if overcapCurves.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, focusBarColors.bar)
-				end
-				if overcapCurves.background then
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(focusBarColors.background)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "focusBar", focusBarColors, Color:GetResolvedGradients("focusBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 		end
@@ -1012,10 +942,6 @@ local function UpdateResourceBar()
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barColor = specSettings.colors.bar.base
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
 			local sharedColors = specSettings.colors.shared
 			local conditionMap = scratch.conditionMap2
 			wipe(conditionMap)
@@ -1030,19 +956,19 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors2
-			wipe(focusBarColors)
-			focusBarColors.bar = barColor
-			focusBarColors.border = barBorderColor
-			focusBarColors.background = barBackgroundColor
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
-				local gcd = Character:GetCurrentGCDTime(true)
 				local currentResource = snapshotData.attributes.resource
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
@@ -1052,45 +978,14 @@ local function UpdateResourceBar()
 
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "focusBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
 				thresholdData:Refresh(talents)
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes)
 
-				local overcapCurves = scratch.overcapCurves2
-				wipe(overcapCurves)
-				local focusGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "focusBar", scratch.focusGradients2)
-				if focusGradients.border then
-					overcapCurves.border = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.border, focusGradients.border.color)
-				end
-				if focusGradients.bar then
-					overcapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.bar, focusGradients.bar.color)
-				end
-				if focusGradients.background then
-					overcapCurves.background = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.background, focusGradients.background.color)
-				end
-
 				Bar:ClearPrimaryPulse(barGroups)
-				if overcapCurves.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-				else
-					primaryNode:SetBorderColor(focusBarColors.border)
-				end
-				if overcapCurves.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, focusBarColors.bar)
-				end
-				if overcapCurves.background then
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(focusBarColors.background)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "focusBar", focusBarColors, Color:GetResolvedGradients("focusBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 		end
@@ -1127,57 +1022,32 @@ local function UpdateResourceBar()
 			-- Overcap's combat gate is its Only In Combat modifier.
 			conditionMap.borderOvercap = true
 			local focusBarColors = scratch.focusBarColors3
-			wipe(focusBarColors)
-			focusBarColors.bar = specSettings.colors.bar.base
-			focusBarColors.border = specSettings.colors.bar.border.color
-			focusBarColors.background = specSettings.colors.bar.background.color
 			local tipOfTheSpearBarColors = scratch.tipOfTheSpearBarColors1
-			wipe(tipOfTheSpearBarColors)
-			tipOfTheSpearBarColors.bar = specSettings.colors.comboPoints.base
-			tipOfTheSpearBarColors.border = specSettings.colors.comboPoints.border.color
-			tipOfTheSpearBarColors.background = specSettings.colors.comboPoints.background.color
-			-- Wiped, not reset to false: ApplyIndicatorColors only writes true and readers test truthiness.
 			local tipOfTheSpearOverrides = scratch.tipOfTheSpearOverrides1
-			wipe(tipOfTheSpearOverrides)
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.focusBar = focusBarColors
-			barColorMap.tipOfTheSpearBar = tipOfTheSpearBarColors
-
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.tipOfTheSpearBar = tipOfTheSpearOverrides
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(focusBarColors)
+				focusBarColors.bar = specSettings.colors.bar.base
+				focusBarColors.border = specSettings.colors.bar.border.color
+				focusBarColors.background = specSettings.colors.bar.background.color
+				wipe(tipOfTheSpearBarColors)
+				tipOfTheSpearBarColors.bar = specSettings.colors.comboPoints.base
+				tipOfTheSpearBarColors.border = specSettings.colors.comboPoints.border.color
+				tipOfTheSpearBarColors.background = specSettings.colors.comboPoints.background.color
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+				wipe(tipOfTheSpearOverrides)
+				wipe(barColorMap)
+				barColorMap.focusBar = focusBarColors
+				barColorMap.tipOfTheSpearBar = tipOfTheSpearBarColors
 
-			local focusGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "focusBar", scratch.focusGradients3)
-			local tipOfTheSpearGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "tipOfTheSpearBar", scratch.tipOfTheSpearGradients1)
-
-			local focusOvercapCurves = scratch.focusOvercapCurves1
-			wipe(focusOvercapCurves)
-			local tipOfTheSpearOvercapCurves = scratch.tipOfTheSpearOvercapCurves1
-			wipe(tipOfTheSpearOvercapCurves)
-			if focusGradients.border then
-				focusOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.border, focusGradients.border.color)
-			end
-			if focusGradients.bar then
-				focusOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.bar, focusGradients.bar.color)
-			end
-			if focusGradients.background then
-				focusOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, focusBarColors.background, focusGradients.background.color)
-			end
-			if tipOfTheSpearGradients.border then
-				tipOfTheSpearOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, tipOfTheSpearBarColors.border, tipOfTheSpearGradients.border.color)
-			end
-			if tipOfTheSpearGradients.bar then
-				tipOfTheSpearOvercapCurves.bar = Color:BuildResourceThresholdCurve(specSettings, tipOfTheSpearBarColors.bar, tipOfTheSpearGradients.bar.color)
-			end
-			if tipOfTheSpearGradients.background then
-				tipOfTheSpearOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, tipOfTheSpearBarColors.background, tipOfTheSpearGradients.background.color)
+				wipe(indicatorTargets)
+				indicatorTargets.tipOfTheSpearBar = tipOfTheSpearOverrides
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
 			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
-				local gcd = Character:GetCurrentGCDTime(true)
 				local currentResource = snapshotData.attributes.resource
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
@@ -1185,10 +1055,7 @@ local function UpdateResourceBar()
 					maxPrimaryBarResourceUnnormalized = math.min(specCacheSettings.maxResource.value, maxPrimaryBarResourceUnnormalized)
 				end
 
-				local barBorderColor = focusBarColors.border
-				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "focusBar")
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
@@ -1196,24 +1063,7 @@ local function UpdateResourceBar()
 				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Hunter.SurvivalSpells.thresholdSnowflakes)
 
 				Bar:ClearPrimaryPulse(barGroups)
-				if focusOvercapCurves.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, focusOvercapCurves.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, focusOvercapCurves.border))
-				else
-					primaryNode:SetBorderColor(focusBarColors.border)
-				end
-				if focusOvercapCurves.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, focusOvercapCurves.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, focusBarColors.bar)
-				end
-				if focusOvercapCurves.background then
-					local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, focusOvercapCurves.background)
-					primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(focusBarColors.background)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "focusBar", focusBarColors, Color:GetResolvedGradients("focusBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -1221,69 +1071,39 @@ local function UpdateResourceBar()
 			local maxResource2 = TRB.Data.character.maxResource2 or 0
 			if not specSettings.displayBar.secondary.neverShow and maxResource2 > 0 then
 				refreshText = true
-				if barGroups.secondary then
-					local maxStacks = spells.tipOfTheSpear.maxStacks
-					local currentStacks = snapshots[spells.tipOfTheSpear.id].buff.applications or 0
+				local maxStacks = spells.tipOfTheSpear.maxStacks
+				local currentStacks = snapshots[spells.tipOfTheSpear.id].buff.applications or 0
+				if barGroups.secondary and not Bar:IsGroupHeld(barGroups.secondary, maxStacks, currentStacks) then
+					local stackColors = specSettings.colors.comboPoints
+					local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("tipOfTheSpearBar"), tipOfTheSpearBarColors, specSettings.overcap)
+					local isFillClaimed = tipOfTheSpearOverrides.bar or fillCurve ~= nil
 
 					-- Standard view: 3 nodes, one per stack
 					for x = 1, maxStacks do
-						local cpColor = tipOfTheSpearBarColors.bar
-						local cpBorderColor = tipOfTheSpearBarColors.border
-						local cpBackgroundColor = tipOfTheSpearBarColors.background
-						local isFilled = currentStacks >= x
-
 						local stackNode = barGroups.secondary:GetNode(x)
 						if stackNode then
-							if isFilled then
+							local cpColor = tipOfTheSpearBarColors.bar
+							if currentStacks >= x then
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], stackNode, 1, 1)
 
-								-- Determine color based on position and sameColor setting
-								if not tipOfTheSpearOverrides.bar and not tipOfTheSpearOvercapCurves.bar and specSettings.colors.comboPoints.sameColor then
+								if not isFillClaimed then
 									-- sameColor: all filled nodes share the highest applicable color
-									if currentStacks == maxStacks then
-										cpColor = specSettings.colors.comboPoints.final
-									elseif currentStacks == maxStacks - 1 then
-										cpColor = specSettings.colors.comboPoints.penultimate
-									else
-										cpColor = specSettings.colors.comboPoints.base
-									end
-								elseif not tipOfTheSpearOverrides.bar and not tipOfTheSpearOvercapCurves.bar then
-									-- Per-node coloring
-									if x == maxStacks then
-										cpColor = specSettings.colors.comboPoints.final
-									elseif x == maxStacks - 1 then
-										cpColor = specSettings.colors.comboPoints.penultimate
-									else
-										cpColor = specSettings.colors.comboPoints.base
+									local position = stackColors.sameColor and currentStacks or x
+									if position == maxStacks then
+										cpColor = stackColors.final
+									elseif position == maxStacks - 1 then
+										cpColor = stackColors.penultimate
 									end
 								end
 							else
 								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], stackNode, 0, 1)
 							end
 
-							if tipOfTheSpearOvercapCurves.border then
-								local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, tipOfTheSpearOvercapCurves.border)
-								stackNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(stackNode, tipOfTheSpearOvercapCurves.border))
-							else
-								stackNode:SetBorderColor(cpBorderColor)
-							end
-
-							if tipOfTheSpearOvercapCurves.bar then
-								local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, tipOfTheSpearOvercapCurves.bar)
-								stackNode:SetColorCurve(barColorResult)
-							else
-								TRB.Functions.Color:ApplyFillColor(stackNode, cpColor)
-							end
-
-							if tipOfTheSpearOvercapCurves.background then
-								local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, tipOfTheSpearOvercapCurves.background)
-								stackNode:SetBackgroundColorCurve(backgroundColorResult)
-							else
-								stackNode:SetBackgroundColorFromString(cpBackgroundColor)
-							end
-							Bar:ApplyNodeIndicators(stackNode, "tipOfTheSpearBar")
+							Bar:PaintCurvedNode(stackNode, "tipOfTheSpearBar", cpColor, tipOfTheSpearBarColors.border, tipOfTheSpearBarColors.background,
+								fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
 						end
 					end
+					Bar:HoldGroup(barGroups.secondary, maxStacks, currentStacks)
 				end
 			end
 		end
@@ -1306,15 +1126,6 @@ local function UpdateResourceBar()
 		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		refreshText = Bar:UpdatePetBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

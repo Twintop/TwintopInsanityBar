@@ -37,12 +37,22 @@ function hooks.afterLoad(ctx)
 		if color ~= nil then drv.fills[color] = true end
 		return applyFill(self, node, colorEntry, ...)
 	end
-	-- The mana bar's border color as the indicators resolved it.
-	local applyIndicators = Color.ApplyIndicatorColors
-	Color.ApplyIndicatorColors = function(self, sharedColors, conditionMap, barColorMap, ...)
-		applyIndicators(self, sharedColors, conditionMap, barColorMap, ...)
+	-- The mana bar's border color as the indicators left it, by a pass that resolved it or one that kept it.
+	local function ReadBorder(barColorMap)
 		local border = barColorMap ~= nil and barColorMap.resourceBar ~= nil and barColorMap.resourceBar.border or nil
 		if border ~= nil then drv.borders[border] = true end
+	end
+	local isIndicatorPassCurrent, resolveIndicatorPass = Color.IsIndicatorPassCurrent, Color.ResolveIndicatorPass
+	Color.IsIndicatorPassCurrent = function(self, sharedColors, conditionMap, barColorMap, ...)
+		local isCurrent = isIndicatorPassCurrent(self, sharedColors, conditionMap, barColorMap, ...)
+		if isCurrent then
+			ReadBorder(barColorMap)
+		end
+		return isCurrent
+	end
+	Color.ResolveIndicatorPass = function(self, sharedColors, barColorMap, ...)
+		resolveIndicatorPass(self, sharedColors, barColorMap, ...)
+		ReadBorder(barColorMap)
 	end
 end
 

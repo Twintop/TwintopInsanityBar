@@ -1353,7 +1353,6 @@ local function BloodConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.deathknight_blood
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 6, 1, yCoord, {
 		barTargetLabels = { primary = L["ResourceRunicPower"] },
 		labels = bloodThresholdLabels,
@@ -1800,7 +1799,6 @@ local function FrostConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.deathknight_frost
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 6, 2, yCoord, {
 		barTargetLabels = { primary = L["ResourceRunicPower"] },
 		labels = frostThresholdLabels,
@@ -2237,7 +2235,6 @@ local function UnholyConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.deathknight_unholy
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 6, 3, yCoord, {
 		barTargetLabels = { primary = L["ResourceRunicPower"] },
 		labels = unholyThresholdLabels,

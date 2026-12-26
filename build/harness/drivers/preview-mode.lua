@@ -336,6 +336,20 @@ function hooks.afterEvents(ctx)
 	check("bar text returns to its own strata after Edit Mode", TextStrataIs(TRB.Data.settings.core.strata.level))
 
 	desktop.CreateFrame = createFrame
+
+	-- A dropped stack is kept on the screen, so every specialization has to know how big the screen is.
+	local limits = TRB.Data.sanityCheckValues
+	for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
+		if entry.classId == ctx.classId then
+			limits.barMaxWidth, limits.barMaxHeight = 0, 0
+			desktop.GetSpecialization = function() return entry.specId end
+			desktop.C_SpecializationInfo.GetSpecialization = desktop.GetSpecialization
+			stubs.fireEvents("PLAYER_SPECIALIZATION_CHANGED", ctx.addonName)
+			Drain("SPEC")
+			check(entry.compositeKey .. ": a stack can be dropped anywhere on the screen", TRB.Data.character.compositeKey == entry.compositeKey
+				and limits.barMaxWidth == math.floor(desktop.GetScreenWidth()) and limits.barMaxHeight == math.floor(desktop.GetScreenHeight()))
+		end
+	end
 	print(string.format("DRIVER preview-mode: %d failures", errors))
 end
 

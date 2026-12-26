@@ -615,8 +615,6 @@ if locale == "zhCN" then
     L["RogueAssassinationThresholdDeathFromAboveTooltip"] = "在资源条上显示竖线，标记施放天降杀机所需的能量阈值，技能冷却或无连击点时显示为「不可用」颜色"
     L["RogueAssassinationThresholdDismantle"] = "解除武装"
     L["RogueAssassinationThresholdDismantleTooltip"] = "在资源条上显示竖线，标记施放解除武装所需的能量阈值"
-    L["RogueOutlawColorPickerRollTheBonesHold"] = "建议保留当前骰池时的边框颜色"
-    L["RogueOutlawColorPickerRollTheBonesUse"] = "建议使用/重掷命运之骰时的边框颜色"
     L["RogueOutlawThresholdAmbush"] = "伏击(潜行)"
     L["RogueOutlawThresholdAmbushTooltip"] = "在资源条上显示竖线，标记施放伏击所需的能量阈值，仅潜行、或通过伏击大师/脓疮/诡诈可使用时可见"
     L["RogueOutlawThresholdCheapShot"] = "偷袭(潜行)"

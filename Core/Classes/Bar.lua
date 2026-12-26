@@ -63,8 +63,9 @@ local barNodeCounter = 0
 ---@field public trbColorNormalized boolean? # Its normalize flag
 ---@field public trbColorIcon boolean? # Whether the icon border was painted with it; nil forces the next write
 ---@field public trbIconLayout table? # Its icon's entry in the parent's overlap layout
----@field public trbGateAlpha boolean? # Whether a cooldown gate wrote its alpha, so the alpha is restored once the gate lifts
+---@field public trbGateCurve LuaColorCurveObject? # The cooldown gate that wrote its alpha, so the alpha is restored once the gate lifts
 ---@field public trbShown boolean? # Its own shown state last written, so repeat writes are skipped; nil forces the next write
+---@field public trbInactive boolean? # Whether a custom line that no longer applies was put away, until its next draw
 ---@field public trbCurveLevel integer? # Level a color curve last wrote, so repeat writes are skipped; nil forces the next write
 ---@field public trbCurveIconLevel integer? # Overlap layout level that curve write used for the icon
 
@@ -75,6 +76,47 @@ local barNodeCounter = 0
 ---@field public trbCastbarOverlays table? # Castbar overlay texture pool, rebuilt when the frame changes
 ---@field public trbTargetStageLines table? # Target cast bar empower stage line pool
 
+---What Bar:PaintNode last drew on a node. false for a color means something else paints that element.
+---@class TRB.Classes.BarNode.Painted
+---@field public valid boolean # Whether the node still wears it
+---@field public pass integer? # resolvedIndicators.passVersion it was drawn under
+---@field public barKey string?
+---@field public fill string|table|false|nil
+---@field public border string|false|nil
+---@field public background string|false|nil
+---@field public endCapElement string?
+---@field public endCapColor string?
+---@field public source table? # The settings a shared bar's colors came from, nil while a gradient row colors its border or background
+---@field public curved boolean? # Whether the node still wears the curve colors below, over the elements recorded as false above
+---@field public power integer? # CurveMemo.powerVersion they were drawn at
+---@field public powerType Enum.PowerType?
+---@field public fillCurve LuaColorCurveObject?
+---@field public borderCurve LuaColorCurveObject?
+---@field public backgroundCurve LuaColorCurveObject?
+---@field public rowsPass integer? # resolvedIndicators.passVersion those curves were made under, from the rows, colors, and maximum below; nil when other curves were drawn since
+---@field public fillRow table? # The gradient row on each element
+---@field public borderRow table?
+---@field public backgroundRow table?
+---@field public baseFill string|table? # The color each curve starts from, and the fill, border, or background no curve colors
+---@field public baseBorder string?
+---@field public baseBackground string?
+---@field public curveMax number? # The maximum of the resource the curves follow
+
+---What a multi-node bar was last drawn from as a whole, shared by the group and its nodes. Only Bar:HoldGroup and
+---Bar:SetHeldNodeValue set the flags.
+---@class TRB.Classes.BarGroup.Hold
+---@field public valueEpoch integer # The newest valueEpoch among its nodes
+---@field public painted boolean # Whether every node still wears the colors it was drawn in
+---@field public valued boolean # Whether every node still has the value it was drawn at
+---@field public pass integer? # resolvedIndicators.passVersion it was drawn under
+---@field public power integer? # CurveMemo.powerVersion it was drawn at; nil when no curve colors a node
+---@field public max integer? # How many nodes were drawn
+---@field public count number? # What it was drawn from, as the caller passed it
+---@field public a any
+---@field public b any
+---@field public c any
+---@field public d any
+
 ---@class TRB.Classes.BarNode
 ---@field public frame TRB.Classes.BarNode.Frame # The single consolidated StatusBar frame
 ---@field public resourceKey string # Color cache keys for this node's fill, border, background, and gradient
@@ -83,6 +125,7 @@ local barNodeCounter = 0
 ---@field public gradientKey string
 ---@field public overlaySlots table<string, TRB.Classes.OverlaySlot> # Named overlay slots keyed by slot name
 ---@field public thresholds TRB.Classes.ThresholdFrame[]
+---@field public spellLines TRB.Classes.ThresholdLineList? # Its built-in threshold lines, as UpdateSpellThresholds last listed them
 ---@field public index integer
 ---@field public name string
 ---@field public width number
@@ -126,24 +169,39 @@ local barNodeCounter = 0
 ---@field public appliedValueEpoch integer? # valueEpoch right after that draw
 ---@field public appliedFillWrites integer? # fillWrites right after that draw
 ---@field public valueEpoch integer # A fresh number on every write to the frame's value, range, timer, or texture
+---@field public easedValue number? # Where a smoothed SetValue sent the fill, which may still be on its way; nil after any other
 ---@field public rangeMax number? # The frame's max as last set when plain; nil when secret or unknown
+---@field public painted TRB.Classes.BarNode.Painted # What Bar:PaintNode last drew; any other write to a color, size, texture, End Cap, or icon drops it
+---@field public hold TRB.Classes.BarGroup.Hold # Its group's
+---@field public paintedUninterruptible boolean? # Whether a cast bar's node was last painted for a cast that can't be interrupted
 TRB.Classes.BarNode = {}
 TRB.Classes.BarNode.__index = TRB.Classes.BarNode
 
 -- Shared across nodes, so an epoch read from one node never matches another's.
 local valueEpochCounter = 0
----@return integer
-local function NextValueEpoch()
+---Records a write to a node's value, range, timer, or texture.
+---@param node TRB.Classes.BarNode
+local function StampValue(node)
 	valueEpochCounter = valueEpochCounter + 1
-	return valueEpochCounter
+	node.valueEpoch = valueEpochCounter
+	local hold = node.hold
+	hold.valued, hold.valueEpoch = false, valueEpochCounter
+end
+
+---Drops the record of a node's look, and with it its group's, before something else changes that look.
+---@param node TRB.Classes.BarNode
+local function DropPaint(node)
+	node.painted.valid = false
+	node.hold.painted = false
 end
 
 ---Creates a new BarNode
 ---@param parent Frame # The parent frame to attach this node to
 ---@param name string # Base name for the frame
 ---@param index integer # Index of this node within its group (1-based)
+---@param hold TRB.Classes.BarGroup.Hold? # Its group's
 ---@return TRB.Classes.BarNode
-function TRB.Classes.BarNode:New(parent, name, index)
+function TRB.Classes.BarNode:New(parent, name, index, hold)
 	local self = {}
 	setmetatable(self, TRB.Classes.BarNode)
 
@@ -188,7 +246,9 @@ function TRB.Classes.BarNode:New(parent, name, index)
 
 	-- Initialize the frame's thresholds array for compatibility
 	self.frame.thresholds = self.thresholds
-	self.valueEpoch = NextValueEpoch()
+	self.hold = hold or { painted = false, valued = false }
+	self.painted = { valid = false }
+	StampValue(self)
 
 	return self
 end
@@ -256,15 +316,17 @@ function TRB.Classes.BarNode:SetValue(value, smooth)
 
 	if smooth then
 		self.frame:SetValue(value, Enum.StatusBarInterpolation.ExponentialEaseOut)
+		self.easedValue = value
 	else
 		self.frame:SetValue(value, Enum.StatusBarInterpolation.Immediate)
+		self.easedValue = nil
 	end
-	self.valueEpoch = NextValueEpoch()
+	StampValue(self)
 end
 
 ---Records a write to the frame's value or range made without these methods.
 function TRB.Classes.BarNode:MarkFrameWritten()
-	self.valueEpoch = NextValueEpoch()
+	StampValue(self)
 	self.rangeMax = nil
 end
 
@@ -301,7 +363,8 @@ function TRB.Classes.BarNode:ClearTimerDuration()
 			self.frame:Show()
 		end
 		self.hasTimerDuration = false
-		self.valueEpoch = NextValueEpoch()
+		self.easedValue = nil
+		StampValue(self)
 		self.rangeMax = 1
 	end
 end
@@ -311,7 +374,7 @@ end
 ---@param max number
 function TRB.Classes.BarNode:SetMinMax(min, max)
 	self.frame:SetMinMaxValues(min, max)
-	self.valueEpoch = NextValueEpoch()
+	StampValue(self)
 	if issecretvalue(min) or issecretvalue(max) then
 		self.rangeMax = nil
 	else
@@ -337,6 +400,7 @@ function TRB.Classes.BarNode:SetColor(colorString)
 	if cached ~= nil and colorString ~= nil and cached.source == colorString then
 		return
 	end
+	DropPaint(self)
 	TRB.Functions.Color:SetStatusBarColorFromRGBAString(self.frame, self.resourceKey, colorString)
 	self.appearanceVersion = self.appearanceVersion + 1
 end
@@ -346,6 +410,14 @@ end
 function TRB.Classes.BarNode:SetColorCurve(colorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	-- A curve painting over its own element leaves the rest of the node's record standing.
+	local painted = self.painted
+	self.hold.painted = false
+	if painted.fill ~= false then
+		painted.valid = false
+	elseif painted.fillCurve ~= nil then
+		painted.curved = false
 	end
 	self:ClearGradient()
 	TRB.Data.cache.colors.bar[self.resourceKey] = nil
@@ -368,6 +440,7 @@ function TRB.Classes.BarNode:SetColorGradient(color1String, color2String, direct
 	if cached and cached.color1 == color1String and cached.color2 == color2String and cached.direction == direction then
 		return
 	end
+	DropPaint(self)
 
 	local Color = TRB.Functions.Color
 	local r1, g1, b1, a1 = Color:GetRGBAFromString(color1String, true)
@@ -398,6 +471,7 @@ end
 ---Clears any active gradient on the bar fill texture, resetting it to a neutral white-to-white gradient.
 function TRB.Classes.BarNode:ClearGradient()
 	if not self.gradientActive then return end
+	DropPaint(self)
 	local texture = self.frame:GetStatusBarTexture()
 	if texture then
 		local white = CreateColor(1, 1, 1, 1)
@@ -430,6 +504,7 @@ function TRB.Classes.BarNode:SetBorderColor(colorString)
 	-- The setter's own cache check, inlined: an unchanged color, the usual per-tick case, makes no call.
 	local cached = TRB.Data.cache.colors.border[self.borderKey]
 	if cached == nil or colorString == nil or cached.source ~= colorString then
+		DropPaint(self)
 		TRB.Functions.Color:SetBackdropBorderColorFromRGBAString(self.frame, self.borderKey, colorString)
 	end
 
@@ -453,6 +528,13 @@ end
 function TRB.Classes.BarNode:SetBorderColorCurve(colorResult, endCapColorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	local painted = self.painted
+	self.hold.painted = false
+	if painted.border ~= false then
+		painted.valid = false
+	elseif painted.borderCurve ~= nil then
+		painted.curved = false
 	end
 	TRB.Data.cache.colors.border[self.borderKey] = nil
 	self.borderWrites = self.borderWrites + 1
@@ -491,6 +573,7 @@ end
 ---@param b number # Blue (0-1)
 ---@param a number # Alpha (0-1)
 function TRB.Classes.BarNode:SetBackgroundColor(r, g, b, a)
+	DropPaint(self)
 	TRB.Functions.Color:SetBackdropColor(self.frame, self.backgroundKey, r, g, b, a)
 
 	-- The side ability icon's background is part of the same bar, so it tracks every background recolor
@@ -502,6 +585,13 @@ end
 function TRB.Classes.BarNode:SetBackgroundColorCurve(colorResult)
 	if colorResult == nil or type(colorResult.GetRGBA) ~= "function" then
 		return
+	end
+	local painted = self.painted
+	self.hold.painted = false
+	if painted.background ~= false then
+		painted.valid = false
+	elseif painted.backgroundCurve ~= nil then
+		painted.curved = false
 	end
 	TRB.Data.cache.colors.backdrop[self.backgroundKey] = nil
 	self.frame:SetBackdropColor(colorResult:GetRGBA())
@@ -534,6 +624,7 @@ end
 function TRB.Classes.BarNode:SetDimensions(width, height, border)
 	self.width = width
 	self.height = height
+	DropPaint(self)
 	local borderChanged = border ~= nil and border ~= self.border
 	if border then
 		self.border = border
@@ -602,6 +693,7 @@ function TRB.Classes.BarNode:SetFillDirection(fillDirection)
 	end
 	self.fillDirection = fillDirection
 	self.appearanceVersion = self.appearanceVersion + 1
+	DropPaint(self)
 
 	local Bar = TRB.Functions.Bar
 	local orientation = Bar:GetOrientationFromFillDirection(fillDirection)
@@ -631,10 +723,11 @@ function TRB.Classes.BarNode:SetTextures(resourceTexture, borderTexture, backgro
 
 	-- Set resource bar (StatusBar fill) texture
 	self.frame:SetStatusBarTexture(resourceTexture)
-	self.valueEpoch = NextValueEpoch()
+	StampValue(self)
 	self.fillWrites = self.fillWrites + 1
 	self.borderWrites = self.borderWrites + 1
 	self.appearanceVersion = self.appearanceVersion + 1
+	DropPaint(self)
 	-- Lower the fill texture to BORDER,-1 so it draws above the backdrop background
 	-- (BACKGROUND,0) but below the backdrop edge/border (BORDER,0).
 	local fillTexture = self.frame:GetStatusBarTexture()
@@ -718,6 +811,7 @@ function TRB.Classes.BarNode:ApplyEndCap(endCapEntry, defaultBorderColor)
 	self._ecUseBC = entryUseBC
 	self._ecUseBCED = entryUseBCED
 	self._ecDefaultBorder = defaultBorderColor
+	DropPaint(self)
 
 	if not enabled then
 		self.endCapConfig = nil
@@ -760,12 +854,15 @@ function TRB.Classes.BarNode:ApplyEndCapIndicator(flatColor, gradientResult)
 	end
 
 	if gradientResult ~= nil then
+		DropPaint(self)
 		slot:SetEndCapColorResult(gradientResult)
 		self.endCapIndicatorActive = true
 	elseif flatColor ~= nil then
+		DropPaint(self)
 		slot:SetEndCapColor(flatColor)
 		self.endCapIndicatorActive = true
 	elseif self.endCapIndicatorActive then
+		DropPaint(self)
 		self.endCapIndicatorActive = false
 		if not config.useBorderColor then
 			slot:SetEndCapColor(config.color)
@@ -813,13 +910,19 @@ end
 ---Shows the node. Alpha is managed by the parent BarGroup's visibility/fade system.
 function TRB.Classes.BarNode:Show()
 	self.frame:Show()
-	self.isVisible = true
+	if not self.isVisible then
+		self.isVisible = true
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 end
 
 ---Hides the node
 function TRB.Classes.BarNode:Hide()
 	self.frame:Hide()
-	self.isVisible = false
+	if self.isVisible then
+		self.isVisible = false
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
+	end
 	if self.group ~= nil then
 		self.group.hideVersion = self.group.hideVersion + 1
 	end
@@ -880,6 +983,7 @@ function TRB.Classes.BarNode:EnsureIcon()
 		self.icon = icon
 		self._iconBorderR = nil
 		self._iconBackgroundR = nil
+		DropPaint(self)
 	end
 	return self.icon
 end
@@ -1081,6 +1185,7 @@ function TRB.Classes.BarNode:ApplyIconBackdrop()
 	end
 	icon:SetBackdrop(backdrop)
 	self.borderWrites = self.borderWrites + 1
+	DropPaint(self)
 	self._iconBorderR = nil
 	self._iconBackgroundR = nil
 	-- SetBackdrop resets both colors to white; restore whatever the bar is currently at so the icon keeps
@@ -1109,6 +1214,7 @@ function TRB.Classes.BarNode:SetIconBorderColorString(colorString)
 	if self.icon == nil or colorString == nil then
 		return
 	end
+	DropPaint(self)
 	local r, g, b, a = TRB.Functions.Color:GetRGBAFromString(colorString, true)
 	self:_SetIconBorderColor(r, g, b, a)
 end
@@ -1132,6 +1238,7 @@ function TRB.Classes.BarNode:SetIconBackgroundColorString(colorString)
 	if self.icon == nil or colorString == nil then
 		return
 	end
+	DropPaint(self)
 	local r, g, b, a = TRB.Functions.Color:GetRGBAFromString(colorString, true)
 	self:_SetIconBackgroundColor(r, g, b, a)
 end
@@ -1360,6 +1467,7 @@ end
 ---@field public lastAlphaTime number # GetTime() of last fade interpolation step
 ---@field public hideVersion integer # Bumped by every write that can hide the group or a node or change its alpha
 ---@field public healedHideVersion integer? # hideVersion when a self-driven bar last asserted its own display
+---@field public layoutVersion integer # Moves each time a layout sizes the container
 ---@field public fadeDuration number # Seconds for fade transition (0 = instant)
 ---@field public fadeStartAlpha number # Alpha at the moment a fade began (used for normalized progress)
 ---@field public fadeDelayUntil number # GetTime() timestamp when the fade delay expires (0 = no delay active)
@@ -1368,9 +1476,10 @@ end
 ---@field public endCapSegmentEnds integer[]? # "segments" mode: the last node index of each run, in order
 ---@field public iconReserved boolean? # Whether a side ability icon currently reserves space, so GetAnchorFrame returns the container
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
+---@field public hold TRB.Classes.BarGroup.Hold # What Bar:HoldGroup last recorded it was drawn from
 TRB.Classes.BarGroup = {}
 TRB.Classes.BarGroup.__index = TRB.Classes.BarGroup
--- Bumped whenever a group shows or hides, so bar text sorts its anchors by visible group only then.
+-- Bumped whenever a group, a node, or a refilling charge's fill shows or hides, so bar text asks what shows only then.
 TRB.Classes.BarGroup.visibilityVersion = 0
 
 ---Creates a new BarGroup
@@ -1397,10 +1506,12 @@ function TRB.Classes.BarGroup:New(parent, name, maxNodes, isPrimary)
 	self.targetAlpha = 0
 	self.currentAlpha = 0
 	self.hideVersion = 0
+	self.layoutVersion = 0
 	self.lastAlphaTime = GetTime()
 	self.fadeDuration = 0
 	self.fadeStartAlpha = 0
 	self.fadeDelayUntil = 0
+	self.hold = { painted = false, valued = false }
 
 	-- Create container frame for the group
 	local containerName = self.name
@@ -1420,17 +1531,27 @@ function TRB.Classes.BarGroup:New(parent, name, maxNodes, isPrimary)
 			-- For multi-node groups, use indexed naming
 			nodeName = self.name .. "_Node"
 		end
-		self.nodes[i] = TRB.Classes.BarNode:New(self.containerFrame, nodeName, self.maxNodes > 1 and i or 0)
+		self.nodes[i] = TRB.Classes.BarNode:New(self.containerFrame, nodeName, self.maxNodes > 1 and i or 0, self.hold)
 		self.nodes[i].group = self
 	end
 
 	return self
 end
 
+---Has the next pass draw every node again, for a pass that draws something Bar:HoldGroup doesn't record.
+function TRB.Classes.BarGroup:DropHold()
+	self.hold.painted = false
+end
+
 ---Sets how many nodes should be active/visible
 ---@param count integer
 function TRB.Classes.BarGroup:SetNodeCount(count)
-	self.nodeCount = math.min(count, self.maxNodes)
+	local nodeCount = math.min(count, self.maxNodes)
+	if self.nodeCount ~= nodeCount then
+		self.nodeCount = nodeCount
+		-- Which node shows the End Cap depends on it.
+		self:DropHold()
+	end
 end
 
 ---The value range a "stepped" node spans: its nodeBounds edges, or one step per node without them.
@@ -1479,7 +1600,7 @@ function TRB.Classes.BarGroup:SetMaxNodes(newMaxNodes)
 			if newMaxNodes > 1 then
 				nodeName = self.name .. "_Node"
 			end
-			self.nodes[i] = TRB.Classes.BarNode:New(self.containerFrame, nodeName, i)
+			self.nodes[i] = TRB.Classes.BarNode:New(self.containerFrame, nodeName, i, self.hold)
 			self.nodes[i].group = self
 			-- Propagate smooth setting to newly created nodes
 			if self.smooth ~= nil then
@@ -1500,6 +1621,7 @@ function TRB.Classes.BarGroup:SetMaxNodes(newMaxNodes)
 	end
 
 	self.maxNodes = newMaxNodes
+	self:DropHold()
 	-- Adjust nodeCount if it exceeds the new max
 	if self.nodeCount > self.maxNodes then
 		self.nodeCount = self.maxNodes
@@ -1891,6 +2013,7 @@ function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, bor
 		self.layoutHeight = nodeCross
 		self.layoutWidth = groupExtent
 	end
+	self.layoutVersion = self.layoutVersion + 1
 
 	-- Determine anchor points and chaining based on growth direction
 	local firstAnchor, chainFrom, chainTo
@@ -2294,6 +2417,7 @@ function TRB.Classes.BarGroup:SetChargeRechargeDuration(durationObject)
 	-- else marks it when this frame appears, so the text would stay hidden until an unrelated event did.
 	if tracker.shown ~= shouldShow then
 		tracker.shown = shouldShow
+		TRB.Classes.BarGroup.visibilityVersion = TRB.Classes.BarGroup.visibilityVersion + 1
 		if not shouldShow then
 			for _, fill in ipairs(tracker.fills) do
 				fill.boundDuration = nil

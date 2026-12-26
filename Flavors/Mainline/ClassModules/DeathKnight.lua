@@ -16,8 +16,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
 local spellEventFrame = CreateFrame("Frame")
 
 local talents --[[@as TRB.Classes.Talents]]
@@ -34,23 +32,15 @@ local indicatorGates = {
 -- Per-tick scratch tables, reused so the color resolution path allocates nothing.
 local scratch = {
 	gateState1 = Color:NewIndicatorGateState(),
-	-- Consumed within the call that fills it.
-	barGradients1 = {},
 	runicPowerBarColors1 = {},
 	barColorMap1 = {},
 	runeBarColors1 = {},
 	runeBarColors2 = {},
-	runeGradientResults1 = {},
-	runeGradientResults2 = {},
 	coagulatingBloodColors1 = {},
 	boneShieldIndicated1 = {},
 	conditionMap1 = {},
-	runicPowerBarCurves1 = {},
-	runeReadyCurves1 = {},
-	runeRegenCurves1 = {},
-	coagulatingBloodCurves1 = {},
-	boneShieldCurves1 = {},
 	boneShieldColors1 = {},
+	boneShieldBarColors1 = {},
 }
 
 -- Bone Shield's default colors, fetched once since the defaults never change.
@@ -339,34 +329,6 @@ local function CalculateAbilityResourceValue(resource, threshold)
 	local modifier = 1.0
 
 	return resource * modifier
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	
-	if TRB.Data.character.specId == 1 then -- Blood
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then -- Frost
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then -- Unholy
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function ConstructResourceBar(settings)
@@ -776,7 +738,6 @@ local function RuneSortComparator(a, b)
 end
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	--local currentTime = GetTime()
 
 	local runes = TRB.Data.character.runes
@@ -973,7 +934,7 @@ local function GetDeathKnightIndicatorState(specSettings)
 	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
 	local vampiricStrikeTalented = spells ~= nil and spells.vampiricStrike ~= nil
 		and talents ~= nil and talents:IsTalentActive(spells.vampiricStrike)
-	-- Wiped per call, matching a fresh table: ApplyIndicatorColors writes custom indicator conditions into it.
+	-- Wiped per call, matching a fresh table: the indicator pass writes custom indicator conditions into it.
 	local conditionMap = scratch.conditionMap1
 	wipe(conditionMap)
 	-- Overcap's combat gate is its Only In Combat modifier.
@@ -989,47 +950,17 @@ local function GetDeathKnightIndicatorState(specSettings)
 	return conditionMap, sharedColors, unavailable
 end
 
----Fills a caller's scratch table with each gradient-targeted element's curve for one bar.
----@param curves table # Scratch table, wiped first
-local function BuildGradientCurves(specSettings, sharedColors, conditionMap, barKey, currentColors, curves)
-	wipe(curves)
-	local gradients = Color:ResolveGradientTargets(sharedColors, conditionMap, barKey, scratch.barGradients1)
-	if gradients.border then
-		curves.border = Color:BuildResourceThresholdCurve(specSettings, currentColors.border, gradients.border.color)
-	end
-	if gradients.bar then
-		curves.bar = Color:BuildResourceThresholdCurve(specSettings, currentColors.bar, gradients.bar.color)
-	end
-	if gradients.background then
-		curves.background = Color:BuildResourceThresholdCurve(specSettings, currentColors.background, gradients.background.color)
-	end
-	return curves
-end
-
-local function EvaluateGradientResults(curves, results)
-	wipe(results)
-	if curves.border then
-		results.border = UnitPowerPercent("player", TRB.Data.resource, true, curves.border)
-	end
-	if curves.bar then
-		results.bar = UnitPowerPercent("player", TRB.Data.resource, true, curves.bar)
-	end
-	if curves.background then
-		results.background = UnitPowerPercent("player", TRB.Data.resource, true, curves.background)
-	end
-	return results
-end
-
----Resolves the Color Indicators for every Death Knight bar in one pass. Each bar's scratch color table starts
----with its unindicated colors, and the render helpers read what the indicators left in it.
+---Resolves the Color Indicators for every Death Knight bar in one pass. Each bar's scratch color table starts with its
+---unindicated colors, and the render helpers read what the indicators left in it, which holds until a row turns on or off.
 ---@param specSettings table
 ---@param bloodBars boolean # Also resolve Bone Shield and Coagulating Blood
----@return table<string, boolean> conditionMap
----@return table sharedColors
 local function ResolveIndicatorColors(specSettings, bloodBars)
 	local conditionMap, sharedColors, unavailable = GetDeathKnightIndicatorState(specSettings)
-	local colors = specSettings.colors
 	local barColorMap = scratch.barColorMap1
+	if Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+		return
+	end
+	local colors = specSettings.colors
 	wipe(barColorMap)
 
 	local runicPowerBarColors = scratch.runicPowerBarColors1
@@ -1071,106 +1002,73 @@ local function ResolveIndicatorColors(specSettings, bloodBars)
 		end
 	end
 
-	Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
-
-	return conditionMap, sharedColors
-end
-
-local function ApplyPrimaryRunicPowerColors(specSettings, primaryNode, conditionMap, sharedColors)
-	local runicPowerBarColors = scratch.runicPowerBarColors1
-	local overcapCurves = BuildGradientCurves(specSettings, sharedColors, conditionMap, "runicPowerBar", runicPowerBarColors, scratch.runicPowerBarCurves1)
-
-	if overcapCurves.border then
-		local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-		primaryNode:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(primaryNode, overcapCurves.border))
-	else
-		primaryNode:SetBorderColor(runicPowerBarColors.border)
-	end
-
-	if overcapCurves.bar then
-		local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-		primaryNode:SetColorCurve(barColorResult)
-	else
-		TRB.Functions.Color:ApplyFillColor(primaryNode, runicPowerBarColors.bar)
-	end
-
-	if overcapCurves.background then
-		local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-		primaryNode:SetBackgroundColorCurve(backgroundColorResult)
-	else
-		primaryNode:SetBackgroundColorFromString(runicPowerBarColors.background)
-	end
+	Color:ResolveIndicatorPass(sharedColors, barColorMap)
 end
 
 ---Updates the rune display
 ---@param specSettings table
 ---@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
----@param conditionMap table<string, boolean>
----@param sharedColors table
-local function UpdateRunes(specSettings, specCacheSettings, conditionMap, sharedColors)
-	local cpBackgroundColor = specSettings.colors.comboPoints.background.color
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpBackgroundColor, true)
+local function UpdateRunes(specSettings, specCacheSettings)
 	local cpBaseColor = specSettings.colors.comboPoints.base
-	local cpCooldownColor = specSettings.colors.comboPoints.cooldown
 	local cpCooldownEnabled = specSettings.colors.comboPoints.cooldownEnabled
 
 	local runes = TRB.Data.character.runes
+	local maxRunes = TRB.Data.character.maxResource2
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local runeGroup = barGroups and barGroups.secondary
+	if not runeGroup then
+		return
+	end
+
+	-- One bit per rune, so the bar draws again as a whole only when a rune is spent or comes back.
+	local readyRunes = 0
+	for x = 1, maxRunes do
+		readyRunes = readyRunes * 2 + (runes[x].ready and 1 or 0)
+	end
+	if Bar:IsGroupHeld(runeGroup, maxRunes, readyRunes) then
+		if cpCooldownEnabled then
+			for x = 1, maxRunes do
+				local rune = runes[x]
+				if not rune.ready then
+					Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.rune[x], runeGroup:GetNode(x), rune.percentage, 1)
+				end
+			end
+		end
+		return
+	end
+
 	local runeReadyColors = scratch.runeBarColors1
 	local runeRegenColors = scratch.runeBarColors2
 
 	-- An indicator claiming the regenerating fill outranks the per-rune cooldown color.
-	local regenBarIndicated = runeRegenColors.bar ~= cpBaseColor
+	local regenFill = runeRegenColors.bar
+	if cpCooldownEnabled and regenFill == cpBaseColor then
+		regenFill = specSettings.colors.comboPoints.cooldown
+	end
 
-	local readyGradientCurves = BuildGradientCurves(specSettings, sharedColors, conditionMap, "runesBar", runeReadyColors, scratch.runeReadyCurves1)
-	local regenGradientCurves = BuildGradientCurves(specSettings, sharedColors, conditionMap, "runesBarRegenerating", runeRegenColors, scratch.runeRegenCurves1)
-	local readyGradientResults = EvaluateGradientResults(readyGradientCurves, scratch.runeGradientResults1)
-	local regenGradientResults = EvaluateGradientResults(regenGradientCurves, scratch.runeGradientResults2)
+	local readyFillCurve, readyBorderCurve, readyBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("runesBar"), runeReadyColors, specSettings.overcap)
+	local regenFillCurve, regenBorderCurve, regenBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("runesBarRegenerating"), runeRegenColors, specSettings.overcap)
 
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxRunes do
 		local rune = runes[x]
 		local isReady = rune.ready
-		local runeColors = isReady and runeReadyColors or runeRegenColors
-		local runeGradientCurves = isReady and readyGradientCurves or regenGradientCurves
-		local runeGradientResults = isReady and readyGradientResults or regenGradientResults
-		local runeBarKey = isReady and "runesBar" or "runesBarRegenerating"
-
-		local runeBorderColor = runeColors.border
-		local runeColor = runeColors.bar
-		local runeBackgroundColor = runeColors.background
-
-		if cpCooldownEnabled and not isReady and not regenBarIndicated then
-			runeColor = cpCooldownColor
-		end
 
 		-- When cooldown display is off, runes are binary: full when ready, empty otherwise
 		local runeValue = cpCooldownEnabled and rune.percentage or (isReady and 1 or 0)
 
-		if barGroups and barGroups.secondary then
-			local runeNode = barGroups.secondary:GetNode(x)
-			if runeNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.rune[x], runeNode, runeValue, 1)
-				if runeGradientResults.border then
-					runeNode:SetBorderColorCurve(runeGradientResults.border, Color:EvaluateEndCapCurve(runeNode, runeGradientCurves.border))
-				else
-					runeNode:SetBorderColor(runeBorderColor)
-				end
-				if runeGradientResults.bar then
-					runeNode:SetColorCurve(runeGradientResults.bar)
-				else
-					TRB.Functions.Color:ApplyFillColor(runeNode, runeColor)
-				end
-				if runeGradientResults.background then
-					runeNode:SetBackgroundColorCurve(runeGradientResults.background)
-				elseif runeBackgroundColor == cpBackgroundColor then
-					runeNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-				else
-					runeNode:SetBackgroundColorFromString(runeBackgroundColor)
-				end
-				Bar:ApplyNodeIndicators(runeNode, runeBarKey)
+		local runeNode = runeGroup:GetNode(x)
+		if runeNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.rune[x], runeNode, runeValue, 1)
+			if isReady then
+				Bar:PaintCurvedNode(runeNode, "runesBar", runeReadyColors.bar, runeReadyColors.border, runeReadyColors.background,
+					readyFillCurve, readyBorderCurve, readyBackgroundCurve, TRB.Data.resource)
+			else
+				Bar:PaintCurvedNode(runeNode, "runesBarRegenerating", regenFill, runeRegenColors.border, runeRegenColors.background,
+					regenFillCurve, regenBorderCurve, regenBackgroundCurve, TRB.Data.resource)
 			end
 		end
 	end
+	Bar:HoldGroup(runeGroup, maxRunes, readyRunes)
 end
 
 ---Updates the Bone Shield bar display (Blood only).
@@ -1180,9 +1078,7 @@ end
 ---that cannot be compared directly.
 ---@param specSettings table
 ---@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
----@param conditionMap table<string, boolean>
----@param sharedColors table
-local function UpdateBoneShield(specSettings, specCacheSettings, conditionMap, sharedColors)
+local function UpdateBoneShield(specSettings, specCacheSettings)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DeathKnight.BloodSpells]]
 	local boneShieldStacks = snapshotData.attributes.boneShieldStacks or 0
@@ -1190,6 +1086,14 @@ local function UpdateBoneShield(specSettings, specCacheSettings, conditionMap, s
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
 	if not (barGroups and barGroups.boneShield) then
+		return
+	end
+
+	local ossuaryStackThreshold = nil
+	if talents and talents:IsTalentActive(spells.ossuary) then
+		ossuaryStackThreshold = spells.ossuary.attributes and spells.ossuary.attributes.stackThreshold or 5
+	end
+	if Bar:RefreshHeldCount(barGroups.boneShield, maxBoneShield, boneShieldStacks, ossuaryStackThreshold) then
 		return
 	end
 
@@ -1205,19 +1109,13 @@ local function UpdateBoneShield(specSettings, specCacheSettings, conditionMap, s
 	boneShieldColors.ossuary = storedBoneShieldColors.ossuary or defaultBoneShieldColors.ossuary
 	boneShieldColors.ossuaryThreshold = storedBoneShieldColors.ossuaryThreshold or defaultBoneShieldColors.ossuaryThreshold
 
-	local cpBackgroundColor = boneShieldColors.background.color
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpBackgroundColor, true)
-	local cpBorderColor = boneShieldColors.border.color
-
 	-- Ossuary positional coloring: stack count is a secret value and cannot be compared
 	-- directly — positional coloring is the only approach (same as VDH penultimate/final).
 	-- ossuaryBuildingEnabled: nodes 1 through (threshold-1) get the ossuary building range color
 	-- ossuaryThresholdEnabled: the node at exactly the threshold gets the ossuary threshold color
-	local ossuaryStackThreshold = nil
 	local ossuaryBuildingEnabled = false
 	local ossuaryThresholdEnabled = false
-	if talents and talents:IsTalentActive(spells.ossuary) then
-		ossuaryStackThreshold = spells.ossuary.attributes and spells.ossuary.attributes.stackThreshold or 5
+	if ossuaryStackThreshold then
 		ossuaryBuildingEnabled = boneShieldColors.ossuary and boneShieldColors.ossuary.enabled or false
 		ossuaryThresholdEnabled = boneShieldColors.ossuaryThreshold and boneShieldColors.ossuaryThreshold.enabled or false
 	end
@@ -1225,19 +1123,11 @@ local function UpdateBoneShield(specSettings, specCacheSettings, conditionMap, s
 	-- Flat indicator overrides for bone shield elements (nil = use default)
 	local boneShieldIndicated = scratch.boneShieldIndicated1
 	local bsBarOverride = boneShieldIndicated.bar
-	local bsBorderOverride = boneShieldIndicated.border
-	local bsBackgroundOverride = boneShieldIndicated.background
-
-	-- Build gradient curves for bone shield targets (border/background, uses runic power scale)
-	local bsOvercapCurves = scratch.boneShieldCurves1
-	wipe(bsOvercapCurves)
-	local bsGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "boneShield", scratch.barGradients1)
-	if bsGradients.border then
-		bsOvercapCurves.border = Color:BuildResourceThresholdCurve(specSettings, bsBorderOverride or cpBorderColor, bsGradients.border.color)
-	end
-	if bsGradients.background then
-		bsOvercapCurves.background = Color:BuildResourceThresholdCurve(specSettings, bsBackgroundOverride or cpBackgroundColor, bsGradients.background.color)
-	end
+	-- The fill is positional, so a gradient colors only the border and background (on the runic power scale).
+	local bsBarColors = scratch.boneShieldBarColors1
+	bsBarColors.border = boneShieldIndicated.border or boneShieldColors.border.color
+	bsBarColors.background = boneShieldIndicated.background or boneShieldColors.background.color
+	local _, bsBorderCurve, bsBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("boneShield"), bsBarColors, specSettings.overcap)
 
 	-- Update all Bone Shield nodes with positional coloring + indicator overrides
 	for x = 1, maxBoneShield do
@@ -1265,40 +1155,20 @@ local function UpdateBoneShield(specSettings, specCacheSettings, conditionMap, s
 			if bsBarOverride then
 				boneShieldColor = bsBarOverride
 			end
-			TRB.Functions.Color:ApplyFillColor(boneShieldNode, boneShieldColor)
 
-			-- Border: gradient > flat indicator > default
-			if bsOvercapCurves.border then
-				local borderResult = UnitPowerPercent("player", TRB.Data.resource, true, bsOvercapCurves.border)
-				boneShieldNode:SetBorderColorCurve(borderResult, Color:EvaluateEndCapCurve(boneShieldNode, bsOvercapCurves.border))
-			else
-				boneShieldNode:SetBorderColor(bsBorderOverride or cpBorderColor)
-			end
-
-			-- Background: gradient > flat indicator > default
-			if bsOvercapCurves.background then
-				local bgResult = UnitPowerPercent("player", TRB.Data.resource, true, bsOvercapCurves.background)
-				boneShieldNode:SetBackgroundColorCurve(bgResult)
-			else
-				if bsBackgroundOverride then
-					boneShieldNode:SetBackgroundColorFromString(bsBackgroundOverride)
-				else
-					boneShieldNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
-				end
-			end
-
-			Bar:ApplyNodeIndicators(boneShieldNode, "boneShield")
+			-- Border and background: gradient > flat indicator > default
+			Bar:PaintCurvedNode(boneShieldNode, "boneShield", boneShieldColor, bsBarColors.border, bsBarColors.background,
+				nil, bsBorderCurve, bsBackgroundCurve, TRB.Data.resource)
 		end
 	end
+	Bar:HoldCount(barGroups.boneShield, maxBoneShield, boneShieldStacks, ossuaryStackThreshold)
 end
 
 ---Updates the Coagulating Blood bar (Blood only). One application is one percent, so the node runs
 ---0-100 and takes the raw secret count straight from the Cooldown Manager; the StatusBar scales it.
 ---@param specSettings table
 ---@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
----@param conditionMap table<string, boolean>
----@param sharedColors table
-local function UpdateCoagulatingBlood(specSettings, specCacheSettings, conditionMap, sharedColors)
+local function UpdateCoagulatingBlood(specSettings, specCacheSettings)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DeathKnight.BloodSpells]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
@@ -1330,31 +1200,7 @@ local function UpdateCoagulatingBlood(specSettings, specCacheSettings, condition
 
 	-- Same color resolution as the primary bar. Unlike Bone Shield the fill has no positional scheme
 	-- of its own, so the gradient can target it too.
-	local coagulatingBloodColors = scratch.coagulatingBloodColors1
-	local overcapCurves = BuildGradientCurves(specSettings, sharedColors, conditionMap, "coagulatingBlood", coagulatingBloodColors, scratch.coagulatingBloodCurves1)
-
-	if overcapCurves.border then
-		local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.border)
-		node:SetBorderColorCurve(borderColorResult, Color:EvaluateEndCapCurve(node, overcapCurves.border))
-	else
-		node:SetBorderColor(coagulatingBloodColors.border)
-	end
-
-	if overcapCurves.bar then
-		local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.bar)
-		node:SetColorCurve(barColorResult)
-	else
-		Color:ApplyFillColor(node, coagulatingBloodColors.bar)
-	end
-
-	if overcapCurves.background then
-		local backgroundColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurves.background)
-		node:SetBackgroundColorCurve(backgroundColorResult)
-	else
-		node:SetBackgroundColorFromString(coagulatingBloodColors.background)
-	end
-
-	Bar:ApplyNodeIndicators(node, "coagulatingBlood")
+	Color:ApplyNodeGradientColors(node, "coagulatingBlood", scratch.coagulatingBloodColors1, Color:GetResolvedGradients("coagulatingBlood"), TRB.Data.resource, specSettings.overcap)
 end
 
 local function UpdateResourceBar()
@@ -1389,11 +1235,11 @@ local function UpdateResourceBar()
 		local specCacheSettings = TRB.Data.specCache.deathknight_blood.settings
 		UpdateSnapshot_Blood()
 		if snapshotData.attributes.isTracking then
-			local conditionMap, sharedColors = ResolveIndicatorColors(specSettings, true)
+			ResolveIndicatorColors(specSettings, true)
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resource
-				ApplyPrimaryRunicPowerColors(specSettings, primaryNode, conditionMap, sharedColors)
+				Color:ApplyNodeGradientColors(primaryNode, "runicPowerBar", scratch.runicPowerBarColors1, Color:GetResolvedGradients("runicPowerBar"), TRB.Data.resource, specSettings.overcap)
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
 				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
@@ -1401,7 +1247,6 @@ local function UpdateResourceBar()
 				end
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "runicPowerBar")
 				Bar:ClearPrimaryPulse(barGroups)
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
@@ -1413,7 +1258,7 @@ local function UpdateResourceBar()
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				UpdateRunes(specSettings, specCacheSettings, conditionMap, sharedColors)
+				UpdateRunes(specSettings, specCacheSettings)
 			end
 
 			if not specSettings.displayBar.health.neverShow then
@@ -1424,12 +1269,12 @@ local function UpdateResourceBar()
 
 			if specSettings.displayBar.boneShield and not specSettings.displayBar.boneShield.neverShow and not boneShieldBarHidden then
 				refreshText = true
-				UpdateBoneShield(specSettings, specCacheSettings, conditionMap, sharedColors)
+				UpdateBoneShield(specSettings, specCacheSettings)
 			end
 
 			if specSettings.displayBar.coagulatingBlood and not specSettings.displayBar.coagulatingBlood.neverShow then
 				refreshText = true
-				UpdateCoagulatingBlood(specSettings, specCacheSettings, conditionMap, sharedColors)
+				UpdateCoagulatingBlood(specSettings, specCacheSettings)
 			end
 		end
 
@@ -1442,11 +1287,11 @@ local function UpdateResourceBar()
 		local specCacheSettings = TRB.Data.specCache.deathknight_frost.settings
 		UpdateSnapshot_Frost()
 		if snapshotData.attributes.isTracking then
-			local conditionMap, sharedColors = ResolveIndicatorColors(specSettings, false)
+			ResolveIndicatorColors(specSettings, false)
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resource
-				ApplyPrimaryRunicPowerColors(specSettings, primaryNode, conditionMap, sharedColors)
+				Color:ApplyNodeGradientColors(primaryNode, "runicPowerBar", scratch.runicPowerBarColors1, Color:GetResolvedGradients("runicPowerBar"), TRB.Data.resource, specSettings.overcap)
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
 				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
@@ -1454,7 +1299,6 @@ local function UpdateResourceBar()
 				end
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "runicPowerBar")
 				Bar:ClearPrimaryPulse(barGroups)
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
@@ -1466,7 +1310,7 @@ local function UpdateResourceBar()
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				UpdateRunes(specSettings, specCacheSettings, conditionMap, sharedColors)
+				UpdateRunes(specSettings, specCacheSettings)
 			end
 
 			if not specSettings.displayBar.health.neverShow then
@@ -1485,11 +1329,11 @@ local function UpdateResourceBar()
 		local specCacheSettings = TRB.Data.specCache.deathknight_unholy.settings
 		UpdateSnapshot_Unholy()
 		if snapshotData.attributes.isTracking then
-			local conditionMap, sharedColors = ResolveIndicatorColors(specSettings, false)
+			ResolveIndicatorColors(specSettings, false)
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resource
-				ApplyPrimaryRunicPowerColors(specSettings, primaryNode, conditionMap, sharedColors)
+				Color:ApplyNodeGradientColors(primaryNode, "runicPowerBar", scratch.runicPowerBarColors1, Color:GetResolvedGradients("runicPowerBar"), TRB.Data.resource, specSettings.overcap)
 
 				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
 				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
@@ -1497,7 +1341,6 @@ local function UpdateResourceBar()
 				end
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "runicPowerBar")
 				Bar:ClearPrimaryPulse(barGroups)
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
@@ -1509,7 +1352,7 @@ local function UpdateResourceBar()
 
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
-				UpdateRunes(specSettings, specCacheSettings, conditionMap, sharedColors)
+				UpdateRunes(specSettings, specCacheSettings)
 			end
 
 			if not specSettings.displayBar.health.neverShow then
@@ -1524,15 +1367,6 @@ local function UpdateResourceBar()
 		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

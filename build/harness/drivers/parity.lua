@@ -112,6 +112,46 @@ function M.Install(ctx, options)
 	end
 end
 
+---The frames whose script for a handler comes from a file, with that script.
+---@param file string # Its name without the folder
+---@param handler string # Such as "OnUpdate"
+---@return { frame: any, script: fun(...) }[]
+function M.ScriptsOf(file, handler)
+	local G = _G --[[@as table<string, any>]]
+	local found = {}
+	for _, frame in ipairs(G.__harness.frames) do
+		local scripts = rawget(frame, "__scripts")
+		local script = scripts ~= nil and scripts[handler] or nil
+		if script ~= nil and G.debug.getinfo(script, "S").source:match("([^/\\]+)$") == file then
+			found[#found + 1] = { frame = frame, script = script }
+		end
+	end
+	return found
+end
+
+---Compares OtherBars' two whole-module answers with its bars asked one at a time, on every call, and checks that their
+---frame script runs whenever one of them needs it.
+---@param OtherBars table
+---@return fun() compare
+---@return { agrees: boolean, awake: boolean, idle: boolean, active: boolean, fading: boolean } seen # Whether both always held, and the states that came up
+function M.WatchOtherBars(OtherBars)
+	local seen = { agrees = true, awake = true, idle = false, active = false, fading = false }
+	local updater = M.ScriptsOf("OtherBars.lua", "OnUpdate")[1].frame
+	return function()
+		local isWaiting = OtherBars:GetTimerValues("fiveSecondRule") ~= nil
+		local isRunning, isFading = false, false
+		for _, entry in ipairs(OtherBars:GetBars()) do
+			isRunning = isRunning or OtherBars:IsBarActive(entry.key)
+			isFading = isFading or OtherBars:IsFadingOut(entry.key)
+		end
+		local isActive = isRunning or isWaiting or OtherBars:IsRangedShotPending()
+		seen.agrees = seen.agrees and OtherBars:HasActiveTimer() == isActive and OtherBars:IsAnyFadingOut() == isFading
+		seen.awake = seen.awake and (updater:IsShown() or not (isRunning or isWaiting or isFading))
+		seen.idle = seen.idle or not (isActive or isFading)
+		seen.active, seen.fading = seen.active or isActive, seen.fading or isFading
+	end, seen
+end
+
 ---Builds every nav section's tab strip, which the options build only when a section is first shown.
 ---@param TRB table
 function M.BuildAllSections(TRB)

@@ -19,9 +19,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 Global_TwintopResourceBar = {}
@@ -334,19 +331,15 @@ local function UpdateResourceValues()
 	if TRB.Data.character.specId == 1 then -- Balance
 		snapshotData.attributes.resource = snapshotData.attributes.astralPower
 		snapshotData.attributes.resourceModified = snapshotData.attributes.astralPowerModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.LunarPower, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 2 then -- Feral
 		snapshotData.attributes.resource = snapshotData.attributes.energy
 		snapshotData.attributes.resourceModified = snapshotData.attributes.energyModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Energy, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 3 then -- Guardian
 		snapshotData.attributes.resource = snapshotData.attributes.rage
 		snapshotData.attributes.resourceModified = snapshotData.attributes.rageModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Rage, true, CurveConstants.ScaleTo100)
 	elseif TRB.Data.character.specId == 4 then -- Restoration
 		snapshotData.attributes.resource = snapshotData.attributes.mana
 		snapshotData.attributes.resourceModified = snapshotData.attributes.manaModified
-		snapshotData.attributes.resourcePercent = UnitPowerPercent("player", Enum.PowerType.Mana, true, CurveConstants.ScaleTo100)
 	end
 end
 
@@ -366,7 +359,6 @@ local function UpdateResourceValue(powerToken)
 	if read ~= nil then
 		attributes[read.raw] = UnitPower("player", read.powerType, true)
 		attributes[read.modified] = UnitPower("player", read.powerType, false)
-		-- Character's handler for this same event writes the spec resource's percent.
 		if read.powerType == TRB.Data.resource then
 			attributes.resource = attributes[read.raw]
 			attributes.resourceModified = attributes[read.modified]
@@ -519,7 +511,8 @@ local function UpdateShapeshiftForm()
 	local oldId = TRB.Data.character.currentShapeshiftFormId
 	local oldForm = TRB.Data.character.currentShapeshiftForm
 
-	if formId == oldId then
+	-- After an error while the settings loaded, there is nothing to update.
+	if formId == oldId or not TRB.Details.addonData.loaded then
 		return
 	end
 
@@ -612,30 +605,6 @@ end
 local shapeshiftFrame = CreateFrame("Frame")
 shapeshiftFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 shapeshiftFrame:SetScript("OnEvent", UpdateShapeshiftForm)
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-
-	if TRB.Data.character.specId == 1 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 2 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 3 then
-		targetData:Cleanup(clearAll)
-	elseif TRB.Data.character.specId == 4 then
-		targetData:Cleanup(clearAll)
-	end
-end
 
 ---Builds one threshold line per trackable Ironfur application on Guardian's Ironfur bar.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -775,8 +744,6 @@ local function RefreshLookupData_Balance()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local specSettings = TRB.Data.settings.druid.balance
 	local sharedSettings = TRB.Data.specCache["druid_balance"].settings
-	---@type TRB.Classes.Target
-	local target = snapshotData.targetData.targets[snapshotData.targetData.currentTargetGuid]
 	local currentTime = GetTime()
 
 	local lookup = TRB.Data.lookup or {}
@@ -1735,13 +1702,7 @@ local function IsApexPredatorsCravingActive()
 	return currentCost == 0 and currentCost < baseEnergyCost
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-end
-
 local function UpdateSnapshot_Balance()
-	UpdateSnapshot()
-
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.BalanceSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentTime = GetTime()
@@ -1754,7 +1715,6 @@ local function UpdateSnapshot_Balance()
 end
 
 local function UpdateSnapshot_Feral()
-	UpdateSnapshot()
 	UpdateBerserkIncomingComboPoints()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
@@ -1807,8 +1767,6 @@ local function UpdateSnapshot_Feral()
 end
 
 local function UpdateSnapshot_Guardian()
-	UpdateSnapshot()
-
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.GuardianSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentTime = GetTime()
@@ -1823,8 +1781,6 @@ local function UpdateSnapshot_Guardian()
 end
 
 local function UpdateSnapshot_Restoration()
-	UpdateSnapshot()
-
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 
@@ -1837,7 +1793,6 @@ local function UpdateSnapshot_Restoration()
 		TRB.Data.lookupDirty = true
 	end
 end
-
 
 -- Last anchor inputs for the Ironfur bar's per-application lines. Fields compare individually so
 -- the per-tick check allocates nothing; `gaps` memoizes each line's distance behind the fill edge.
@@ -1879,9 +1834,7 @@ local function UpdateIronfurBar(specSettings, ironfurColors)
 	local buff = snapshotData.snapshots[spells.ironfur.id].buff
 	local barMax = snapshotData.attributes.ironfurBarMax or 0
 
-	Color:ApplyFillColor(ironfurNode, ironfurColors.bar)
-	ironfurNode:SetBorderColor(ironfurColors.border)
-	ironfurNode:SetBackgroundColorFromString(ironfurColors.background)
+	Bar:PaintNode(ironfurNode, "ironfurBar", ironfurColors.bar, ironfurColors.border, ironfurColors.background)
 
 	local stacks = buff.independentStacks
 	local stackCount = #stacks
@@ -1956,8 +1909,6 @@ local function UpdateIronfurBar(specSettings, ironfurColors)
 			line:Hide()
 		end
 	end
-
-	Bar:ApplyNodeIndicators(ironfurNode, "ironfurBar")
 end
 
 local thresholdBar = TRB.Classes.ThresholdBar:New()
@@ -2006,23 +1957,16 @@ local scratch = {
 	manaBarColors1 = {},
 	comboPointColors4 = {},
 	barColorMap4 = {},
-	astralPowerGradients1 = {},
-	maxBiteEnergyGradients1 = {},
-	overcapEnergyGradients1 = {},
-	maxBiteComboPointGradients1 = {},
-	overcapComboPointGradients1 = {},
-	rageGradients1 = {},
+	formBarColors1 = {},
 }
 
--- Feral's per-element curve cache and result keys, built once so the per-tick color pass builds no strings.
-local FERAL_ELEMENTS = { "bar", "border", "background" }
-local feralCurveKeys = { combinedEnergy = {}, maxBite = {}, combinedCp = {}, maxBiteCp = {}, result = {} }
-for _, elem in ipairs(FERAL_ELEMENTS) do
-	feralCurveKeys.combinedEnergy[elem] = "feralCombinedEnergy_" .. elem
-	feralCurveKeys.maxBite[elem] = "feralMaxBite_" .. elem
-	feralCurveKeys.combinedCp[elem] = "feralCombinedCp_" .. elem
-	feralCurveKeys.maxBiteCp[elem] = "feralMaxBiteCp_" .. elem
-	feralCurveKeys.result[elem] = elem .. "Curve"
+-- Feral's curve cache keys by bar and element, built once so the per-tick color pass builds no strings.
+local feralCurveKeys = { energyBar = { combined = {}, maxBite = {} }, comboPoints = { combined = {}, maxBite = {} } }
+for _, elem in ipairs({ "bar", "border", "background" }) do
+	feralCurveKeys.energyBar.combined[elem] = "feralCombinedEnergy_" .. elem
+	feralCurveKeys.energyBar.maxBite[elem] = "feralMaxBite_" .. elem
+	feralCurveKeys.comboPoints.combined[elem] = "feralCombinedCp_" .. elem
+	feralCurveKeys.comboPoints.maxBite[elem] = "feralMaxBiteCp_" .. elem
 end
 
 ---Builds or reuses Feral's three-point step curve: base color, then the Ferocious Bite maximum, then overcap.
@@ -2056,6 +2000,58 @@ local function BuildFeralCombinedCurve(cacheKey, baseColor, maxBiteColor, overca
 	end
 	Color:SetFastCurve(cache, curve, cacheKey, baseColor, maxBiteColor, overcapColor, maxBitePercent, overcapPercent)
 	return curve
+end
+
+-- Reused by GetFeralGradientCurves, once per bar.
+local feralMaxBiteTargets = {}
+local feralOvercapTargets = {}
+
+---The curve one element of a Feral bar steps along: Max Bite at the bite's cost, Overcap at its threshold, or both.
+---@param elem string
+---@param baseColor any # The element's color absent any gradient
+---@param curveKeys table # The bar's feralCurveKeys entry
+---@param maxBitePercent number? # Set while a Max Bite row can be met
+---@param overcap table? # Feral's overcap settings
+---@return LuaColorCurveObject? curve
+local function GetFeralCurve(elem, baseColor, curveKeys, maxBitePercent, overcap)
+	local maxBite, overcapRow = feralMaxBiteTargets[elem], feralOvercapTargets[elem]
+	if type(baseColor) == "table" then
+		baseColor = baseColor.color
+	end
+	if baseColor == nil then
+		return nil
+	elseif maxBite and overcapRow then
+		local maxResource = TRB.Data.character.maxResourceUnmodified or 100
+		return BuildFeralCombinedCurve(curveKeys.combined[elem], baseColor, maxBite.color, overcapRow.color, maxBitePercent, Color:GetOvercapThreshold(overcap, maxResource) / maxResource)
+	elseif maxBite then
+		return Color:GetStepColorCurve(curveKeys.maxBite[elem], baseColor, maxBite.color, maxBitePercent)
+	elseif overcapRow then
+		return Color:BuildResourceThresholdCurve(nil, baseColor, overcapRow.color, overcap)
+	end
+end
+
+---The curves Feral's Max Bite and Overcap rows step a bar's elements along, or nil for an element neither targets.
+---@param sharedColors table
+---@param conditionMap table<string, boolean>
+---@param barKey string
+---@param colors table # The bar's colors absent any gradient
+---@param maxBitePercent number?
+---@param overcap table?
+---@return LuaColorCurveObject? fillCurve
+---@return LuaColorCurveObject? borderCurve
+---@return LuaColorCurveObject? backgroundCurve
+local function GetFeralGradientCurves(sharedColors, conditionMap, barKey, colors, maxBitePercent, overcap)
+	local gradients = Color:GetResolvedGradients(barKey)
+	if gradients == nil or next(gradients) == nil then
+		return nil, nil, nil
+	end
+	-- The indicator pass keeps one row per element, and an element here can wear both.
+	Color:ResolveGradientTargets(sharedColors, conditionMap, barKey, feralMaxBiteTargets, "maxBite")
+	Color:ResolveGradientTargets(sharedColors, conditionMap, barKey, feralOvercapTargets, "borderOvercap")
+	local curveKeys = feralCurveKeys[barKey]
+	return GetFeralCurve("bar", colors.bar, curveKeys, maxBitePercent, overcap),
+		GetFeralCurve("border", colors.border, curveKeys, maxBitePercent, overcap),
+		GetFeralCurve("background", colors.background, curveKeys, maxBitePercent, overcap)
 end
 
 -- Form-aware helpers for UpdateResourceBar, kept at module scope so a tick creates no closures.
@@ -2136,20 +2132,13 @@ local function ConstructComboPointsGeneric(formSpecCacheSettings, barGroups, sna
 	end
 
 	if showCp and cpSettings then
-		local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpSettings.colors.comboPoints.background.color, true)
-
-		if cpOverrides and cpOverrides.background then
-			cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(cpOverrides.background, true)
-		end
+		local cpBackgroundColor = (cpOverrides and cpOverrides.background) or cpSettings.colors.comboPoints.background.color
 
 		local barOverrideActive = cpOverrides and cpOverrides.bar
 
 		for x = 1, TRB.Data.character.maxComboPoints do
 			local cpBorderColor = (cpOverrides and cpOverrides.border) or cpSettings.colors.comboPoints.border.color
 			local cpColor = barOverrideActive or cpSettings.colors.comboPoints.base
-			local cpBR = cpBackgroundRed
-			local cpBG = cpBackgroundGreen
-			local cpBB = cpBackgroundBlue
 
 			if barGroups and barGroups.secondary then
 				local cpNode = barGroups.secondary:GetNode(x)
@@ -2167,21 +2156,7 @@ local function ConstructComboPointsGeneric(formSpecCacheSettings, barGroups, sna
 						Bar:SetBarNodeValue(formSpecCacheSettings, nodeKeys.comboPoint[x], cpNode, 0, 1)
 					end
 					
-					cpNode:SetBorderColor(cpBorderColor)
-					TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-					cpNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-
-					-- Apply curve overrides if present (from gradient indicators like maxBite)
-					if cpOverrides and cpOverrides.barCurve then
-						cpNode:SetColorCurve(cpOverrides.barCurve)
-					end
-					if cpOverrides and cpOverrides.backgroundCurve then
-						cpNode:SetBackgroundColorCurve(cpOverrides.backgroundCurve)
-					end
-					if cpOverrides and cpOverrides.borderCurve then
-						cpNode:SetBorderColorCurve(cpOverrides.borderCurve, Color:EvaluateEndCapCurve(cpNode, cpOverrides.borderCurveSource, cpOverrides.borderCurvePowerType))
-					end
-					Bar:ApplyNodeIndicators(cpNode, "comboPoints")
+					Bar:PaintNode(cpNode, "comboPoints", cpColor, cpBorderColor, cpBackgroundColor)
 				end
 			end
 		end
@@ -2205,50 +2180,26 @@ local formOvercapBarKeys = { [1] = "astralPowerBar", [2] = "energyBar", [3] = "r
 local formOvercapConditions = { borderOvercap = true }
 local formOvercapTargets = {}
 
----Applies the Overcap row of a form's own specialization to the primary bar, while another specialization shows that
----form's resource. Returns each color it was given, or nil for one it applied as a curve.
----@param primaryNode TRB.Classes.BarNode
+---The curves the Overcap row of a form's own specialization steps the primary bar's elements along, while another
+---specialization shows that form's resource, or nil for an element it doesn't target.
 ---@param formSpecSettings table # The form's specialization's raw settings
 ---@param displaySpecId integer
----@param displayResourceType Enum.PowerType
 ---@param curveMaxResource number # The form resource's real maximum
----@param barColor any
----@param borderColor string?
----@param backgroundColor string?
----@return any barColor, string? borderColor, string? backgroundColor
-local function ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, borderColor, backgroundColor)
+---@param colors table # The bar's colors absent any gradient
+---@return LuaColorCurveObject? fillCurve
+---@return LuaColorCurveObject? borderCurve
+---@return LuaColorCurveObject? backgroundCurve
+local function GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxResource, colors)
 	local barKey = formOvercapBarKeys[displaySpecId]
 	local formShared = formSpecSettings ~= nil and formSpecSettings.colors ~= nil and formSpecSettings.colors.shared or nil
 	if barKey == nil or formShared == nil or (displaySpecId == 2 and TRB.Data.character.isStealthed == true) then
-		return barColor, borderColor, backgroundColor
+		return nil, nil, nil
 	end
 	local targets = Color:ResolveGradientTargets(formShared, formOvercapConditions, barKey, formOvercapTargets, "borderOvercap")
-	if targets.border ~= nil and borderColor ~= nil then
-		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, borderColor, targets.border.color, formSpecSettings.overcap, curveMaxResource)
-		if curve ~= nil then
-			primaryNode:SetBorderColorCurve(UnitPowerPercent("player", displayResourceType, true, curve), Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-			borderColor = nil
-		end
-	end
-	if targets.bar ~= nil and barColor ~= nil then
-		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, barColor, targets.bar.color, formSpecSettings.overcap, curveMaxResource)
-		if curve ~= nil then
-			primaryNode:SetColorCurve(UnitPowerPercent("player", displayResourceType, true, curve))
-			barColor = nil
-		end
-	end
-	if targets.background ~= nil and backgroundColor ~= nil then
-		local curve = Color:BuildResourceThresholdCurve(formSpecSettings, backgroundColor, targets.background.color, formSpecSettings.overcap, curveMaxResource)
-		if curve ~= nil then
-			primaryNode:SetBackgroundColorCurve(UnitPowerPercent("player", displayResourceType, true, curve))
-			backgroundColor = nil
-		end
-	end
-	return barColor, borderColor, backgroundColor
+	return Color:GetGradientCurves(targets, colors, formSpecSettings.overcap, curveMaxResource)
 end
 
 local function UpdateResourceBar()
-	local currentTime = GetTime()
 	local refreshText = false
 	local coreSettings = TRB.Data.settings.core
 	local classSettings = TRB.Data.settings.druid
@@ -2372,7 +2323,6 @@ local function UpdateResourceBar()
 			end
 			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute eclipse end timing threshold
 			local eclipseActive = snapshots[spells.eclipseSolar.id].buff.isActive or snapshots[spells.eclipseLunar.id].buff.isActive or snapshots[spells.celestialAlignment.id].buff.isActive or snapshots[spells.incarnationChosenOfElune.id].buff.isActive
@@ -2428,7 +2378,6 @@ local function UpdateResourceBar()
 				-- Set min/max before setting value to ensure correct scaling
 				primaryNode:SetMinMax(0, maxPrimaryBarResourceUnnormalized)
 				Bar:SetBarNodeValue(specCacheSettings, "resource", primaryNode, currentResource, maxPrimaryBarResourceUnnormalized)
-				Bar:ApplyNodeIndicators(primaryNode, "astralPowerBar")
 
 				if displaySpecId ~= TRB.Data.character.specId then
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
@@ -2443,46 +2392,13 @@ local function UpdateResourceBar()
 					end
 				end
 
-				-- Find active gradient indicators
-				local astralGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "astralPowerBar", scratch.astralPowerGradients1)
-				if astralGradients.border then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, astralPowerBarColors.border, astralGradients.border.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetBorderColorCurve(result, Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-					astralPowerBarColors.border = nil -- mark as applied
-				end
-				if astralGradients.bar then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, astralPowerBarColors.bar, astralGradients.bar.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetColorCurve(result)
-					astralPowerBarColors.bar = nil
-				end
-				if astralGradients.background then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, astralPowerBarColors.background, astralGradients.background.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetBackgroundColorCurve(result)
-					astralPowerBarColors.background = nil
-				end
-
+				local fillCurve, borderCurve, backgroundCurve
 				if displaySpecId ~= TRB.Data.character.specId then
-					astralPowerBarColors.bar, astralPowerBarColors.border, astralPowerBarColors.background = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, astralPowerBarColors.bar, astralPowerBarColors.border, astralPowerBarColors.background)
+					fillCurve, borderCurve, backgroundCurve = GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxResource, astralPowerBarColors)
+				else
+					fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("astralPowerBar"), astralPowerBarColors, specSettings.overcap)
 				end
-
-				-- Read final colors from the color map (after flat indicator overrides)
-				barColor = astralPowerBarColors.bar
-				barBorderColor = astralPowerBarColors.border
-				barBackgroundColor = astralPowerBarColors.background
-
-				-- Apply colors (nil means gradient already applied)
-				if barBorderColor then
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if barColor then
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-				if barBackgroundColor then
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Bar:PaintCurvedNode(primaryNode, "astralPowerBar", astralPowerBarColors.bar, astralPowerBarColors.border, astralPowerBarColors.background, fillCurve, borderCurve, backgroundCurve, displayResourceType)
 
 				if flashBar then
 					Bar:PulsePrimaryBar(barGroups, specSettings.colors.bar)
@@ -2507,10 +2423,8 @@ local function UpdateResourceBar()
 					local maxMana = TRB.Data.character.maxMana
 					manaNode:SetMinMax(0, maxMana)
 					manaNode:SetValue(currentMana)
-					Bar:ApplyNodeIndicators(manaNode, "manaBar")
-					TRB.Functions.Color:ApplyFillColor(manaNode, specSettings.colors.bars.mana.bar)
-					manaNode:SetBorderColor(specSettings.colors.bars.mana.border.color)
-					manaNode:SetBackgroundColorFromString(specSettings.colors.bars.mana.background.color)
+					local manaColors = specSettings.colors.bars.mana
+					Bar:PaintNode(manaNode, "manaBar", manaColors.bar, manaColors.border.color, manaColors.background.color)
 				end
 			elseif barGroups and barGroups.mana and not isInEditMode then
 				barGroups.mana:Hide()
@@ -2534,6 +2448,7 @@ local function UpdateResourceBar()
 
 		if snapshotData.attributes.isTracking then
 			local comboPointOverrides = nil
+			local cpFillCurve, cpBorderCurve, cpBackgroundCurve = nil, nil, nil
 			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health, cast, and custom bars have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
@@ -2541,7 +2456,6 @@ local function UpdateResourceBar()
 			local barBorderColor = specSettings.colors.bar.border.color
 			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local isStealthed = TRB.Data.character.isStealthed == true
 
@@ -2577,7 +2491,7 @@ local function UpdateResourceBar()
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.feral, spells, talents)
 			-- Halazzi's Fury comes from the Midnight Season 2 two-piece set bonus.
 			Color:MarkIndicatorUnavailable(scratch.gateState1, "halazzisFury", not TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Druid.FeralSpells.midnightSeason2SetKey, 2))
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then
@@ -2586,19 +2500,18 @@ local function UpdateResourceBar()
 				-- Set min/max before setting value to ensure correct scaling
 				primaryNode:SetMinMax(0, maxPrimaryBarResourceUnnormalized)
 				Bar:SetBarNodeValue(specCacheSettings, "resource", primaryNode, currentResource, maxPrimaryBarResourceUnnormalized)
-				Bar:ApplyNodeIndicators(primaryNode, "energyBar")
 
-				local barColorCurveResult = nil
+				local primaryColors = energyBarColors
+				local fillCurve, borderCurve, backgroundCurve
 
 				-- Use simple colors when in non-native form
 				if displaySpecId ~= TRB.Data.character.specId then
-					barColor = formSpecSettings.colors.bar.base
-					barBorderColor = formSpecSettings.colors.bar.border.color
+					primaryColors = scratch.formBarColors1
+					primaryColors.bar = formSpecSettings.colors.bar.base
+					primaryColors.border = formSpecSettings.colors.bar.border.color
+					primaryColors.background = barBackgroundColor
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
-					barColor, barBorderColor, barBackgroundColor = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, barBorderColor, barBackgroundColor)
-					if barBorderColor then
-						primaryNode:SetBorderColor(barBorderColor)
-					end
+					fillCurve, borderCurve, backgroundCurve = GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxResource, primaryColors)
 				else
 					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized, displayResourceType)
 					thresholdState:Refresh(specCacheSettings)
@@ -2606,130 +2519,18 @@ local function UpdateResourceBar()
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes)
 
-					-- Apply gradient indicators
-					do
-						-- Pre-resolve both gradient kinds per element to detect overlap
-						local maxBiteEnergyTargets = Color:ResolveGradientTargets(sharedColors, conditionMap, "energyBar", scratch.maxBiteEnergyGradients1, "maxBite")
-						local overcapEnergyTargets = Color:ResolveGradientTargets(sharedColors, conditionMap, "energyBar", scratch.overcapEnergyGradients1, "borderOvercap")
-						local maxBiteCpTargets = Color:ResolveGradientTargets(sharedColors, conditionMap, "comboPoints", scratch.maxBiteComboPointGradients1, "maxBite")
-						local overcapCpTargets = Color:ResolveGradientTargets(sharedColors, conditionMap, "comboPoints", scratch.overcapComboPointGradients1, "borderOvercap")
-						local overcapActive = next(overcapEnergyTargets) ~= nil or next(overcapCpTargets) ~= nil
+					fillCurve, borderCurve, backgroundCurve = GetFeralGradientCurves(sharedColors, conditionMap, "energyBar", energyBarColors, maxBitePercent, specSettings.overcap)
 
-						-- Compute the overcap threshold once; Max Bite's was published above
-						local overcapPercent
-						if overcapActive then
-							local maxResource = TRB.Data.character.maxResourceUnmodified or 100
-							local thresholdValue = maxResource
-							if specSettings.overcap then
-								if specSettings.overcap.mode == "relative" then
-									thresholdValue = maxResource + (specSettings.overcap.relative or 0)
-								else
-									thresholdValue = specSettings.overcap.fixed or maxResource
-								end
-							end
-							overcapPercent = thresholdValue / maxResource
-						end
-
-						-- Process energy bar elements
-						for _, elem in ipairs(FERAL_ELEMENTS) do
-							local mbTargets = maxBiteEnergyTargets[elem]
-							local ocTargets = overcapEnergyTargets[elem]
-							local baseColor = energyBarColors[elem]
-							if type(baseColor) == "table" then
-								baseColor = baseColor.color
-							end
-							if baseColor then
-								if mbTargets and ocTargets then
-									-- Combined 3-point curve
-									local curve = BuildFeralCombinedCurve(feralCurveKeys.combinedEnergy[elem], baseColor, mbTargets.color, ocTargets.color, maxBitePercent, overcapPercent)
-									local result = UnitPowerPercent("player", displayResourceType, true, curve)
-									if elem == "bar" then
-										barColorCurveResult = result
-									elseif elem == "border" then
-										primaryNode:SetBorderColorCurve(result, Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-									else
-										primaryNode:SetBackgroundColorCurve(result)
-									end
-									energyBarColors[elem] = nil
-								elseif mbTargets then
-									local curve = Color:GetStepColorCurve(feralCurveKeys.maxBite[elem], baseColor, mbTargets.color, maxBitePercent)
-									local result = UnitPowerPercent("player", displayResourceType, true, curve)
-									if elem == "bar" then
-										barColorCurveResult = result
-									elseif elem == "border" then
-										primaryNode:SetBorderColorCurve(result, Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-									else
-										primaryNode:SetBackgroundColorCurve(result)
-									end
-									energyBarColors[elem] = nil
-								elseif ocTargets then
-									local curve = Color:BuildResourceThresholdCurve(specSettings, baseColor, ocTargets.color)
-									local result = UnitPowerPercent("player", displayResourceType, true, curve)
-									if elem == "bar" then
-										primaryNode:SetColorCurve(result)
-									elseif elem == "border" then
-										primaryNode:SetBorderColorCurve(result, Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-									else
-										primaryNode:SetBackgroundColorCurve(result)
-									end
-									energyBarColors[elem] = nil
-								end
-							end
-						end
-
-						-- Process combo point elements
-						local cpBaseColors = scratch.cpBaseColors1
-						wipe(cpBaseColors)
-						cpBaseColors.bar = specSettings.colors.comboPoints.base
-						cpBaseColors.border = specSettings.colors.comboPoints.border.color
-						cpBaseColors.background = specSettings.colors.comboPoints.background.color
-						for _, elem in ipairs(FERAL_ELEMENTS) do
-							local mbTargets = maxBiteCpTargets[elem]
-							local ocTargets = overcapCpTargets[elem]
-							local cpBase = cpBaseColors[elem]
-							if type(cpBase) == "table" then
-								cpBase = cpBase.color
-							end
-							local curve = nil
-							if mbTargets and ocTargets then
-								curve = BuildFeralCombinedCurve(feralCurveKeys.combinedCp[elem], cpBase, mbTargets.color, ocTargets.color, maxBitePercent, overcapPercent)
-							elseif mbTargets then
-								curve = Color:GetStepColorCurve(feralCurveKeys.maxBiteCp[elem], cpBase, mbTargets.color, maxBitePercent)
-							elseif ocTargets then
-								curve = Color:BuildResourceThresholdCurve(specSettings, cpBase, ocTargets.color)
-							end
-							if curve then
-								comboPointColors[feralCurveKeys.result[elem]] = UnitPowerPercent("player", displayResourceType, true, curve)
-								-- Keep the border's source curve so end caps can derive their companion curve at apply time
-								if elem == "border" then
-									comboPointColors.borderCurveSource = curve
-									comboPointColors.borderCurvePowerType = displayResourceType
-								end
-							end
-						end
-					end
-
-					-- Read final colors from the color map
-					barColor = energyBarColors.bar
-					barBorderColor = energyBarColors.border
-					barBackgroundColor = energyBarColors.background
+					local cpBaseColors = scratch.cpBaseColors1
+					cpBaseColors.bar = specSettings.colors.comboPoints.base
+					cpBaseColors.border = specSettings.colors.comboPoints.border.color
+					cpBaseColors.background = specSettings.colors.comboPoints.background.color
+					cpFillCurve, cpBorderCurve, cpBackgroundCurve = GetFeralGradientCurves(sharedColors, conditionMap, "comboPoints", cpBaseColors, maxBitePercent, specSettings.overcap)
 
 					Bar:ClearPrimaryPulse(barGroups)
-
-					-- Apply colors (nil means gradient already applied)
-					if barBorderColor then
-						primaryNode:SetBorderColor(barBorderColor)
-					end
 				end
 
-				if barColorCurveResult ~= nil then
-					primaryNode:SetColorCurve(barColorCurveResult)
-				elseif barColor then
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-				if barBackgroundColor then
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Bar:PaintCurvedNode(primaryNode, "energyBar", primaryColors.bar, primaryColors.border, primaryColors.background, fillCurve, borderCurve, backgroundCurve, displayResourceType)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -2739,13 +2540,9 @@ local function UpdateResourceBar()
 			-- Visibility check reads from specCache so the "Use global settings" toggle is honored.
 			if (currentForm == "cat" or displaySpecId == 2) and IsFormBarVisible(formSpecCacheSettings, "secondary") then
 				refreshText = true
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(specSettings.colors.comboPoints.background.color, true)
+				local cpBackgroundColor = (comboPointOverrides and comboPointOverrides.background) or specSettings.colors.comboPoints.background.color
 				local berserkTotalCps = snapshots[spells.berserk.id].attributes.ticks
 				local berserkNextTick = snapshots[spells.berserk.id].attributes.tickRate - snapshots[spells.berserk.id].attributes.untilNextTick
-
-				if comboPointOverrides and comboPointOverrides.background then
-					cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(comboPointOverrides.background, true)
-				end
 
 				local barOverrideActive = comboPointOverrides and comboPointOverrides.bar
 				local regeneratingColor = specSettings.colors.comboPoints.regenerating
@@ -2754,9 +2551,6 @@ local function UpdateResourceBar()
 				for x = 1, TRB.Data.character.maxResource2 do
 					local cpBorderColor = (comboPointOverrides and comboPointOverrides.border) or specSettings.colors.comboPoints.border.color
 					local cpColor = barOverrideActive or specSettings.colors.comboPoints.base
-					local cpBR = cpBackgroundRed
-					local cpBG = cpBackgroundGreen
-					local cpBB = cpBackgroundBlue
 
 					if barGroups and barGroups.secondary then
 						local cpNode = barGroups.secondary:GetNode(x)
@@ -2789,27 +2583,7 @@ local function UpdateResourceBar()
 								end
 							end
 							
-							-- Apply bar color: use curve override if available, otherwise flat color
-							if comboPointOverrides and comboPointOverrides.barCurve then
-								cpNode:SetColorCurve(comboPointOverrides.barCurve)
-							else
-								TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-							end
-
-							-- Apply background: use curve override if available, otherwise flat color
-							if comboPointOverrides and comboPointOverrides.backgroundCurve then
-								cpNode:SetBackgroundColorCurve(comboPointOverrides.backgroundCurve)
-							else
-								cpNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-							end
-
-							-- Apply border: use curve override if available, otherwise flat color
-							if comboPointOverrides and comboPointOverrides.borderCurve then
-								cpNode:SetBorderColorCurve(comboPointOverrides.borderCurve, Color:EvaluateEndCapCurve(cpNode, comboPointOverrides.borderCurveSource, comboPointOverrides.borderCurvePowerType))
-							else
-								cpNode:SetBorderColor(cpBorderColor)
-							end
-							Bar:ApplyNodeIndicators(cpNode, "comboPoints")
+							Bar:PaintCurvedNode(cpNode, "comboPoints", cpColor, cpBorderColor, cpBackgroundColor, cpFillCurve, cpBorderCurve, cpBackgroundCurve, displayResourceType)
 						end
 					end
 				end
@@ -2871,7 +2645,6 @@ local function UpdateResourceBar()
 
 			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local berserkActive = snapshots[spells.berserk.id].buff.isActive or snapshots[spells.incarnationGuardianOfUrsoc.id].buff.isActive
 
@@ -2896,7 +2669,7 @@ local function UpdateResourceBar()
 
 			-- Apply flat indicator colors (priority order, last writer wins)
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.guardian, spells, talents)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then
@@ -2905,56 +2678,21 @@ local function UpdateResourceBar()
 				-- Set min/max before setting value to ensure correct scaling
 				primaryNode:SetMinMax(0, maxPrimaryBarResourceUnnormalized)
 				Bar:SetBarNodeValue(specCacheSettings, "resource", primaryNode, currentResource, maxPrimaryBarResourceUnnormalized)
-				Bar:ApplyNodeIndicators(primaryNode, "rageBar")
 
+				local fillCurve, borderCurve, backgroundCurve
 				if displaySpecId ~= TRB.Data.character.specId then
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
-					rageBarColors.bar, rageBarColors.border, rageBarColors.background = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, rageBarColors.bar, rageBarColors.border, rageBarColors.background)
+					fillCurve, borderCurve, backgroundCurve = GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxResource, rageBarColors)
 				else
 					thresholdBar:Set(primaryNode, maxPrimaryBarResource, displayResourceType)
 					thresholdState:Refresh(specCacheSettings)
 					thresholdData:Refresh(talents)
 					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Druid.GuardianSpells.thresholdSnowflakes)
+					fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("rageBar"), rageBarColors, specSettings.overcap)
 				end
-
-				-- Apply gradient indicators
-				local rageGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "rageBar", scratch.rageGradients1)
-				if rageGradients.border then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, rageBarColors.border, rageGradients.border.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetBorderColorCurve(result, Color:EvaluateEndCapCurve(primaryNode, curve, displayResourceType))
-					rageBarColors.border = nil
-				end
-				if rageGradients.bar then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, rageBarColors.bar, rageGradients.bar.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetColorCurve(result)
-					rageBarColors.bar = nil
-				end
-				if rageGradients.background then
-					local curve = Color:BuildResourceThresholdCurve(specSettings, rageBarColors.background, rageGradients.background.color)
-					local result = UnitPowerPercent("player", displayResourceType, true, curve)
-					primaryNode:SetBackgroundColorCurve(result)
-					rageBarColors.background = nil
-				end
-
-				-- Read final colors
-				barColor = rageBarColors.bar
-				barBorderColor = rageBarColors.border
-				barBackgroundColor = rageBarColors.background
 
 				Bar:ClearPrimaryPulse(barGroups)
-
-				-- Apply colors (nil means gradient already applied)
-				if barBorderColor then
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if barColor then
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-				if barBackgroundColor then
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Bar:PaintCurvedNode(primaryNode, "rageBar", rageBarColors.bar, rageBarColors.border, rageBarColors.background, fillCurve, borderCurve, backgroundCurve, displayResourceType)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -3001,7 +2739,6 @@ local function UpdateResourceBar()
 
 			local barBackgroundColor = specSettings.colors.bar.background.color
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local clearcastingActive = snapshotData.attributes.clearcastingActive
 
@@ -3026,7 +2763,7 @@ local function UpdateResourceBar()
 
 			-- Apply flat indicator colors (priority order, last writer wins)
 			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.restoration, spells, talents)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
 			comboPointOverrides = comboPointColors
 
 			if IsFormBarVisible(formSpecCacheSettings, "primary") then
@@ -3035,32 +2772,23 @@ local function UpdateResourceBar()
 				-- Set min/max before setting value to ensure correct scaling
 				primaryNode:SetMinMax(0, maxPrimaryBarResourceUnnormalized)
 				Bar:SetBarNodeValue(specCacheSettings, "resource", primaryNode, currentResource, maxPrimaryBarResourceUnnormalized)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
+
+				local primaryColors = manaBarColors
+				local fillCurve, borderCurve
 
 				-- Use simple colors when in non-native form
 				if displaySpecId ~= TRB.Data.character.specId then
-					barColor = formSpecSettings.colors.bar.base
+					primaryColors = scratch.formBarColors1
+					primaryColors.bar = formSpecSettings.colors.bar.base
+					primaryColors.border = barBorderColor
+					-- Keeps the background Restoration's own form painted.
+					primaryColors.background = false
 					ConstructPrimaryGeneric(formSpecCacheSettings, primaryNode, displayResourceType, maxPrimaryBarResource, curveMaxResource)
-					barColor, barBorderColor = ApplyFormOvercap(primaryNode, formSpecSettings, displaySpecId, displayResourceType, curveMaxResource, barColor, barBorderColor, nil)
-				else
-					-- Read final colors
-					barColor = manaBarColors.bar
-					barBorderColor = manaBarColors.border
-					barBackgroundColor = manaBarColors.background
-
-					if barBackgroundColor then
-						primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-					end
+					fillCurve, borderCurve = GetFormOvercapCurves(formSpecSettings, displaySpecId, curveMaxResource, primaryColors)
 				end
 
 				Bar:ClearPrimaryPulse(barGroups)
-
-				if barBorderColor then
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if barColor then
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
+				Bar:PaintCurvedNode(primaryNode, "manaBar", primaryColors.bar, primaryColors.border, primaryColors.background, fillCurve, borderCurve, nil, displayResourceType)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
@@ -3079,15 +2807,6 @@ local function UpdateResourceBar()
 
 	-- Every spec holds combo points in Cat Form, and Feral's settings own their cues for all four.
 	TRB.Functions.AudioCues:UpdateCounter(classSettings.feral, snapshotData, "comboPoints", snapshotData.attributes.resource2, "druid_feral")
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
-	end
 end
 
 local function SwitchSpec()
@@ -3200,7 +2919,7 @@ local function SwitchSpec()
 		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
 
 		TRB.Functions.RefreshLookupData = RefreshLookupData_Unified
-		Bar:UpdateSanityCheckValues(specCache.druid_guardian)
+		Bar:UpdateSanityCheckValues(specCache.druid_guardian.settings)
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#berserk"] = spells.berserk.icon
@@ -3228,7 +2947,7 @@ local function SwitchSpec()
 		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
 
 		TRB.Functions.RefreshLookupData = RefreshLookupData_Unified
-		Bar:UpdateSanityCheckValues(specCache.druid_restoration)
+		Bar:UpdateSanityCheckValues(specCache.druid_restoration.settings)
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#efflorescence"] = spells.efflorescence.icon

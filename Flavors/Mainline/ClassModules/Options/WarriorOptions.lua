@@ -1154,8 +1154,6 @@ local function ArmsConstructThresholdListPanel(parent)
 	local controls = interfaceSettingsFrame.controls.warrior_arms
 	local yCoord = 5
 
-	controls.colors.threshold = {}
-
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 1, 1, yCoord, {
 		barTargetLabels = {
 			primary = L["ResourceRage"],
@@ -1626,8 +1624,6 @@ local function FuryConstructThresholdListPanel(parent)
 	local controls = interfaceSettingsFrame.controls.warrior_fury
 	local yCoord = 5
 
-	controls.colors.threshold = {}
-
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 1, 2, yCoord, {
 		barTargetLabels = {
 			primary = L["ResourceRage"],
@@ -2072,8 +2068,6 @@ local function ProtectionConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.warrior_protection
 	local yCoord = 5
-
-	controls.colors.threshold = {}
 
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 1, 3, yCoord, {
 		barTargetLabels = {

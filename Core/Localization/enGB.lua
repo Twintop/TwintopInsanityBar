@@ -71,8 +71,6 @@ if locale == "enGB" then
     L["RogueAssassinationThresholdSliceAndDiceTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Slice and Dice. If you do not have any combo points, will be coloured as 'unusable'."
     L["RogueAssassinationThresholdRuptureTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Rupture. If you do not have any combo points, will be coloured as 'unusable'."
     L["RogueAssassinationThresholdDeathFromAboveTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Death From Above. If on cooldown or if you do not have any combo points, will be coloured as 'unusable'."
-    L["RogueOutlawColorPickerRollTheBonesHold"] = "Border colour when you should not use Roll the Bones (keep current rolls)"
-    L["RogueOutlawColorPickerRollTheBonesUse"] = "Border colour when you should use Roll the Bones (not up or should reroll)"
     L["RogueOutlawThresholdBetweenTheEyesTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Between the Eyes. If you do not have any combo points, will be coloured as 'unusable'."
     L["RogueOutlawThresholdDispatchTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Dispatch. If you do not have any combo points, will be coloured as 'unusable'."
     L["RogueOutlawThresholdKidneyShotTooltip"] = "This will show the vertical line on the bar denoting how much Energy is required to use Kidney Shot. Only visible when in Stealth or usable via Sepsis or Subterfuge. If on cooldown or if you do not have any combo points, will be coloured as 'unusable'."
@@ -585,4 +583,9 @@ if locale == "enGB" then
 	L["ForeverPriestIndicatorDarkInspirationTooltip"] = "Changes to this colour while Dark Inspiration is active, from your Mind Blast or fully channelled Mind Flay until its time runs out."
 	L["PriestHolyIndicatorEpiphanyTooltip"] = "Changes to this colour while Epiphany is active, from its proc until you cast Prayer of Mending or its time runs out."
 	L["ForeverPriestIndicatorShadowformTooltip"] = "Changes to this colour while you are in Shadowform."
+	L["RogueOutlawIndicatorRollTheBonesEndTooltip"] = "Changes to this colour when your current Roll the Bones buff is ending in the next X GCDs or fixed length of time. Select which to use from the options below."
+	L["RogueOutlawIndicatorJackpotTooltip"] = "Changes to this colour while Roll the Bones' Jackpot is active."
+	L["RogueOutlawIndicatorTripleThreatTooltip"] = "Changes to this colour while Roll the Bones' Triple Threat is active."
+	L["RogueOutlawIndicatorDoubleTroubleTooltip"] = "Changes to this colour while Roll the Bones' Double Trouble is active."
+	L["RogueOutlawIndicatorOneOfAKindTooltip"] = "Changes to this colour while Roll the Bones' One of a Kind is active."
 end

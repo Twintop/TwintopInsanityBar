@@ -3,8 +3,8 @@
 	Runs the harness's check drivers for every flavor and fails on any FAIL or error.
 
 .DESCRIPTION
-	options-tabs builds every options tab for every class and runs the Textures tab, Color Indicator target menu, and bar
-	picker section checks; it runs once per flavor.
+	options-tabs builds every options tab for every class and runs the Textures tab, Color Indicator target menu, bar
+	picker section, and bar text variable category checks; it runs once per flavor.
 	media-pickup checks that fonts, textures, and sounds that aren't loaded draw the default and are picked up live;
 	it runs once per class.
 	colors checks color conversion, color curves, class colors, and VertexColor animations; it runs once per flavor.
@@ -19,8 +19,8 @@
 	enable prompt defaults; it runs once per class. preview-mode checks Preview Mode: which bars show, Bar Text Area names,
 	drag saves, Edit Mode locks, and what ends it; it runs once per class. indicator-copies checks built-in Color Indicator copies and deletions in settings, the options, and every
 	specialization's render; it runs once per class. indicator-modifiers checks Not Active, Only In Combat, gradient Border Glows, and the Edit menu's Change Source in
-	resolution, the options, and every specialization's render; it runs once per class. bartext-conformance checks that the bar text engine renders exactly what
-	the legacy resolver does, and skips only when nothing it shows changed; it runs once per class. inner-fire checks the Forever, Classic, and TBC
+	resolution, the options, and every specialization's render, and that no specialization's render asks another's talents; it runs once per class. bartext-conformance checks that the bar text engine, and a whole
+	bar text pass, renders exactly what the legacy resolver does, and skips only when nothing it shows changed; it runs once per class. inner-fire checks the Forever, Classic, and TBC
 	Priest's Inner Fire charges, timer, bar text, and Color Indicator, and Forever's diagnostic; it runs once per class. dark-inspiration checks the
 	Forever Priest's Dark Inspiration: its talent gate, Mind Blast and full Mind Flay channels, the aura sync, bar text, and its Color Indicator,
 	which starts deleted; it runs once per class. shadowform checks the Forever, Classic, and TBC Priest's Shadowform: its buff following
@@ -41,15 +41,18 @@
 	timer-precision checks Timer Precision's decimals, m:ss, and duration object times matching plain ones; it runs once
 	per flavor.
 	bartext-display-list checks that a bar text pass draws exactly the enabled entries on showing bars through enable
-	toggles, moves, added, reordered, and replaced entries, a reset frame cache, and bars hiding, showing, and fading; it
-	runs once per flavor.
+	toggles, moves, added, reordered, and replaced entries, a reset frame cache, edited colors and width limits, Preview
+	Mode, and bars, nodes, icons, and refilling charges hiding, showing, and fading; it runs once per flavor.
 	bartext-refresh checks that the shared bar text refreshers, which skip what no enabled entry shows, write a stat, a
 	health or pet value, an idle timer bar's zero, and a cast's values the moment an entry shows them or the lookup tables
-	are replaced; it runs once per flavor.
+	are replaced, that speed and combat time follow each change, that the resource's strings are built once after each power
+	event, and that an idle pass refreshes only while a cast, timer, fade, totem, or Skyriding bar runs and once more as it
+	ends; it runs once per flavor.
 	mounted-conditions checks the Mounted visibility conditions in the Live probe's states and TBC's, and that the Steady Flight
 	split evaluates exactly as before, runs once per save, splits old imports, and keeps presets linked; it runs once per flavor.
 	spell-usable checks that spells sharing an ID share one usability read, that a threshold line reads usability only
-	when a rule asks, and that neither loses the one-second floor or the bar text repaint; it runs once per flavor.
+	when a rule asks, that neither loses the one-second floor or the bar text repaint, and that a cost is read once; it
+	runs once per flavor.
 	finisher-lines checks that a combo point finisher's threshold line is Under with combo points but too little power,
 	and Unusable only with none, on every specialization that has one; it runs once per class.
 	shatter-charges checks the Live Frost Mage Shatter bar's Ice Lance charges: nodes by Polished Focus, the full charge and
@@ -57,26 +60,60 @@
 	prayer-of-mending checks the Live Holy Priest's Prayer of Mending charges and Epiphany: the hand count, its hasted recharge
 	and corrections, Epiphany's glow, refresh, and free cast, bar text, the audio cue, the Color Indicator, which starts
 	deleted, and /trb mending; it runs once per class.
+	roll-the-bones checks the Live Outlaw Rogue's Roll the Bones Color Indicators: a row per outcome, the Ending row, and
+	their defaults, and the audio cue each roll plays; it runs once per class.
 	indicator-text checks Color Indicator text targets: resolution in list order, Not Active, the bar text repaint, every
 	specialization's runtime painting them, and the target menu's Text section; it runs once per class.
 	indicator-timer-bars checks the Timer Bars as Color Indicator targets: which bars a class's rows list and under which
 	title, a met row's colors resolving per bar, and the GCD bar painting them in place of its own; it runs once per class.
 	threshold-line-plans checks that a threshold line, which keeps what it reads from its own settings, follows a redraw,
 	an edit with the options window open or opened and closed, a replaced entry, and a line rebuilt on another frame, keeps
-	drawing from before an edit with the window closed until then, and reads shared settings on every pass; it runs once
-	per flavor.
-	threshold-line-skip checks that a spell threshold line redraws on the pass anything its draw reads changes (its rule
-	result, cost, bar, icon, range, target, cooldown, own settings, or a shared setting) and on no other pass; it runs
-	once per flavor.
+	drawing from before an edit with the window closed until then, and reads shared settings again on an edit or a redraw;
+	it runs once per flavor.
+	threshold-line-skip checks that a spell threshold line redraws on the pass its rule result, cost, bar, range, target,
+	or cooldown changes, or an edit or newly learned lines may have changed it, and on no other pass, that a curve-colored
+	line keeps its own colors, Hide, and icon choices out of range, and that a node lists the lines it can draw whenever
+	that changes; it runs once per flavor.
+	threshold-holds checks that a spell threshold line's rules run on the pass after anything they read changes and on no
+	other, that a rule a specialization calls steady reads nothing else, and that on every specialization's real update
+	running every rule again changes nothing on screen; it runs once per class.
+	custom-line-skip checks that a custom threshold line draws on the pass anything its draw reads changes, that a resource
+	or health event alone only asks for its color again, that a pass reads its bar again only once something it follows
+	changed, and that a line left alone had nothing left to write; it runs once per flavor.
 	indicator-pass-skip checks that a Color Indicator pass resolves again whenever what it resolves from changed, and
 	that a pass where nothing did still hands the caller its bar colors; it runs once per flavor.
+	node-paint checks that a bar node is painted on the pass after anything its paint reads, or anything else that writes to
+	it, changes, that a casting overlay is drawn the same way, and that on every specialization's real update a node left
+	alone had nothing left to paint; it runs once per class.
+	bar-holds checks that a bar of several nodes is drawn on the pass after anything it is drawn from, or anything else that
+	writes to it, changes, and that on every specialization's real update drawing the bars it left alone changes nothing;
+	it runs once per class.
+	castbar-frames checks that a cast bar's frames between two ticks do nothing, that its ticks write only what changed, and
+	that a hidden or rebuilt bar, a stop that never came, a crafting run that stopped, an empower's next stage, and another
+	cast don't wait for one; it runs once per class.
+	update-tick checks what the shared update tick runs and when: its interval, the latency refresh, one read of the options
+	windows a tick, and that the visibility pass, audio counters, Buff Alerts, and tracked buffs it leaves alone had nothing
+	to do; it runs once per flavor.
+	visibility-holds checks which visibility passes keep what the bars came to when only a bar that renders itself, such as the
+	cast bar, showed or hid, that anything else a pass reads, or a class does to its own bars, gets a full one, that a kept
+	pass leaves the screen as a full one would, and that a pass looks at bar text again and starts the scripts of the timer
+	and Skyriding bars exactly when it has to; it runs once per class.
+	buff-rest checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone
+	never differs from resetting it on every read; it runs once per flavor.
+	secret-counts checks that a custom threshold line on a bar whose count the client keeps secret in combat, and its icon,
+	look the same in combat and out of it, which bars show such a count, and that Vengeance's saved Soul Fragments lines
+	keep the color they had in combat; it runs once per class.
+	old-settings checks that settings from old versions go through every migration without an error and keep their values; it
+	runs once per flavor.
+	failed-load checks that an error while the settings load costs none of them: nothing runs after it, the logout gives the
+	client the save back with every setting, and the next login has them again; it runs once per class.
 	See build\harness\README.md.
 
 .PARAMETER Lua
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, indicator-pass-skip). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -136,11 +173,23 @@ $drivers = @(
 	[pscustomobject]@{ Name = "finisher-lines"; EveryClass = $true },
 	[pscustomobject]@{ Name = "shatter-charges"; EveryClass = $true },
 	[pscustomobject]@{ Name = "prayer-of-mending"; EveryClass = $true },
+	[pscustomobject]@{ Name = "roll-the-bones"; EveryClass = $true },
 	[pscustomobject]@{ Name = "indicator-text"; EveryClass = $true },
 	[pscustomobject]@{ Name = "indicator-timer-bars"; EveryClass = $true },
 	[pscustomobject]@{ Name = "threshold-line-plans"; EveryClass = $false },
 	[pscustomobject]@{ Name = "threshold-line-skip"; EveryClass = $false },
-	[pscustomobject]@{ Name = "indicator-pass-skip"; EveryClass = $false }
+	[pscustomobject]@{ Name = "threshold-holds"; EveryClass = $true },
+	[pscustomobject]@{ Name = "custom-line-skip"; EveryClass = $false },
+	[pscustomobject]@{ Name = "indicator-pass-skip"; EveryClass = $false },
+	[pscustomobject]@{ Name = "node-paint"; EveryClass = $true },
+	[pscustomobject]@{ Name = "bar-holds"; EveryClass = $true },
+	[pscustomobject]@{ Name = "castbar-frames"; EveryClass = $true },
+	[pscustomobject]@{ Name = "update-tick"; EveryClass = $false },
+	[pscustomobject]@{ Name = "visibility-holds"; EveryClass = $true },
+	[pscustomobject]@{ Name = "buff-rest"; EveryClass = $false },
+	[pscustomobject]@{ Name = "secret-counts"; EveryClass = $true },
+	[pscustomobject]@{ Name = "old-settings"; EveryClass = $false },
+	[pscustomobject]@{ Name = "failed-load"; EveryClass = $true }
 )
 $known = $drivers | ForEach-Object { $_.Name }
 if ($Driver -ne "" -and $known -notcontains $Driver) {

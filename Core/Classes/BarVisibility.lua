@@ -233,16 +233,19 @@ TRB.Functions.BarVisibility.dirtyToken = 0
 TRB.Functions.BarVisibility.lastAppliedToken = -1
 -- When true, at least one bar is mid-fade and needs per-tick interpolation.
 TRB.Functions.BarVisibility.fading = false
+-- When true, the last pass is still on screen with nothing marked since, so the next one has nothing to do.
+TRB.Functions.BarVisibility.settled = false
 -- When true, at least one bar has a resource/health threshold curve active.
 -- Character.lua checks this to MarkCurveDirty on resource/health changes.
 TRB.Functions.BarVisibility.hasResourceCurve = false
 -- When true, a resource/health value moved since the last pass; NeedsFullPass decides whether re-applying
 -- the recorded curve alphas covers it.
 TRB.Functions.BarVisibility.curveDirty = false
--- The entries the last full pass handed to the curve, so a value change can re-apply just their alphas.
--- valid is false until a full pass records it, and after any pass that doesn't.
-TRB.Functions.BarVisibility.curveReplay = { count = 0, valid = false, settings = nil, barGroups = nil }
--- Inputs NewFromGameState reads live that no event marks dirty, as the last full pass saw them.
+-- When true, a self-driven bar showed or hid since the last pass; ProcessBars decides whether its entries can stand.
+TRB.Functions.BarVisibility.selfDrivenDirty = false
+-- What the last full pass handed to the curve and, in entriesShowing, whether it left an entry showing; nil once that may be out of date.
+TRB.Functions.BarVisibility.curveReplay = { count = 0, valid = false, settings = nil, barGroups = nil, entriesShowing = nil }
+-- Inputs NewFromGameState reads live that no event marks dirty, as the last full or kept pass saw them.
 TRB.Functions.BarVisibility.curveRecheck = {}
 
 ---One of the specialization's own Use Global flags, which a bar that has never chosen for itself follows.
@@ -620,6 +623,9 @@ local entryPool = {}
 local pooledContext = setmetatable({}, TRB.Classes.BarVisibilityContext)
 local pooledContextFilled = false
 local recheckScratch = {}
+-- The context and the entries the last full pass read.
+local seenContext = {}
+local seenEntries = { count = 0 }
 
 ---Returns the shared entry list, emptied, for one HideResourceBar pass. Its entries are only valid until the next call.
 ---@return TRB.Classes.BarVisibilityEntry[]
@@ -661,7 +667,7 @@ end
 ---@return TRB.Classes.BarVisibilityContext
 function TRB.Functions.BarVisibility:GetGameStateContext(force)
 	-- A fade-only pass reads nothing from the context but force.
-	if not force and pooledContextFilled and self.dirtyToken == self.lastAppliedToken then
+	if not force and pooledContextFilled and not self.selfDrivenDirty and self.dirtyToken == self.lastAppliedToken then
 		pooledContext.force = false
 		return pooledContext
 	end
@@ -683,11 +689,63 @@ local function ReadUneventedInputs(into)
 	into.isWarMode = C_PvP.IsWarModeDesired() == true
 end
 
----@return boolean # Whether every unevented input still reads as the last full pass saw it
+---@return boolean # Whether every unevented input still reads as the last full or kept pass saw it
 local function UneventedInputsUnchanged(recorded)
 	ReadUneventedInputs(recheckScratch)
 	for key, value in pairs(recheckScratch) do
 		if recorded[key] ~= value then
+			return false
+		end
+	end
+	return true
+end
+
+---Copies what a full pass read and how it left its bars, for InputsUnchanged.
+---@param context TRB.Classes.BarVisibilityContext
+---@param entries TRB.Classes.BarVisibilityEntry[]
+local function RecordInputs(context, entries)
+	for key, value in pairs(context) do
+		seenContext[key] = value
+	end
+	seenEntries.count = #entries
+	seenEntries.editEpoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	for i = 1, #entries do
+		local entry, seen = entries[i], seenEntries[i]
+		if seen == nil then
+			seen = {}
+			seenEntries[i] = seen
+		end
+		seen.barGroup, seen.visibilitySettings, seen.enabled = entry.barGroup, entry.visibilitySettings, entry.enabled
+		seen.showNodesCount, seen.setMaxNodes, seen.isActive = entry.showNodesCount, entry.setMaxNodes, entry.isActive
+		local barGroup = entry.barGroup
+		if barGroup ~= nil then
+			seen.isVisible, seen.currentAlpha, seen.layoutVersion = barGroup.isVisible, barGroup.currentAlpha, barGroup.layoutVersion
+		end
+	end
+end
+
+---@param context TRB.Classes.BarVisibilityContext
+---@param entries TRB.Classes.BarVisibilityEntry[]
+---@return boolean # Whether a pass would read just what the last recorded one did, with its bars as that one left them
+local function InputsUnchanged(context, entries)
+	if #entries ~= seenEntries.count or seenEntries.editEpoch ~= (TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()) then
+		return false
+	end
+	for key, value in pairs(context) do
+		if seenContext[key] ~= value then
+			return false
+		end
+	end
+	for i = 1, #entries do
+		local entry, seen = entries[i], seenEntries[i]
+		local barGroup = entry.barGroup
+		if seen.barGroup ~= barGroup or seen.visibilitySettings ~= entry.visibilitySettings or seen.enabled ~= entry.enabled
+			or seen.showNodesCount ~= entry.showNodesCount or seen.setMaxNodes ~= entry.setMaxNodes or seen.isActive ~= entry.isActive then
+			return false
+		end
+		-- A class's character check shows, hides, or sizes some of its bars itself.
+		if barGroup ~= nil and (seen.isVisible ~= barGroup.isVisible or seen.currentAlpha ~= barGroup.currentAlpha
+			or seen.layoutVersion ~= barGroup.layoutVersion) then
 			return false
 		end
 	end
@@ -737,6 +795,7 @@ end
 ---  per-bar visibility settings, talent gates, maxResource2.
 function TRB.Functions.BarVisibility:MarkDirty()
 	self.dirtyToken = self.dirtyToken + 1
+	self.settled = false
 end
 
 ---Returns true if a re-evaluation is needed (inputs have changed since last ProcessBars).
@@ -756,6 +815,7 @@ end
 function TRB.Functions.BarVisibility:MarkClean()
 	self.lastAppliedToken = self.dirtyToken
 	self.curveDirty = false
+	self.selfDrivenDirty = false
 end
 
 ---Marks that a resource or health value a threshold curve may read has changed. Unlike MarkDirty, the
@@ -767,13 +827,41 @@ function TRB.Functions.BarVisibility:MarkCurveDirty()
 		return
 	end
 	self.curveDirty = true
+	self.settled = false
 end
 
----The HideResourceBar gate: true when a full ProcessBars pass is needed. A value change alone re-applies
----the recorded curve alphas instead; anything else gets the full pass a curve change always forced.
+---Marks that a bar that renders itself showed or hid as its cast or timer started or ended. No condition reads those, so
+---unlike after MarkDirty, the next pass keeps what the entries came to when nothing they read has changed.
+function TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
+	-- Edit Mode and Preview Mode show these bars as entries.
+	if TRB.Functions.EditMode:IsShowingAllBars() then
+		self:MarkDirty()
+		return
+	end
+	self.selfDrivenDirty = true
+	self.settled = false
+end
+
+---Has Bar:HideResourceBar look again without marking anything, for what it reads itself: a render transition, or every
+---bar being placed.
+function TRB.Functions.BarVisibility:Unsettle()
+	self.settled = false
+end
+
+---Records whether the pass that just ran left nothing to fade or apply, so Bar:HideResourceBar has nothing to do until
+---the next mark.
+function TRB.Functions.BarVisibility:Settle()
+	self.settled = not self.fading and not self.curveDirty and not self.selfDrivenDirty and self.dirtyToken == self.lastAppliedToken
+end
+
+---The HideResourceBar gate: true when ProcessBars has to run. A value change alone re-applies the recorded curve alphas
+---instead, a self-driven bar's mark is left to ProcessBars, and anything else gets a full pass.
 ---@param force boolean|nil # If true, always returns true
 ---@return boolean
 function TRB.Functions.BarVisibility:NeedsFullPass(force)
+	if self.selfDrivenDirty then
+		return true
+	end
 	if self.curveDirty then
 		self.curveDirty = false
 		if not force and not self.fading and self.dirtyToken == self.lastAppliedToken
@@ -832,6 +920,18 @@ function TRB.Functions.BarVisibility:ReplayCurves()
 		ApplyCurveAlpha(item.barGroup, item.visibilitySettings, replay.settings, item.barGroup.currentAlpha)
 	end
 	return true
+end
+
+---Whether what the entries came to in the last full pass stands, with their curves applied again if so: nothing is marked
+---or fading, and this pass was handed what that one was.
+---@param context TRB.Classes.BarVisibilityContext
+---@param entries TRB.Classes.BarVisibilityEntry[]
+---@param settings table?
+---@return boolean # false, having applied nothing, when only a full pass will do
+function TRB.Functions.BarVisibility:KeepEntries(context, entries, settings)
+	local replay = self.curveReplay
+	return replay.entriesShowing ~= nil and not self.fading and self.dirtyToken == self.lastAppliedToken
+		and replay.settings == settings and InputsUnchanged(context, entries) and self:ReplayCurves()
 end
 
 ---Discards the applied show/alpha state of every bar group so the next ProcessBars pass
@@ -1281,6 +1381,60 @@ function TRB.Functions.BarVisibility:EvaluateVisibilityCurve(visSettings, settin
 	return nil
 end
 
+---Finishes a pass once its entries are settled: counts the bars that render themselves, restarts their idle displays, and
+---shows or hides the bar text.
+---@param anyShowing boolean # Whether any entry is showing
+---@param snapshotData TRB.Classes.SnapshotData
+---@param barTextSettings table?
+---@return boolean # Whether any bar is showing (isTracking value)
+local function FinishPass(anyShowing, snapshotData, barTextSettings)
+	-- Not a ProcessBars entry, but isTracking gates the bar text its anchored entries render through, so it
+	-- counts as showing for as long as it is on screen -- IsActive() blanks that text through every fade-out.
+	if not anyShowing and (TRB.Functions.Castbar:IsRendering() or TRB.Functions.PetCastbar:IsRendering()) then
+		anyShowing = true
+	end
+	-- Same for the target/focus cast bars.
+	if not anyShowing and TRB.Functions.TargetCastbar:IsRendering() then
+		anyShowing = true
+	end
+	-- Other Bars count while on screen, running or resting: they often show when nothing else does.
+	if not anyShowing and TRB.Functions.OtherBars:IsRendering() then
+		anyShowing = true
+	end
+	-- Skyriding bars too, which mostly show while every other bar is hidden by a mounted condition.
+	if not anyShowing and TRB.Functions.Skyriding:IsRendering() then
+		anyShowing = true
+	end
+
+	-- Kick the castbar's idle display (Always Show / non-zero inactive alpha) when no cast is active:
+	-- its self-driven updater stops while idle-hidden, so this is what restarts it after settings
+	-- changes, spec swaps, or reconstructions.
+	local displaySettings = TRB.Functions.Class:GetActiveDisplaySettings()
+	TRB.Functions.Castbar:EnsureIdleState(displaySettings)
+	TRB.Functions.PetCastbar:EnsureIdleState(displaySettings)
+	TRB.Functions.OtherBars:EnsureIdleState(displaySettings)
+	TRB.Functions.Skyriding:EnsureIdleState(displaySettings)
+
+	-- Detect hidden→visible transition: when the bar was not tracking but is now
+	-- showing, fully invalidate the lookup memoization cache so that every
+	-- variable is recomputed on the next RefreshLookupData pass.
+	local wasTracking = snapshotData.attributes.isTracking
+	snapshotData.attributes.isTracking = anyShowing
+	if anyShowing and not wasTracking then
+		TRB.Functions.BarText:InvalidateLookupMemoization()
+		TRB.Data.barTextVisibilityRefreshNeeded = true
+	elseif wasTracking and not anyShowing then
+		TRB.Functions.Color:ClearResolvedText()
+	end
+
+	if anyShowing and barTextSettings ~= nil then
+		TRB.Functions.BarText:Show(barTextSettings)
+	else
+		TRB.Functions.BarText:Hide(barTextSettings)
+	end
+	return anyShowing
+end
+
 ---Evaluates and applies visibility for all bar entries. Sets isTracking and controls BarText.
 ---Uses alpha-based visibility with fade interpolation instead of binary Show/Hide.
 ---For entries with a resource/health threshold curve, the secret alpha from the curve
@@ -1298,6 +1452,17 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 		TRB.Functions.CustomBars:AppendVisibilityEntries(entries, TRB.Frames.barGroups)
 	end
 
+	local curveReplay = self.curveReplay
+	if self.selfDrivenDirty then
+		if self:KeepEntries(context, entries, settings) then
+			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+			ReadUneventedInputs(self.curveRecheck)
+			self:MarkClean()
+			return isShowing
+		end
+		self:MarkDirty()
+	end
+
 	local anyShowing = false
 	local anyFading = false
 	local anyEntryHasCurve = false
@@ -1305,8 +1470,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	local isRenderTransition = TRB.Functions.Bar:IsRenderTransitionActive()
 
 	-- A forced, render transition, or Edit Mode pass leaves no record, so the next value change still gets a full pass.
-	local curveReplay = self.curveReplay
-	local recordCurves = conditionsChanged and not context.force and not isRenderTransition
+	local recordPass = conditionsChanged and not context.force and not isRenderTransition
 		and not TRB.Functions.EditMode:IsShowingAllBars()
 	-- A fade-only pass has no Phase 1 results, so the last full pass's record says which bars the curve drives.
 	local useCurveRecord = not conditionsChanged and not isRenderTransition and curveReplay.valid
@@ -1418,7 +1582,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 				end
 				if curveDriven then
 					ApplyCurveAlpha(entry.barGroup, visSettings, settings, currentAlpha)
-					if recordCurves then
+					if recordPass then
 						local index = curveReplay.count + 1
 						local item = curveReplay[index]
 						if item == nil then
@@ -1484,56 +1648,19 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 		end
 	end
 
-	-- Not a ProcessBars entry, but isTracking gates the bar text its anchored entries render through, so it
-	-- counts as showing for as long as it is on screen -- IsActive() blanks that text through every fade-out.
-	if not anyShowing and (TRB.Functions.Castbar:IsRendering() or TRB.Functions.PetCastbar:IsRendering()) then
-		anyShowing = true
+	-- A fade-only pass can leave a collapsed bar at its layout size, so nothing is kept over it.
+	curveReplay.entriesShowing = nil
+	if recordPass then
+		curveReplay.entriesShowing = anyShowing
 	end
-	-- Same for the target/focus cast bars.
-	if not anyShowing and TRB.Functions.TargetCastbar:IsRendering() then
-		anyShowing = true
-	end
-	-- Other Bars count while on screen, running or resting: they often show when nothing else does.
-	if not anyShowing and TRB.Functions.OtherBars:IsRendering() then
-		anyShowing = true
-	end
-	-- Skyriding bars too, which mostly show while every other bar is hidden by a mounted condition.
-	if not anyShowing and TRB.Functions.Skyriding:IsRendering() then
-		anyShowing = true
-	end
+	anyShowing = FinishPass(anyShowing, snapshotData, barTextSettings or settings)
 
-	-- Kick the castbar's idle display (Always Show / non-zero inactive alpha) when no cast is active:
-	-- its self-driven updater stops while idle-hidden, so this is what restarts it after settings
-	-- changes, spec swaps, or reconstructions.
-	TRB.Functions.Castbar:EnsureIdleState()
-	TRB.Functions.PetCastbar:EnsureIdleState()
-	TRB.Functions.OtherBars:EnsureIdleState()
-	TRB.Functions.Skyriding:EnsureIdleState()
-
-	-- Detect hidden→visible transition: when the bar was not tracking but is now
-	-- showing, fully invalidate the lookup memoization cache so that every
-	-- variable is recomputed on the next RefreshLookupData pass.
-	local wasTracking = snapshotData.attributes.isTracking
-	snapshotData.attributes.isTracking = anyShowing
-	if anyShowing and not wasTracking then
-		TRB.Functions.BarText:InvalidateLookupMemoization()
-		TRB.Data.barTextVisibilityRefreshNeeded = true
-	elseif wasTracking and not anyShowing then
-		TRB.Functions.Color:ClearResolvedText()
-	end
-
-	barTextSettings = barTextSettings or settings
-	if anyShowing and barTextSettings ~= nil then
-		TRB.Functions.BarText:Show(barTextSettings)
-	else
-		TRB.Functions.BarText:Hide(barTextSettings)
-	end
-
-	if recordCurves then
+	if recordPass then
 		curveReplay.settings = settings
 		curveReplay.barGroups = TRB.Frames.barGroups
 		curveReplay.valid = true
 		ReadUneventedInputs(self.curveRecheck)
+		RecordInputs(context, entries)
 	end
 
 	if conditionsChanged then

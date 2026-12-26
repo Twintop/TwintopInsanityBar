@@ -309,7 +309,6 @@ function TRB.Forever.Templates.Runtime:Install(className)
 	end
 
 	local function UpdateSnapshot()
-		Character:UpdateSnapshot()
 		if runtime.UpdateClassSnapshot ~= nil then
 			runtime.UpdateClassSnapshot(GetTime())
 		end
@@ -407,32 +406,32 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				end
 			end
 			local barColors = scratch.barColors
-			wipe(barColors)
-			barColors.bar = specSettings.colors.bar.base
-			barColors.border = specSettings.colors.bar.border.color
-			barColors.background = specSettings.colors.bar.background.color
 			local barColorMap = scratch.barColorMap
-			wipe(barColorMap)
-			barColorMap.resourceBar = barColors
 			local comboPointColors = scratch.comboPointColors
-			wipe(comboPointColors)
-			if spec.secondary ~= nil then
-				comboPointColors.bar = specSettings.colors.comboPoints.base
-				comboPointColors.border = specSettings.colors.comboPoints.border.color
-				comboPointColors.background = specSettings.colors.comboPoints.background.color
-				barColorMap.comboPointsBar = comboPointColors
-			end
 			local claimed = scratch.claimed
-			wipe(claimed.comboPointsBar)
-
-			Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed, unavailable) then
+				wipe(barColors)
+				barColors.bar = specSettings.colors.bar.base
+				barColors.border = specSettings.colors.bar.border.color
+				barColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.resourceBar = barColors
+				wipe(comboPointColors)
+				if spec.secondary ~= nil then
+					comboPointColors.bar = specSettings.colors.comboPoints.base
+					comboPointColors.border = specSettings.colors.comboPoints.border.color
+					comboPointColors.background = specSettings.colors.comboPoints.background.color
+					barColorMap.comboPointsBar = comboPointColors
+				end
+				wipe(claimed.comboPointsBar)
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-				Color:ApplyNodeGradientColors(primaryNode, barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
+				Color:ApplyNodeGradientColors(primaryNode, "resourceBar", barColors, Color:GetResolvedGradients("resourceBar"), powerType, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				local thresholdMax = TRB.Data.character.maxResourceUnmodified
 				-- A secret maximum leaves nothing to place the lines against.
@@ -453,55 +452,57 @@ function TRB.Forever.Templates.Runtime:Install(className)
 				local comboPointsColors = specSettings.colors.comboPoints
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				-- An element an indicator owns keeps the indicator's color over the per-point colors.
-				local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
-				local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
-				local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
-				local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
 				-- Only combo points charge; a buff's stacks never do.
-				local charged = spec.secondary.buff == nil and GetUnitChargedPowerPoints("player") or nil
-				local nodeColors = scratch.comboPointNodeColors
-				for x = 1, max do
-					local node = barGroups.secondary:GetNode(x)
-					if node then
-						nodeColors.bar = comboPointColors.bar
-						nodeColors.border = comboPointColors.border
-						nodeColors.background = comboPointColors.background
-						if current >= x then
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-							if not fillClaimed then
-								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-								if penultimateActive then
-									nodeColors.bar = comboPointsColors.penultimate
-								elseif finalActive then
-									nodeColors.bar = comboPointsColors.final
+				local charged = spec.secondary.buff == nil and TRB.Functions.Castbar:GetChargedPoints() or nil
+				if not Bar:IsGroupHeld(barGroups.secondary, max, current, charged) then
+					-- An element an indicator owns keeps the indicator's color over the per-point colors.
+					local gradientTargets = Color:GetResolvedGradients("comboPointsBar")
+					local fillClaimed = claimed.comboPointsBar.bar or (gradientTargets ~= nil and gradientTargets.bar)
+					local borderClaimed = claimed.comboPointsBar.border or (gradientTargets ~= nil and gradientTargets.border)
+					local backgroundClaimed = claimed.comboPointsBar.background or (gradientTargets ~= nil and gradientTargets.background)
+					local nodeColors = scratch.comboPointNodeColors
+					for x = 1, max do
+						local node = barGroups.secondary:GetNode(x)
+						if node then
+							nodeColors.bar = comboPointColors.bar
+							nodeColors.border = comboPointColors.border
+							nodeColors.background = comboPointColors.background
+							if current >= x then
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+								if not fillClaimed then
+									local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+									local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+									if penultimateActive then
+										nodeColors.bar = comboPointsColors.penultimate
+									elseif finalActive then
+										nodeColors.bar = comboPointsColors.final
+									end
+								end
+							else
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							end
+							if charged ~= nil then
+								for _, chargedIndex in ipairs(charged) do
+									if chargedIndex == x then
+										local chargedColors = comboPointsColors.echoingReprimand
+										if not fillClaimed then
+											nodeColors.bar = chargedColors
+										end
+										if not borderClaimed then
+											nodeColors.border = chargedColors.color
+										end
+										if not backgroundClaimed then
+											-- The charged color's hue at the background's own opacity.
+											nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
+										end
+										break
+									end
 								end
 							end
-						else
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							Color:ApplyNodeGradientColors(node, "comboPointsBar", nodeColors, gradientTargets, powerType, specSettings.overcap)
 						end
-						if charged ~= nil then
-							for _, chargedIndex in ipairs(charged) do
-								if chargedIndex == x then
-									local chargedColors = comboPointsColors.echoingReprimand
-									if not fillClaimed then
-										nodeColors.bar = chargedColors
-									end
-									if not borderClaimed then
-										nodeColors.border = chargedColors.color
-									end
-									if not backgroundClaimed then
-										-- The charged color's hue at the background's own opacity.
-										nodeColors.background = string.sub(comboPointColors.background, 1, 2) .. string.sub(chargedColors.color, 3)
-									end
-									break
-								end
-							end
-						end
-						Bar:ApplyNodeIndicators(node, "comboPointsBar")
-						Color:ApplyNodeGradientColors(node, nodeColors, gradientTargets, powerType, specSettings.overcap)
 					end
+					Bar:HoldGroup(barGroups.secondary, max, current, charged)
 				end
 			end
 
@@ -521,17 +522,6 @@ function TRB.Forever.Templates.Runtime:Install(className)
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-
-	local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-	function targetsTimerFrame:onUpdate(sinceLastUpdate)
-		self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-		if self.sinceLastUpdate >= 1 then -- in seconds
-			local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-			targetData:Cleanup(false)
-			targetData:UpdateTrackedSpells(GetTime())
-			self.sinceLastUpdate = 0
-		end
 	end
 
 	local function SwitchSpec()

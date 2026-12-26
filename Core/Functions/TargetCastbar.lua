@@ -623,7 +623,7 @@ local function ApplyVisibleState(groupKey, model)
 	group.currentAlpha = activeAlpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	node:Show()
 	group.containerFrame:SetAlpha(activeAlpha)
@@ -691,7 +691,7 @@ local function ReassertVisibility(groupKey, model)
 		group.currentAlpha = activeAlpha
 		if not group.isVisible then
 			group:Show()
-			TRB.Functions.BarVisibility:MarkDirty()
+			TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		end
 		node:Show()
 		group.containerFrame:SetAlpha(activeAlpha)
@@ -719,7 +719,7 @@ local function ReassertVisibilityCheap(groupKey)
 	group.currentAlpha = activeAlpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	node:Show()
 	group.containerFrame:SetAlpha(activeAlpha)
@@ -825,7 +825,7 @@ local function ApplyIdleState(groupKey, idleAlpha)
 	group.currentAlpha = idleAlpha
 	if not group.isVisible then
 		group:Show()
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	end
 	node:Show()
 	group.containerFrame:SetAlpha(idleAlpha)
@@ -906,7 +906,7 @@ local function BeginRender(groupKey, model)
 	if not IsEnabled(visibility) or not IsStateAllowed(visibility, model.state) then
 		forceHidden[groupKey] = nil
 		ApplyInactiveState(groupKey)
-		TRB.Functions.BarVisibility:MarkDirty()
+		TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 		SyncUpdater()
 		return
 	end
@@ -918,7 +918,7 @@ local function BeginRender(groupKey, model)
 		forceHidden[groupKey] = nil
 		ApplyVisibleState(groupKey, model)
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 	-- Casts start mid-tick; render that path now so the text lands with the bar, not a tick later.
 	TRB.Functions.BarText:RenderNow()
@@ -939,7 +939,7 @@ local function BeginFadeOut(groupKey)
 	else
 		fadeStart[groupKey] = GetTime()
 	end
-	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 	SyncUpdater()
 end
 
@@ -1091,7 +1091,7 @@ updaterFrame:SetScript("OnUpdate", function(_, sinceLastUpdate)
 				group.currentAlpha = idleAlpha
 				if not group.isVisible then
 					group:Show()
-					TRB.Functions.BarVisibility:MarkDirty()
+					TRB.Functions.BarVisibility:MarkSelfDrivenDirty()
 				end
 				if node ~= nil then
 					node:Show()

@@ -15,8 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
 local spellEventFrame = CreateFrame("Frame")
 
 local talents --[[@as TRB.Classes.Talents]]
@@ -215,34 +213,6 @@ local function CalculateAbilityResourceValue(resource, threshold)
 	local modifier = 1.0
 
 	return resource * modifier
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	
-	if TRB.Data.character.specId == 1 then -- Arcane
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then -- Fire
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then -- Frost
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function SyncFireBlastChargeNodes(maxCharges, settings)
@@ -1232,11 +1202,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	--local currentTime = GetTime()
-end
-
 ---Generic player-aura hook invoked by Functions/Aura.lua on every player UNIT_AURA. Re-samples
 ---Arcane Surge mid-cast, so a Spellfire Sphere gained after the cast started still counts.
 ---@param info UnitAuraUpdateInfo?
@@ -1297,7 +1262,6 @@ end
 
 local function UpdateSnapshot_Arcane()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1324,7 +1288,6 @@ end
 
 local function UpdateSnapshot_Fire()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FireSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1371,7 +1334,6 @@ end
 
 local function UpdateSnapshot_Frost()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.FrostSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
@@ -1399,7 +1361,7 @@ local function ShatterCustomIndicatorActive(mode)
 	return false
 end
 
--- Wiped and refilled every pass: stack index -> the custom indicator color that owns that node.
+-- Wiped and refilled on every draw: stack index -> the custom indicator color that owns that node.
 local shatterCustomIndicatorByStack = {}
 
 local SHATTER_CHARGE_SLOT = "shatterCharge"
@@ -1422,6 +1384,19 @@ local function HideShatterChargeOverlays(group)
 		if slot ~= nil then
 			slot:HideRangeOverlays()
 			slot:SetParentFillHidden(false)
+		end
+	end
+end
+
+---Gives the Ice Lance charge colors showing a new count.
+---@param group TRB.Classes.BarGroup
+---@param shatterStacks number # Possibly secret
+local function UpdateShatterChargeCount(group, shatterStacks)
+	for x = 1, group.nodeCount do
+		local node = group:GetNode(x)
+		local slot = node and node:GetOverlaySlot(SHATTER_CHARGE_SLOT)
+		if slot ~= nil then
+			slot:SetShownRangeOverlayValues(shatterStacks)
 		end
 	end
 end
@@ -1513,9 +1488,18 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 		return
 	end
 
-	local backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha = Color:GetRGBAFromString(barColors.background, true)
-
+	local group = barGroups.shatter
+	local bounds = group.nodeBounds
+	local nodeCount = bounds ~= nil and group.nodeCount or maxShatter
 	local stackThreshold = TRB.Data.character.shatterStackThreshold or spells.shatter.attributes.stackThreshold
+	-- What the custom indicators' modes ask about.
+	local isSpellslinger, isFrostfire = TRB.Data.character.spellslingerTalented, TRB.Data.character.frostfireTalented
+	if Bar:RefreshHeldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire) then
+		if shatterChargeOverlaysShown and issecretvalue(shatterStacks) then
+			UpdateShatterChargeCount(group, shatterStacks)
+		end
+		return
+	end
 	local thresholdEnabled = shatterColors.threshold ~= nil and shatterColors.threshold.enabled == true
 
 	-- First indicator on a stack wins, so two set to the same stack cannot fight over the node.
@@ -1529,25 +1513,21 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 		end
 	end
 
-	local group = barGroups.shatter
-	local bounds = group.nodeBounds
 	if bounds ~= nil then
 		-- The charge colors replace the bar's fill, so they take its texture, which Lock Bar swaps for the main bar's.
 		local textures = specCacheSettings.textures
 		local rangeTexture = textures and ((not textures.lockBar and textures.shatterBar) or textures.resourceBar)
-		for x = 1, group.nodeCount do
+		for x = 1, nodeCount do
 			local shatterNode = group:GetNode(x)
 			local chargeMin, chargeMax = bounds[x], bounds[x + 1]
 			if shatterNode and chargeMax ~= nil then
 				-- At the node's own scale, a plain count fills the same way a secret one does.
 				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.shatter[x], shatterNode, shatterStacks, chargeMax)
-				Color:ApplyFillColor(shatterNode, barColors.bar)
-				Bar:ApplyNodeIndicators(shatterNode, "shatterBar")
-				shatterNode:SetBorderColor(barColors.border)
-				shatterNode:SetBackgroundColor(backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha)
+				Bar:PaintNode(shatterNode, "shatterBar", barColors.bar, barColors.border, barColors.background)
 				UpdateShatterChargeColors(shatterNode, chargeMin, chargeMax, shatterStacks, barColors, shatterColors, stackThreshold or 0, thresholdEnabled, fillIndicated, rangeTexture)
 			end
 		end
+		Bar:HoldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire)
 		return
 	end
 	HideShatterChargeOverlays(group)
@@ -1565,16 +1545,14 @@ local function UpdateShatter(specSettings, specCacheSettings, barColors, fillInd
 				fillColor = shatterColors.threshold
 			end
 
-			Color:ApplyFillColor(shatterNode, fillColor)
-			Bar:ApplyNodeIndicators(shatterNode, "shatterBar")
-			shatterNode:SetBorderColor(barColors.border)
-			shatterNode:SetBackgroundColor(backgroundRed, backgroundGreen, backgroundBlue, backgroundAlpha)
+			Bar:PaintNode(shatterNode, "shatterBar", fillColor, barColors.border, barColors.background)
 		end
 	end
+	Bar:HoldCount(group, nodeCount, shatterStacks, bounds, stackThreshold, isSpellslinger, isFrostfire)
 end
 
 
--- Enabled range slots for the current tick, rebuilt in place and sorted by start value.
+-- Enabled range slots, rebuilt in place on every draw and sorted by start value.
 local arcaneSalvoActiveRanges = {}
 local function ArcaneSalvoRangeSort(a, b)
 	return a.value < b.value
@@ -1605,19 +1583,24 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 		return
 	end
 
+	local group = barGroups.arcaneSalvo
 	local maxStacks = TRB.Data.character.arcaneSalvoMaxStacks or spells.arcaneSalvo.maxStacks
+	local stacks = snapshotData.attributes.arcaneSalvoStacks or 0
+	if arcaneSalvoAppliedMax == maxStacks and Bar:RefreshHeldCount(group, 1, stacks, maxStacks) then
+		local shownSlot = node:GetOverlaySlot("arcaneSalvoRange")
+		if shownSlot ~= nil and issecretvalue(stacks) then
+			shownSlot:SetShownRangeOverlayValues(stacks)
+		end
+		return
+	end
 	if arcaneSalvoAppliedMax ~= maxStacks then
 		node:SetMinMax(0, maxStacks)
 		arcaneSalvoAppliedMax = maxStacks
 	end
 
-	local stacks = snapshotData.attributes.arcaneSalvoStacks or 0
 	Bar:SetBarNodeValue(specCacheSettings, "arcaneSalvo", node, stacks, maxStacks)
 
-	node:SetBorderColor(barColors.border)
-	Color:ApplyFillColor(node, barColors.bar)
-	node:SetBackgroundColorFromString(barColors.background)
-	Bar:ApplyNodeIndicators(node, "arcaneSalvo")
+	Bar:PaintNode(node, "arcaneSalvo", barColors.bar, barColors.border, barColors.background)
 
 	-- Ascending order, so a higher range's gate is levelled above the ones below it.
 	wipe(arcaneSalvoActiveRanges)
@@ -1637,6 +1620,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 			slot:HideRangeOverlays()
 			slot:SetParentFillHidden(false)
 		end
+		Bar:HoldCount(group, 1, stacks, maxStacks)
 		return
 	end
 
@@ -1665,6 +1649,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 	for index = #arcaneSalvoActiveRanges + 1, #slot.rangeOverlayFrames do
 		slot:HideRangeOverlay(index)
 	end
+	Bar:HoldCount(group, 1, stacks, maxStacks)
 end
 
 
@@ -1794,55 +1779,52 @@ local function UpdateResourceBar()
 			conditionMap.clearcasting3 = clearcastingStacks >= 3
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local arcaneChargesBarColors = scratch.arcaneChargesBarColors1
-			wipe(arcaneChargesBarColors)
-			arcaneChargesBarColors.bar = specSettings.colors.comboPoints.base
-			arcaneChargesBarColors.border = specSettings.colors.comboPoints.border.color
-			arcaneChargesBarColors.background = specSettings.colors.comboPoints.background.color
-			local arcaneSalvoColors = specSettings.colors.bars and specSettings.colors.bars.arcaneSalvo
 			local arcaneSalvoBarColors = scratch.arcaneSalvoBarColors1
-			wipe(arcaneSalvoBarColors)
-			if arcaneSalvoColors ~= nil then
-				arcaneSalvoBarColors.bar = arcaneSalvoColors.bar
-				arcaneSalvoBarColors.border = arcaneSalvoColors.border.color
-				arcaneSalvoBarColors.background = arcaneSalvoColors.background.color
-			end
-
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local arcaneChargesBarTargets = scratch.arcaneChargesBarTargets1
-			wipe(arcaneChargesBarTargets)
 			local arcaneSalvoBarTargets = scratch.arcaneSalvoBarTargets1
-			wipe(arcaneSalvoBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.arcaneChargesBar = arcaneChargesBarTargets
-			indicatorTargets.arcaneSalvo = arcaneSalvoBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.arcaneChargesBar = arcaneChargesBarColors
-			barColorMap.arcaneSalvo = arcaneSalvoBarColors
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(arcaneChargesBarColors)
+				arcaneChargesBarColors.bar = specSettings.colors.comboPoints.base
+				arcaneChargesBarColors.border = specSettings.colors.comboPoints.border.color
+				arcaneChargesBarColors.background = specSettings.colors.comboPoints.background.color
+				local arcaneSalvoColors = specSettings.colors.bars and specSettings.colors.bars.arcaneSalvo
+				wipe(arcaneSalvoBarColors)
+				if arcaneSalvoColors ~= nil then
+					arcaneSalvoBarColors.bar = arcaneSalvoColors.bar
+					arcaneSalvoBarColors.border = arcaneSalvoColors.border.color
+					arcaneSalvoBarColors.background = arcaneSalvoColors.background.color
+				end
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+				wipe(manaBarTargets)
+				wipe(arcaneChargesBarTargets)
+				wipe(arcaneSalvoBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.arcaneChargesBar = arcaneChargesBarTargets
+				indicatorTargets.arcaneSalvo = arcaneSalvoBarTargets
+
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.arcaneChargesBar = arcaneChargesBarColors
+				barColorMap.arcaneSalvo = arcaneSalvoBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1850,34 +1832,33 @@ local function UpdateResourceBar()
 			if not specSettings.displayBar.secondary.neverShow then
 				refreshText = true
 				local currentCharges = snapshotData.attributes.resource2 or 0
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(arcaneChargesBarColors.background, true)
-				for x = 1, TRB.Data.character.maxResource2 do
-					local cpColor = specSettings.colors.comboPoints.base
-					local filled = currentCharges >= x
+				local maxCharges = TRB.Data.character.maxResource2
+				local chargeGroup = barGroups and barGroups.secondary
+				if chargeGroup and not Bar:IsGroupHeld(chargeGroup, maxCharges, currentCharges) then
+					for x = 1, maxCharges do
+						local cpColor = specSettings.colors.comboPoints.base
+						local filled = currentCharges >= x
 
-					if filled then
-						if (specSettings.comboPoints.sameColor and currentCharges == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
-							cpColor = specSettings.colors.comboPoints.penultimate
-						elseif (specSettings.comboPoints.sameColor and currentCharges == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
-							cpColor = specSettings.colors.comboPoints.final
+						if filled then
+							if (specSettings.comboPoints.sameColor and currentCharges == (maxCharges - 1)) or (not specSettings.comboPoints.sameColor and x == (maxCharges - 1)) then
+								cpColor = specSettings.colors.comboPoints.penultimate
+							elseif (specSettings.comboPoints.sameColor and currentCharges == maxCharges) or x == maxCharges then
+								cpColor = specSettings.colors.comboPoints.final
+							end
 						end
-					end
 
-					-- An indicator on the fill wins over the per-node base/penultimate/final choice.
-					if indicatorTargets.arcaneChargesBar.bar then
-						cpColor = arcaneChargesBarColors.bar
-					end
+						-- An indicator on the fill wins over the per-node base/penultimate/final choice.
+						if indicatorTargets.arcaneChargesBar.bar then
+							cpColor = arcaneChargesBarColors.bar
+						end
 
-					if barGroups and barGroups.secondary then
-						local chargeNode = barGroups.secondary:GetNode(x)
+						local chargeNode = chargeGroup:GetNode(x)
 						if chargeNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chargeNode, filled and 1 or 0, 1)
-							Bar:ApplyNodeIndicators(chargeNode, "arcaneChargesBar")
-							chargeNode:SetBorderColor(arcaneChargesBarColors.border)
-							TRB.Functions.Color:ApplyFillColor(chargeNode, cpColor)
-							chargeNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
+							Bar:PaintNode(chargeNode, "arcaneChargesBar", cpColor, arcaneChargesBarColors.border, arcaneChargesBarColors.background)
 						end
 					end
+					Bar:HoldGroup(chargeGroup, maxCharges, currentCharges)
 				end
 			end
 
@@ -1945,46 +1926,43 @@ local function UpdateResourceBar()
 			conditionMap.frostfireEmpowerment = snapshots[spells.frostfireEmpowerment.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
-			-- The fill stays unseeded: each charge has its own color unless an indicator claims it.
-			local fireBlastColors = specCacheSettings.colors.bars and specCacheSettings.colors.bars.fireBlastCharges
 			local fireBlastBarColors = scratch.fireBlastBarColors1
-			wipe(fireBlastBarColors)
-			if fireBlastColors ~= nil then
-				fireBlastBarColors.border = fireBlastColors.border.color
-				fireBlastBarColors.background = fireBlastColors.background.color
-			end
-
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local fireBlastBarTargets = scratch.fireBlastBarTargets1
-			wipe(fireBlastBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.fireBlastChargesBar = fireBlastBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.fireBlastChargesBar = fireBlastBarColors
+			local fireBlastColors = specCacheSettings.colors.bars and specCacheSettings.colors.bars.fireBlastCharges
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				-- The fill stays unseeded: each charge has its own color unless an indicator claims it.
+				wipe(fireBlastBarColors)
+				if fireBlastColors ~= nil then
+					fireBlastBarColors.border = fireBlastColors.border.color
+					fireBlastBarColors.background = fireBlastColors.background.color
+				end
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+				wipe(manaBarTargets)
+				wipe(fireBlastBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.fireBlastChargesBar = fireBlastBarTargets
+
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.fireBlastChargesBar = fireBlastBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -2034,13 +2012,10 @@ local function UpdateResourceBar()
 								-- An indicator on the fill wins over each charge's own color.
 								local fillColor = fireBlastBarTargets.bar and fireBlastBarColors.bar
 									or (fireBlastColors.nodeColors and fireBlastColors.nodeColors[nodeKeys.charge[x]])
-								if fillColor then
-									TRB.Functions.Color:ApplyFillColor(chargeNode, fillColor)
-								end
-								chargeNode:SetBorderColor(fireBlastBarColors.border)
-								chargeNode:SetBackgroundColorFromString(fireBlastBarColors.background)
+								Bar:PaintNode(chargeNode, "fireBlastChargesBar", fillColor or false, fireBlastBarColors.border, fireBlastBarColors.background)
+							else
+								Bar:PaintNode(chargeNode, "fireBlastChargesBar", false, false, false)
 							end
-							Bar:ApplyNodeIndicators(chargeNode, "fireBlastChargesBar")
 						end
 					end
 				end
@@ -2080,55 +2055,51 @@ local function UpdateResourceBar()
 			conditionMap.frostfireEmpowerment = snapshots[spells.frostfireEmpowerment.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local iciclesBarColors = scratch.iciclesBarColors1
-			wipe(iciclesBarColors)
-			iciclesBarColors.bar = specSettings.colors.comboPoints.base
-			iciclesBarColors.border = specSettings.colors.comboPoints.border.color
-			iciclesBarColors.background = specSettings.colors.comboPoints.background.color
-			local shatterColors = specSettings.colors.bars and specSettings.colors.bars.shatter
-			local shatterBarColors = nil
-			if shatterColors then
-				shatterBarColors = scratch.shatterBarColors1
-				wipe(shatterBarColors)
-				shatterBarColors.bar = shatterColors.bar
-				shatterBarColors.border = shatterColors.border.color
-				shatterBarColors.background = shatterColors.background.color
-			end
-			-- Wiped rather than reset to false: ApplyIndicatorColors only ever writes true, and every
-			-- reader tests truthiness.
 			local manaBarTargets = scratch.manaBarTargets1
-			wipe(manaBarTargets)
 			local iciclesBarTargets = scratch.iciclesBarTargets1
-			wipe(iciclesBarTargets)
 			local shatterBarTargets = scratch.shatterBarTargets1
-			wipe(shatterBarTargets)
 			local indicatorTargets = scratch.indicatorTargets1
-			wipe(indicatorTargets)
-			indicatorTargets.manaBar = manaBarTargets
-			indicatorTargets.iciclesBar = iciclesBarTargets
-			indicatorTargets.shatterBar = shatterBarTargets
-
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.iciclesBar = iciclesBarColors
-			barColorMap.shatterBar = shatterBarColors
+			local shatterColors = specSettings.colors.bars and specSettings.colors.bars.shatter
+			local shatterBarColors = shatterColors and scratch.shatterBarColors1 or nil
+			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(iciclesBarColors)
+				iciclesBarColors.bar = specSettings.colors.comboPoints.base
+				iciclesBarColors.border = specSettings.colors.comboPoints.border.color
+				iciclesBarColors.background = specSettings.colors.comboPoints.background.color
+				if shatterBarColors then
+					wipe(shatterBarColors)
+					shatterBarColors.bar = shatterColors.bar
+					shatterBarColors.border = shatterColors.border.color
+					shatterBarColors.background = shatterColors.background.color
+				end
+				-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
+				wipe(manaBarTargets)
+				wipe(iciclesBarTargets)
+				wipe(shatterBarTargets)
+				wipe(indicatorTargets)
+				indicatorTargets.manaBar = manaBarTargets
+				indicatorTargets.iciclesBar = iciclesBarTargets
+				indicatorTargets.shatterBar = shatterBarTargets
 
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, indicatorTargets,
-				Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates[TRB.Data.character.specId], spells, talents))
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.iciclesBar = iciclesBarColors
+				barColorMap.shatterBar = shatterBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -2138,34 +2109,32 @@ local function UpdateResourceBar()
 				refreshText = true
 				local currentIcicles = snapshots[spells.icicles.id].buff.applications or 0
 				local maxIcicles = spells.icicles.maxStacks
-				local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(iciclesBarColors.background, true)
-				for x = 1, maxIcicles do
-					local cpColor = specSettings.colors.comboPoints.base
-					local filled = currentIcicles >= x
+				local icicleGroup = barGroups and barGroups.secondary
+				if icicleGroup and not Bar:IsGroupHeld(icicleGroup, maxIcicles, currentIcicles) then
+					for x = 1, maxIcicles do
+						local cpColor = specSettings.colors.comboPoints.base
+						local filled = currentIcicles >= x
 
-					if filled then
-						if (specSettings.colors.comboPoints.sameColor and currentIcicles == (maxIcicles - 1)) or (not specSettings.colors.comboPoints.sameColor and x == (maxIcicles - 1)) then
-							cpColor = specSettings.colors.comboPoints.penultimate
-						elseif (specSettings.colors.comboPoints.sameColor and currentIcicles == maxIcicles) or x == maxIcicles then
-							cpColor = specSettings.colors.comboPoints.final
+						if filled then
+							if (specSettings.colors.comboPoints.sameColor and currentIcicles == (maxIcicles - 1)) or (not specSettings.colors.comboPoints.sameColor and x == (maxIcicles - 1)) then
+								cpColor = specSettings.colors.comboPoints.penultimate
+							elseif (specSettings.colors.comboPoints.sameColor and currentIcicles == maxIcicles) or x == maxIcicles then
+								cpColor = specSettings.colors.comboPoints.final
+							end
 						end
-					end
 
-					-- An indicator on the fill wins over the per-node base/penultimate/final choice.
-					if indicatorTargets.iciclesBar.bar then
-						cpColor = iciclesBarColors.bar
-					end
+						-- An indicator on the fill wins over the per-node base/penultimate/final choice.
+						if indicatorTargets.iciclesBar.bar then
+							cpColor = iciclesBarColors.bar
+						end
 
-					if barGroups and barGroups.secondary then
-						local icicleNode = barGroups.secondary:GetNode(x)
+						local icicleNode = icicleGroup:GetNode(x)
 						if icicleNode then
 							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], icicleNode, filled and 1 or 0, 1)
-							Bar:ApplyNodeIndicators(icicleNode, "iciclesBar")
-							icicleNode:SetBorderColor(iciclesBarColors.border)
-							TRB.Functions.Color:ApplyFillColor(icicleNode, cpColor)
-							icicleNode:SetBackgroundColor(cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha)
+							Bar:PaintNode(icicleNode, "iciclesBar", cpColor, iciclesBarColors.border, iciclesBarColors.background)
 						end
 					end
+					Bar:HoldGroup(icicleGroup, maxIcicles, currentIcicles)
 				end
 			end
 
@@ -2202,15 +2171,6 @@ local function UpdateResourceBar()
 				frostSnapshots[frostSpells.frostfireEmpowerment.id].buff.isActive == true)
 		end
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

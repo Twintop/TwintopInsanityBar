@@ -15,9 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 Global_TwintopResourceBar = {}
@@ -193,34 +190,6 @@ local function CalculateAbilityResourceValue(resource, threshold)
 	local modifier = 1.0
 
 	return resource * modifier
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-	
-	if TRB.Data.character.specId == 1 then -- Holy
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 2 then -- Protection
-		targetData:UpdateTrackedSpells(currentTime)
-	elseif TRB.Data.character.specId == 3 then -- Retribution
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function ConstructResourceBar(settings)
@@ -734,11 +703,6 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-	--local currentTime = GetTime()
-end
-
 ---Ages the Divine Purpose timer. The color indicator reads isActive directly, so the
 ---timer has to be aged here rather than in the bar text, which is skipped when no bar text uses it.
 ---@param spells TRB.Classes.Mainline.Paladin.HolySpells|TRB.Classes.Mainline.Paladin.ProtectionSpells|TRB.Classes.Mainline.Paladin.RetributionSpells
@@ -761,7 +725,6 @@ end
 
 local function UpdateSnapshot_Holy()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.HolySpells]]
 	spells.flashOfLight:GetCastTime()
@@ -770,7 +733,6 @@ end
 
 local function UpdateSnapshot_Protection()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.ProtectionSpells]]
 	spells.flashOfLight:GetCastTime()
@@ -790,7 +752,6 @@ end
 
 local function UpdateSnapshot_Retribution()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Paladin.RetributionSpells]]
@@ -901,7 +862,12 @@ local scratch = {
 local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors, castingHolyPower, refundingHolyPower)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local group = barGroups and barGroups.secondary
 	local currentHolyPower = snapshotData.attributes.resource2 or 0
+	local maxHolyPower = TRB.Data.character.maxResource2
+	if group == nil or Bar:IsGroupHeld(group, maxHolyPower, currentHolyPower, castingHolyPower, refundingHolyPower) then
+		return
+	end
 	local backgroundColor = holyPowerColors and holyPowerColors.background or specSettings.colors.comboPoints.background.color
 	local barOverrideActive = holyPowerColors and holyPowerColors.barOverridden == true
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
@@ -909,31 +875,27 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
 	local incomingHolyPower = castingHolyPower or 0
 	local firstRefundedNode = currentHolyPower - (refundingHolyPower or 0) + 1
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundColor, true)
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxHolyPower do
 		local cpBorderColor = holyPowerColors and holyPowerColors.border or specSettings.colors.comboPoints.border.color
 		local cpColor = holyPowerColors and holyPowerColors.bar or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = currentHolyPower >= x
 		local overlayAmount = 0
 
 		if incomingHolyPower > 0 then
 			local nodeStart = x - 1
 			local nodeEnd = x
-			local predictionEnd = math.min(currentHolyPower + incomingHolyPower, TRB.Data.character.maxResource2)
+			local predictionEnd = math.min(currentHolyPower + incomingHolyPower, maxHolyPower)
 			overlayAmount = math.max(0, math.min(predictionEnd, nodeEnd) - math.max(currentHolyPower, nodeStart))
 		end
 
 		if filled and not barOverrideActive then
-			if (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 3)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 3)) then
+			if (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 3)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 3)) then
 				cpColor = specSettings.colors.comboPoints.second
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 2)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 2)) then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 2)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 2)) then
 				cpColor = specSettings.colors.comboPoints.third
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (maxHolyPower - 1)) or (not specSettings.comboPoints.sameColor and x == (maxHolyPower - 1)) then
 				cpColor = specSettings.colors.comboPoints.penultimate
-			elseif (specSettings.comboPoints.sameColor and currentHolyPower == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
+			elseif (specSettings.comboPoints.sameColor and currentHolyPower == maxHolyPower) or x == maxHolyPower then
 				cpColor = specSettings.colors.comboPoints.final
 			end
 		end
@@ -944,30 +906,48 @@ local function UpdateHolyPower(specSettings, specCacheSettings, holyPowerColors,
 			nodeRefundingSettings = refundingSettings
 		end
 
-		if barGroups and barGroups.secondary then
-			local holyPowerNode = barGroups.secondary:GetNode(x)
-			if holyPowerNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyPowerNode, filled and 1 or 0, 1)
-				holyPowerNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(holyPowerNode, cpColor)
-				holyPowerNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(holyPowerNode, "holyPowerBar")
+		local holyPowerNode = group:GetNode(x)
+		if holyPowerNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyPowerNode, filled and 1 or 0, 1)
+			Bar:PaintNode(holyPowerNode, "holyPowerBar", cpColor, cpBorderColor, backgroundColor)
 
-				-- No casting gate: Retribution has no casting colors, but its refund overlay still has to clear.
-				if overlayAmount ~= 0 or holyPowerNode:GetOverlaySlot("casting") ~= nil then
-					Bar:UpdateCastingResourceOverlay(holyPowerNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeRefundingSettings, castingTexture)
-				end
+			-- No casting gate: Retribution has no casting colors, but its refund overlay still has to clear.
+			if overlayAmount ~= 0 or holyPowerNode:GetOverlaySlot("casting") ~= nil then
+				Bar:UpdateCastingResourceOverlay(holyPowerNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeRefundingSettings, castingTexture)
 			end
 		end
 	end
+	Bar:HoldGroup(group, maxHolyPower, currentHolyPower, castingHolyPower, refundingHolyPower)
 end
 
----Resolves flat indicator colors into a bar color map, marking each bar whose fill an indicator claimed.
-local function ApplyFlatIndicatorColors(sharedColors, conditionMap, barColorMap, gates)
-	-- barOverridden tells the render below to skip the resource-threshold fill curve: once an indicator
-	-- owns the fill, its flat color has to survive rather than being recomputed from the resource.
-	-- Inner flag tables are pooled by barKey and wiped: ApplyIndicatorColors only writes true.
-	local overrides = scratch.overrides1
+---Resolves flat indicator colors into a spec's Mana and Holy Power colors, marking each bar whose fill an indicator claimed.
+---Both tables keep what they hold until a row turns on or off.
+---@param specSettings table
+---@param conditionMap table<string, boolean>
+---@param manaBarColors table
+---@param holyPowerColors table
+---@param gates table # The spec's entry in indicatorGates
+local function ApplyFlatIndicatorColors(specSettings, conditionMap, manaBarColors, holyPowerColors, gates)
+	local colors = specSettings.colors
+	local sharedColors = colors.shared
+	local barColorMap, overrides = scratch.barColorMap1, scratch.overrides1
+	local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, gates, TRB.Data.spellsData.spells, talents)
+	if Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, overrides, unavailable) then
+		return
+	end
+
+	wipe(manaBarColors)
+	manaBarColors.bar = colors.bar.base
+	manaBarColors.border = colors.bar.border.color
+	manaBarColors.background = colors.bar.background.color
+	wipe(holyPowerColors)
+	holyPowerColors.bar = colors.comboPoints.base
+	holyPowerColors.border = colors.comboPoints.border.color
+	holyPowerColors.background = colors.comboPoints.background.color
+	barColorMap.manaBar = manaBarColors
+	barColorMap.holyPowerBar = holyPowerColors
+
+	-- Inner flag tables are pooled by barKey and wiped: the indicator pass only writes true.
 	wipe(overrides)
 	local overrideFlags = scratch.overrideFlags1
 	for barKey in pairs(barColorMap) do
@@ -981,9 +961,10 @@ local function ApplyFlatIndicatorColors(sharedColors, conditionMap, barColorMap,
 		overrides[barKey] = flags
 	end
 
-	local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, gates, TRB.Data.spellsData.spells, talents)
-	TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, overrides, unavailable)
+	Color:ResolveIndicatorPass(sharedColors, barColorMap, overrides)
 
+	-- barOverridden tells the render below to skip the resource-threshold fill curve: once an indicator
+	-- owns the fill, its flat color has to survive rather than being recomputed from the resource.
 	for barKey, colorEntry in pairs(barColorMap) do
 		if overrides[barKey].bar then
 			colorEntry.barOverridden = true
@@ -1028,23 +1009,12 @@ local function UpdateResourceBar()
 		local divinePurposeBuff = snapshotData.snapshots[spells.divinePurpose.id]
 		local divinePurposeActive = divinePurposeBuff ~= nil and divinePurposeBuff.buff.isActive
 		local manaBarColors = scratch.manaBarColors1
-		wipe(manaBarColors)
-		manaBarColors.bar = specSettings.colors.bar.base
-		manaBarColors.border = specSettings.colors.bar.border.color
-		manaBarColors.background = specSettings.colors.bar.background.color
 		local holyPowerColors = scratch.holyPowerColors1
-		wipe(holyPowerColors)
-		holyPowerColors.bar = specSettings.colors.comboPoints.base
-		holyPowerColors.border = specSettings.colors.comboPoints.border.color
-		holyPowerColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap1
 		wipe(conditionMap)
 		conditionMap.infusionOfLight = infusionOfLightActive
 		conditionMap.divinePurpose = divinePurposeActive
-		local barColorMap = scratch.barColorMap1
-		barColorMap.manaBar = manaBarColors
-		barColorMap.holyPowerBar = holyPowerColors
-		ApplyFlatIndicatorColors(specSettings.colors.shared, conditionMap, barColorMap, indicatorGates.holy)
+		ApplyFlatIndicatorColors(specSettings, conditionMap, manaBarColors, holyPowerColors, indicatorGates.holy)
 		TRB.Functions.AudioCues:Fire(specSettings, snapshotData, "infusionOfLight", infusionOfLightActive)
 		if snapshotData.attributes.isTracking then
 			if not specSettings.displayBar.primary.neverShow then
@@ -1052,10 +1022,7 @@ local function UpdateResourceBar()
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1086,32 +1053,18 @@ local function UpdateResourceBar()
 		local divinePurposeBuff = snapshotData.snapshots[spells.divinePurpose.id]
 		local divinePurposeActive = divinePurposeBuff ~= nil and divinePurposeBuff.buff.isActive
 		local manaBarColors = scratch.manaBarColors2
-		wipe(manaBarColors)
-		manaBarColors.bar = specSettings.colors.bar.base
-		manaBarColors.border = specSettings.colors.bar.border.color
-		manaBarColors.background = specSettings.colors.bar.background.color
 		local holyPowerColors = scratch.holyPowerColors2
-		wipe(holyPowerColors)
-		holyPowerColors.bar = specSettings.colors.comboPoints.base
-		holyPowerColors.border = specSettings.colors.comboPoints.border.color
-		holyPowerColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap1
 		wipe(conditionMap)
 		conditionMap.infusionOfLight = infusionOfLightActive
 		conditionMap.divinePurpose = divinePurposeActive
-		local barColorMap = scratch.barColorMap1
-		barColorMap.manaBar = manaBarColors
-		barColorMap.holyPowerBar = holyPowerColors
-		ApplyFlatIndicatorColors(specSettings.colors.shared, conditionMap, barColorMap, indicatorGates.protection)
+		ApplyFlatIndicatorColors(specSettings, conditionMap, manaBarColors, holyPowerColors, indicatorGates.protection)
 		if snapshotData.attributes.isTracking then
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1159,34 +1112,20 @@ local function UpdateResourceBar()
 			refundingHolyPower = spenderCost
 		end
 		local manaBarColors = scratch.manaBarColors3
-		wipe(manaBarColors)
-		manaBarColors.bar = specSettings.colors.bar.base
-		manaBarColors.border = specSettings.colors.bar.border.color
-		manaBarColors.background = specSettings.colors.bar.background.color
 		local holyPowerColors = scratch.holyPowerColors3
-		wipe(holyPowerColors)
-		holyPowerColors.bar = specSettings.colors.comboPoints.base
-		holyPowerColors.border = specSettings.colors.comboPoints.border.color
-		holyPowerColors.background = specSettings.colors.comboPoints.background.color
 		local conditionMap = scratch.conditionMap1
 		wipe(conditionMap)
 		conditionMap.divinePurpose = divinePurposeActive
 		conditionMap.executionSentence = executionSentenceActive
 		conditionMap.avengingWrath = avengingWrathActive
 		conditionMap.avengingWrathEnd = avengingWrathEnding
-		local barColorMap = scratch.barColorMap1
-		barColorMap.manaBar = manaBarColors
-		barColorMap.holyPowerBar = holyPowerColors
-		ApplyFlatIndicatorColors(specSettings.colors.shared, conditionMap, barColorMap, indicatorGates.retribution)
+		ApplyFlatIndicatorColors(specSettings, conditionMap, manaBarColors, holyPowerColors, indicatorGates.retribution)
 		if snapshotData.attributes.isTracking then
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1208,15 +1147,6 @@ local function UpdateResourceBar()
 		ProcessHolyPowerAudioCues(specSettings)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

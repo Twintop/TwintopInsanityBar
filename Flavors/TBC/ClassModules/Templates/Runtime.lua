@@ -316,7 +316,6 @@ function TRB.TBC.Templates.Runtime:Install(className)
 	end
 
 	local function UpdateSnapshot()
-		Character:UpdateSnapshot()
 		if runtime.UpdateClassSnapshot ~= nil then
 			runtime.UpdateClassSnapshot(GetTime())
 		end
@@ -413,32 +412,32 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				end
 			end
 			local barColors = scratch.barColors
-			wipe(barColors)
-			barColors.bar = specSettings.colors.bar.base
-			barColors.border = specSettings.colors.bar.border.color
-			barColors.background = specSettings.colors.bar.background.color
 			local barColorMap = scratch.barColorMap
-			wipe(barColorMap)
-			barColorMap.resourceBar = barColors
 			local comboPointColors = scratch.comboPointColors
-			wipe(comboPointColors)
-			if spec.secondary ~= nil then
-				comboPointColors.bar = specSettings.colors.comboPoints.base
-				comboPointColors.border = specSettings.colors.comboPoints.border.color
-				comboPointColors.background = specSettings.colors.comboPoints.background.color
-				barColorMap.comboPointsBar = comboPointColors
-			end
 			local claimed = scratch.claimed
-			wipe(claimed.comboPointsBar)
-
-			Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed, unavailable) then
+				wipe(barColors)
+				barColors.bar = specSettings.colors.bar.base
+				barColors.border = specSettings.colors.bar.border.color
+				barColors.background = specSettings.colors.bar.background.color
+				wipe(barColorMap)
+				barColorMap.resourceBar = barColors
+				wipe(comboPointColors)
+				if spec.secondary ~= nil then
+					comboPointColors.bar = specSettings.colors.comboPoints.base
+					comboPointColors.border = specSettings.colors.comboPoints.border.color
+					comboPointColors.background = specSettings.colors.comboPoints.background.color
+					barColorMap.comboPointsBar = comboPointColors
+				end
+				wipe(claimed.comboPointsBar)
+				Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				-- The bar's range is raw units (maxResource); threshold costs are in displayed units.
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resource)
-				Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-				Color:ApplyNodeColors(primaryNode, barColors)
+				Color:ApplyNodeColors(primaryNode, "resourceBar", barColors)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 				local thresholdMax = TRB.Data.character.maxResourceUnmodified
 				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
@@ -456,32 +455,34 @@ function TRB.TBC.Templates.Runtime:Install(className)
 				local comboPointsColors = specSettings.colors.comboPoints
 				local current = secondaryCount
 				local max = TRB.Data.character.maxResource2 or spec.secondary.maxNodes
-				-- An element an indicator owns keeps the indicator's color over the per-point colors.
-				local fillClaimed = claimed.comboPointsBar.bar
-				local nodeColors = scratch.comboPointNodeColors
-				for x = 1, max do
-					local node = barGroups.secondary:GetNode(x)
-					if node then
-						nodeColors.bar = comboPointColors.bar
-						nodeColors.border = comboPointColors.border
-						nodeColors.background = comboPointColors.background
-						if current >= x then
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-							if not fillClaimed then
-								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-								if penultimateActive then
-									nodeColors.bar = comboPointsColors.penultimate
-								elseif finalActive then
-									nodeColors.bar = comboPointsColors.final
+				if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+					-- An element an indicator owns keeps the indicator's color over the per-point colors.
+					local fillClaimed = claimed.comboPointsBar.bar
+					local nodeColors = scratch.comboPointNodeColors
+					for x = 1, max do
+						local node = barGroups.secondary:GetNode(x)
+						if node then
+							nodeColors.bar = comboPointColors.bar
+							nodeColors.border = comboPointColors.border
+							nodeColors.background = comboPointColors.background
+							if current >= x then
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+								if not fillClaimed then
+									local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+									local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+									if penultimateActive then
+										nodeColors.bar = comboPointsColors.penultimate
+									elseif finalActive then
+										nodeColors.bar = comboPointsColors.final
+									end
 								end
+							else
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 							end
-						else
-							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+							Color:ApplyNodeColors(node, "comboPointsBar", nodeColors)
 						end
-						Bar:ApplyNodeIndicators(node, "comboPointsBar")
-						Color:ApplyNodeColors(node, nodeColors)
 					end
+					Bar:HoldGroup(barGroups.secondary, max, current)
 				end
 			end
 
@@ -501,17 +502,6 @@ function TRB.TBC.Templates.Runtime:Install(className)
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-
-	local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-	function targetsTimerFrame:onUpdate(sinceLastUpdate)
-		self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-		if self.sinceLastUpdate >= 1 then -- in seconds
-			local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-			targetData:Cleanup(false)
-			targetData:UpdateTrackedSpells(GetTime())
-			self.sinceLastUpdate = 0
-		end
 	end
 
 	local function SwitchSpec()

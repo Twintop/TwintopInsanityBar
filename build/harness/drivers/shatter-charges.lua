@@ -161,6 +161,11 @@ function hooks.afterEvents(ctx)
 		drv.now = drv.now + 1
 		try("draw", function() triggerUpdates() end)
 	end
+	---Draws after settings changed in place, which the options window has every pass read again.
+	local function DrawEdited()
+		TRB.Functions.Color:MarkPaintStale()
+		Draw()
+	end
 	local function Node(index)
 		return group:GetNode(index)
 	end
@@ -247,7 +252,7 @@ function hooks.afterEvents(ctx)
 	check("the 18-20 charge is no full Ice Lance, so it gets no full charge color", #gates4 == 0)
 	check("the gates read the count", slot1 ~= nil and gateValues[slot1] ~= nil and gateValues[slot1][1] == 15)
 
-	-- Nothing changed, so a second draw writes only the count to each gate.
+	-- Nothing changed, so a second draw writes nothing, or only the count to each gate when the count is secret.
 	local gateWrites = { range = 0, show = 0, value = 0 }
 	local wrappedGates = {}
 	for index = 1, 3 do
@@ -262,8 +267,14 @@ function hooks.afterEvents(ctx)
 		end
 	end
 	Draw()
-	check("an unchanged draw skips the gates' ranges and shows, writing only the count", gateWrites.range == 0 and gateWrites.show == 0
+	check("an unchanged draw writes nothing to the gates", gateWrites.range == 0 and gateWrites.show == 0 and gateWrites.value == 0)
+	drv.stacks = SECRET
+	Draw()
+	gateWrites.range, gateWrites.show, gateWrites.value = 0, 0, 0
+	Draw()
+	check("with a secret count it skips the gates' ranges and shows, writing only the count", gateWrites.range == 0 and gateWrites.show == 0
 		and gateWrites.value == 3)
+	drv.stacks = 15
 	for _, gate in ipairs(wrappedGates) do
 		gate.SetMinMaxValues, gate.Show, gate.SetValue = nil, nil, nil
 	end
@@ -271,11 +282,11 @@ function hooks.afterEvents(ctx)
 	local indicator1, indicator2 = shatterColors.customIndicators[1], shatterColors.customIndicators[2]
 	local savedModes = { indicator1.mode, indicator2.mode, indicator1.value, indicator2.value }
 	indicator1.mode, indicator1.value = "enabled", 12
-	Draw()
+	DrawEdited()
 	local gates2, colors2 = Gates(2)
 	check("a custom indicator on a charge's last stack replaces its full charge color", List(gates2) == "12" and colors2[1] == indicator1)
 	indicator2.mode, indicator2.value = "enabled", 9
-	Draw()
+	DrawEdited()
 	gates2, colors2 = Gates(2)
 	check("custom indicators in one charge gate in stack order, with no full charge color", List(gates2) == "9,12"
 		and colors2[1] == indicator2 and colors2[2] == indicator1)
@@ -283,12 +294,12 @@ function hooks.afterEvents(ctx)
 	indicator1.mode, indicator2.mode, indicator1.value, indicator2.value = savedModes[1], savedModes[2], savedModes[3], savedModes[4]
 
 	shatterColors.threshold.enabled = false
-	Draw()
+	DrawEdited()
 	check("with Change Shatter color at Ice Lance stacks off, no charge gates", #Gates(1) == 0 and #Gates(2) == 0 and #Gates(3) == 0)
 	shatterColors.threshold.enabled = true
 
 	drv.stacks = SECRET
-	Draw()
+	DrawEdited()
 	local _, _, secretSlot = Gates(2)
 	check("a secret count goes straight to the nodes and the gates", values[Node(2)] == SECRET
 		and secretSlot ~= nil and gateValues[secretSlot][1] == SECRET)

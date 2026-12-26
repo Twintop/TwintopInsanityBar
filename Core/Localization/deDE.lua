@@ -588,8 +588,6 @@ if locale == "deDE" then
     L["RogueAssassinationThresholdDeathFromAboveTooltip"] = "Dies zeigt die vertikale Linie auf der Leiste an, die markiert, wie viel Energie benötigt wird, um Tod von oben zu nutzen. Wenn auf Abklingzeit oder ohne Combopunkte, wird es als 'nicht benutzbar' gefärbt."
     L["RogueAssassinationThresholdDismantle"] = "Zerlegen"
     L["RogueAssassinationThresholdDismantleTooltip"] = "Dies zeigt die vertikale Linie auf der Leiste an, die markiert, wie viel Energie benötigt wird, um Zerlegen zu nutzen."
-    L["RogueOutlawColorPickerRollTheBonesHold"] = "Rahmenfarbe, wenn du Schicksalswürfel nicht nutzen solltest (aktuelle Würfe behalten)"
-    L["RogueOutlawColorPickerRollTheBonesUse"] = "Rahmenfarbe, wenn du Schicksalswürfel nutzen solltest (nicht aktiv oder neu würfeln)"
     L["RogueOutlawThresholdAmbush"] = "Hinterhalt (Unsichtbarkeit)"
     L["RogueOutlawThresholdAmbushTooltip"] = "Dies zeigt die vertikale Linie auf der Leiste an, die markiert, wie viel Energie benötigt wird, um Hinterhalt zu nutzen. Nur sichtbar in Tarnung oder nutzbar via Toter Winkel, Sepsis oder Erdrosseln."
     L["RogueOutlawThresholdCheapShot"] = "Fieser Trick (Unsichtbarkeit)"

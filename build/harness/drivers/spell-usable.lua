@@ -110,25 +110,57 @@ function hooks.afterEvents(ctx)
 	second:IsUsable()
 	check("An unchanged re-read leaves it clean", TRB.Data.lookupDirty == false)
 
-	-- A threshold pass: a line reads its spell's usability only when one of its rules asks.
+	-- A spell's cost is read once until the cache is wiped, and a free spell keeps the last cost it had.
 	local G = desktop
+	local costType = G.Enum.PowerType.Mana
+	local costReads, costAnswer = 0, nil
+	G.C_Spell.GetSpellPowerCost = function()
+		costReads = costReads + 1
+		return costAnswer
+	end
+	local function Costs(cost)
+		costReads, costAnswer = 0, cost and { { type = costType, cost = cost, minCost = cost } } or nil
+		wipe(TRB.Data.cache.values.resource)
+	end
+	local costSpell = TRB.Classes.SpellBase:New({ id = 990021, primaryResourceType = costType, primaryResourceTypeProperty = "cost" })
+	Costs(40)
+	check("A cost is read once", costSpell:GetPrimaryResourceCost() == 40 and costSpell:GetPrimaryResourceCost() == 40 and costReads == 1, costReads)
+	check("and leaves the spell not free", costSpell:IsFree() == false)
+	Costs(0)
+	check("A free spell keeps its last cost", costSpell:GetPrimaryResourceCost() == 40 and costSpell:GetPrimaryResourceCost() == 40 and costReads == 1, costReads)
+	check("unless the caller asks for none", costSpell:GetPrimaryResourceCost(true) == 0)
+	check("and says it is free", costSpell:IsFree() == true)
+	Costs(nil)
+	check("A spell the client gives no cost keeps its last one, asked once",
+		costSpell:GetPrimaryResourceCost() == 40 and costSpell:GetPrimaryResourceCost() == 40 and costReads == 1, costReads)
+	Costs(45)
+	check("A changed cost shows once the cache is wiped", costSpell:GetPrimaryResourceCost() == 45 and costSpell:IsFree() == false)
+	local customSpell = TRB.Classes.SpellBase:New({ id = 990022, primaryResourceType = costType, primaryResourceTypeProperty = "custom", primaryResourceTypePropertyValue = 12 })
+	Costs(40)
+	check("A spell with its own cost never asks the client", customSpell:GetPrimaryResourceCost() == 12 and customSpell:GetPrimaryResourceCost() == 12 and costReads == 0)
+	-- The casting snapshot asks for a cost with a plain table in a spell's place.
+	local plainSpell = { id = 990023, primaryResourceType = costType, primaryResourceTypeProperty = "cost", primaryResourceTypeMod = 1 }
+	check("A plain table is answered like a spell", SpellBase.GetPrimaryResourceCost(plainSpell, true, true) == 40
+		and SpellBase.GetPrimaryResourceCost(plainSpell, true, true) == 40 and costReads == 1, costReads)
+	Costs(0)
+	check("free or not", SpellBase.GetPrimaryResourceCost(plainSpell, true, true) == 0)
+
+	-- A threshold pass: a line reads its spell's usability only when one of its rules asks.
 	local Threshold = TRB.Functions.Threshold
 	local settings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-	local powerType = G.Enum.PowerType.Mana
 	-- A cost on the bar, so the generic rules reach their usability check.
-	G.C_Spell.GetSpellPowerCost = function()
-		return { { type = powerType, cost = 30, minCost = 30 } }
-	end
+	Costs(30)
 	---@param key string
 	---@param id integer
 	---@param isSnowflake boolean
 	---@param stealth boolean?
 	---@return TRB.Classes.SpellThreshold
 	local function NewLine(key, id, isSnowflake, stealth)
+		settings.thresholds.thresholdDictionary[key] = { enabled = true }
 		return TRB.Classes.SpellThreshold:New({
 			id = id,
 			settingKey = key,
-			primaryResourceType = powerType,
+			primaryResourceType = costType,
 			isSnowflake = isSnowflake,
 			stealth = stealth,
 		})
@@ -177,7 +209,7 @@ function hooks.afterEvents(ctx)
 	bar:Set(node, 1000000)
 	local state = TRB.Classes.ThresholdState:New()
 
-	-- What each line was handed to the draw step with.
+	-- What each line was handed to the draw step with. A hidden line isn't.
 	local drawn = {}
 	local adjust = Threshold.AdjustThresholdDisplay
 	Threshold.AdjustThresholdDisplay = function(self, spell, key, threshold, showThreshold, frameLevel, pairOffset, color, ...)
@@ -216,7 +248,7 @@ function hooks.afterEvents(ctx)
 		check("A usable line after an unusable one draws in its own color", drawn.driverUsable.color == colors.over.color
 			and drawn.driverUnusable.color == colors.under.color and drawn.driverUsable.show == true,
 			tostring(drawn.driverUsable.color) .. " / " .. tostring(drawn.driverUnusable.color))
-		check("A stealth line out of stealth is hidden", drawn.driverStealth.show == false)
+		check("A stealth line out of stealth is hidden", drawn.driverStealth == nil and nodeThresholds[4]:IsShown() == false)
 
 		NextTick()
 		twiceAsks = 0

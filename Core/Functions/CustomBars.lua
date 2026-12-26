@@ -74,6 +74,7 @@ local L = TRB.Localization
 ---@field public max number?
 ---@field public nodeKeys string[]? # Each node's value cache key
 ---@field public indicated boolean? # Whether a Color Indicator colored, curved, or glowed the bar on its last draw
+---@field public idlePass integer? # The passVersion under which no Color Indicator last targeted the bar, which wore its own colors
 
 CustomBars.kinds = {
 	buffTime = "buffTime",
@@ -606,14 +607,16 @@ end
 ---@return string?
 local function GetDisplayedKey()
 	local character = TRB.Data.character
-	if character == nil or character.compositeKey == nil then
+	local own = character ~= nil and character.compositeKey or nil
+	if own == nil then
 		return nil
 	end
+	local displayed = TRB.Functions.Class:GetActiveDisplayCompositeKey()
 	-- Edit Mode and Preview Mode place the character's own bars, whatever its form.
-	if TRB.Functions.EditMode:IsShowingAllBars() then
-		return character.compositeKey
+	if displayed == nil or displayed == own or TRB.Functions.EditMode:IsShowingAllBars() then
+		return own
 	end
-	return TRB.Functions.Class:GetActiveDisplayCompositeKey() or character.compositeKey
+	return displayed
 end
 
 ---Whether a specialization's bars are the ones being drawn.
@@ -2270,6 +2273,11 @@ end
 ---@param settings table # The spec cache settings
 ---@param redraw boolean
 local function RenderIndicators(entry, group, settings, redraw)
+	local passVersion = TRB.Data.resolvedIndicators.passVersion
+	if entry.idlePass == passVersion and not redraw then
+		return
+	end
+	entry.idlePass = nil
 	local Color = TRB.Functions.Color
 	local key = entry.key
 	local indicators = Color:GetResolvedIndicators(key)
@@ -2278,6 +2286,7 @@ local function RenderIndicators(entry, group, settings, redraw)
 	local indicated = (indicators ~= nil and next(indicators) ~= nil) or (gradients ~= nil and next(gradients) ~= nil)
 		or Color:GetResolvedGlow(key) ~= nil or (gradientGlows ~= nil and gradientGlows.count > 0)
 	if not indicated and not entry.indicated and not redraw then
+		entry.idlePass = passVersion
 		return
 	end
 	entry.indicated = indicated

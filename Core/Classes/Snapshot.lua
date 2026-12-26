@@ -9,7 +9,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field public casting TRB.Classes.SnapshotCasting
 ---@field public audio table
 ---@field public attributes table
----@field public formatted TRB.Classes.SnapshotFormatted Pre-formatted display strings, populated at event time
+---@field public formatted TRB.Classes.SnapshotFormatted # Display strings, each kept until its value changes
 TRB.Classes.SnapshotData = {}
 TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 
@@ -26,7 +26,69 @@ TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 
 ---@class TRB.Classes.SnapshotFormatted
 ---@field public additionalPower table<string, TRB.Classes.AdditionalPowerValues> # Keyed by power token, e.g. "MANA"
+---@field public resource string? # This and the next three are built on their first read after a power event; see resourceBuilders
+---@field public resourceAbbrev string?
+---@field public resourcePercent string? # Scaled to 100 at the mana precision
+---@field public resource2 string?
+---@field public resourceValue any # The resource as the last power event read it, which may be secret
+---@field public resourceType integer? # The power type it was read from
+---@field public hasResource boolean? # Whether one was read
+---@field public resource2Value any # The secondary resource as the last power event read it, which may be secret
+---@field public hasResource2 boolean?
 ---@field [string] string|number|boolean
+
+-- Inside the 20Hz tick this reuses the player's curve results until the next power event (CurveMemo.lua).
+local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
+-- The percent's "%.Nf" string, rebuilt only when the precision changes.
+local percentFormat, percentPrecision = nil, nil
+
+-- How each resource string is built from what Character:UpdateResourceValues stored.
+---@type table<string, fun(formatted: TRB.Classes.SnapshotFormatted): string?>
+local resourceBuilders = {
+	resource = function(formatted)
+		if formatted.hasResource then
+			return string.format("%s", formatted.resourceValue)
+		end
+	end,
+	resourceAbbrev = function(formatted)
+		if formatted.hasResource then
+			return TRB.Functions.String:ConvertToAbbreviatedNumber(formatted.resourceValue)
+		end
+	end,
+	-- Rage and Energy percents use the mana precision too.
+	resourcePercent = function(formatted)
+		if not formatted.hasResource then
+			return
+		end
+		local precision = 1
+		local entry = TRB.Data.specCache ~= nil and TRB.Data.specCache[TRB.Data.character.compositeKey] or nil
+		if entry ~= nil and entry.settings ~= nil and entry.settings.precision ~= nil then
+			precision = entry.settings.precision.mana or 1
+		end
+		if precision ~= percentPrecision then
+			percentFormat, percentPrecision = "%." .. precision .. "f", precision
+		end
+		return string.format(percentFormat, UnitPowerPercent("player", formatted.resourceType, true, CurveConstants.ScaleTo100))
+	end,
+	resource2 = function(formatted)
+		if formatted.hasResource2 then
+			return string.format("%s", formatted.resource2Value)
+		end
+	end,
+}
+
+-- A power event clears the resource strings, so each is built once, by the first reader that wants it.
+local formattedMeta = {
+	__index = function(formatted, key)
+		local build = resourceBuilders[key]
+		if build == nil then
+			return nil
+		end
+		local text = build(formatted)
+		formatted[key] = text
+		return text
+	end
+}
 
 ---Creates a new SnapshotData object
 ---@param attributes table? # Custom attributes to be tracked
@@ -43,10 +105,7 @@ function TRB.Classes.SnapshotData:New(attributes)
 	self.audio = {}
 	self.attributes = attributes or {}
 	self.attributes.resource = self.attributes.resource or 0
-	---Pre-formatted display strings, populated at event time so the render tick
-	---can copy them into lookup[] without redoing expensive string.format / number
-	---abbreviation work.  Keys mirror the lookup variable names minus the "$" prefix.
-	self.formatted = { additionalPower = {} }
+	self.formatted = setmetatable({ additionalPower = {} }, formattedMeta)
 
 	return self
 end
@@ -207,6 +266,7 @@ end
 ---@field public maxIndependentStacks integer? # Cap on live applications, nil when uncapped
 ---@field public nextStackEndTime number? # End time of the application expiring soonest
 ---@field public nextStackRemaining number # Seconds until the application expiring soonest is gone
+---@field public atRest boolean? # Whether the buff was found down and reset, and nothing a reset clears, except attributes, was written to it since
 TRB.Classes.SnapshotBuff = {}
 TRB.Classes.SnapshotBuff.__index = TRB.Classes.SnapshotBuff
 
@@ -288,6 +348,7 @@ function TRB.Classes.SnapshotBuff:Reset(includeAttributes, force)
 		TRB.Functions.Aura:RemoveBuffAuraInstanceId(self.auraInstanceId)
 	end
 	self.auraInstanceId = nil
+	self.atRest = false
 	self.isActive = false
 	self.endTime = nil
 	self.duration = 0
@@ -324,6 +385,14 @@ function TRB.Classes.SnapshotBuff:Reset(includeAttributes, force)
 			end
 		end
 	end
+end
+
+---Resets a buff that was found down, which it then is left as until something writes to it.
+---@param buff TRB.Classes.SnapshotBuff
+local function PutToRest(buff)
+	buff:Reset()
+	-- A class may write to a custom property itself, so a buff with any is reset every time.
+	buff.atRest = #buff.customPropertyDefinitions == 0
 end
 
 ---Configures tick-based resource generation data for a periodic buff
@@ -363,6 +432,7 @@ function TRB.Classes.SnapshotBuff:EnterPauseMode()
 	self.previousRemaining = self.remaining
 
 	-- Enter pause mode
+	self.atRest = false
 	self.pauseStartTime = GetTime()
 	self.isPaused = true
 	self.currentlySimple = true
@@ -418,6 +488,12 @@ end
 ---@return number # Duration remaining on the Snapshot
 function TRB.Classes.SnapshotBuff:GetRemainingTime(currentTime, useLeeway, force)
 	currentTime = currentTime or GetTime()
+
+	-- Down, and still as its reset left it.
+	if self.atRest and next(self.attributes) == nil then
+		self.lastRefreshGetTime = currentTime
+		return 0
+	end
 
 	-- Handle pause mode with max duration tracking
 	if self.isPaused and self.pauseMaxDuration ~= nil then
@@ -476,7 +552,7 @@ function TRB.Classes.SnapshotBuff:GetRemainingTime(currentTime, useLeeway, force
 	end
 
 	if not self.isActive then
-		self:Reset()
+		PutToRest(self)
 	end
 
 	self.remaining = remainingTime
@@ -505,6 +581,7 @@ function TRB.Classes.SnapshotBuff:Initialize(eventType, simple, unit)
 		simple = false
 	end
 	if self.onlyRefreshOnRequest then
+		self.atRest = false
 		self.refreshRequested = true
 	end
 	self:Refresh(eventType, simple, unit)
@@ -517,6 +594,7 @@ end
 ---@param stacks integer? # Number of stacks to set when initializing
 function TRB.Classes.SnapshotBuff:InitializeCustom(duration, startTime, hasStacks, stacks)
 	local startTime = startTime or GetTime()
+	self.atRest = false
 	self.duration = duration
 	self.endTime = startTime + duration
 	self.isCustom = true
@@ -690,6 +768,7 @@ end
 ---Initializes the buff with custom endTime and duration values
 ---@param hasStacks boolean? # Should the buff be marked as having stacks
 function TRB.Classes.SnapshotBuff:InitializeCustomSimple(hasStacks)
+	self.atRest = false
 	self.isCustom = true
 	self.isActive = true
 	if hasStacks then
@@ -870,6 +949,7 @@ function TRB.Classes.SnapshotBuff:AddIndependentStack(duration, startTime)
 		end
 	end
 
+	self.atRest = false
 	self.duration = duration
 	self:SyncIndependentStacks(currentTime)
 end
@@ -1090,6 +1170,7 @@ local function ParseBuffData(buff, aura)
         else
             buff.currentlySimple = false
         end
+		buff.atRest = false
         buff.previousRemaining = buff.remaining
 
         buff.auraInstanceId = aura.auraInstanceID
@@ -1110,6 +1191,7 @@ end
 ---Requests a refresh of the buff after the embargo has passed, if specified
 ---@param embargo number? # Timestamp to embargo the refresh until
 function TRB.Classes.SnapshotBuff:RequestRefresh(embargo)
+	self.atRest = false
 	self.refreshRequested = true
 	self.refreshEmbargo = embargo
 end
@@ -1171,48 +1253,25 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 
 	local id = self.parent.spell.buffId or self.parent.spell.spellId or self.parent.spell.id or nil
 	if id ~= nil then
-		if eventType == "SPELL_AURA_APPLIED" or eventType == "SPELL_AURA_REFRESH" or eventType == "SPELL_AURA_APPLIED_DOSE" then -- Gained buff
-			self.isActive = true
-			local _, isSecret
+		if eventType == nil or eventType == "" then
+			local aura
 			if unit == "player" then
-				_, isSecret = ParseBuffData(self, C_UnitAuras.GetPlayerAuraBySpellID(id))
+				aura = C_UnitAuras.GetPlayerAuraBySpellID(id)
 			else
-				_, isSecret = ParseBuffData(self, TRB.Functions.Aura:FindBuffById(id, unit))
+				aura = TRB.Functions.Aura:FindBuffById(id, unit)
 			end
-			-- Unreadable aura: no endTime to work from, so leave it flagged active and let the
-			-- combat log's SPELL_AURA_REMOVED clear it rather than expiring it immediately.
-			if isSecret then
+			-- A missing aura clears the buff at once; only a paused one can outlive it.
+			if aura == nil and not self.isPaused then
+				if self.atRest and next(self.attributes) == nil then
+					self.lastRefreshGetTime = 0
+				else
+					PutToRest(self)
+				end
 				return
 			end
-			if not simple and not self.currentlySimple then
-				self:GetRemainingTime()
 
-				if self.hasTicks then
-					self:UpdateTicks()
-				end
-			end
-		elseif eventType == "SPELL_AURA_REMOVED_DOSE" then -- Lost stack
-			if self.applications ~= nil then
-				self.applications = self.applications - 1
-			end
-		elseif eventType == "SPELL_AURA_REMOVED" or eventType == "SPELL_DISPEL" then -- Lost buff
-			self:Reset()
-		elseif eventType == "SPELL_PERIODIC_ENERGIZE" then -- Tick with gain of energy
-			self:GetRemainingTime()
-
-			if self.hasTicks then
-				self:UpdateTicks()
-			end
-		elseif eventType == nil or eventType == "" then
 			local currentTime = GetTime()
-			local foundId = nil
-			local isSecret = false
-
-			if unit == "player" then
-				foundId, isSecret = ParseBuffData(self, C_UnitAuras.GetPlayerAuraBySpellID(id))
-			else
-				foundId, isSecret = ParseBuffData(self, TRB.Functions.Aura:FindBuffById(id, unit))
-			end
+			local foundId, isSecret = ParseBuffData(self, aura)
 
 			-- Unreadable aura: keep whatever event-driven state we already had
 			if isSecret then
@@ -1236,6 +1295,40 @@ function TRB.Classes.SnapshotBuff:Refresh(eventType, simple, unit)
 				else
 					self:Reset()
 				end
+			end
+		elseif eventType == "SPELL_AURA_APPLIED" or eventType == "SPELL_AURA_REFRESH" or eventType == "SPELL_AURA_APPLIED_DOSE" then -- Gained buff
+			self.atRest = false
+			self.isActive = true
+			local _, isSecret
+			if unit == "player" then
+				_, isSecret = ParseBuffData(self, C_UnitAuras.GetPlayerAuraBySpellID(id))
+			else
+				_, isSecret = ParseBuffData(self, TRB.Functions.Aura:FindBuffById(id, unit))
+			end
+			-- Unreadable aura: no endTime to work from, so leave it flagged active and let the
+			-- combat log's SPELL_AURA_REMOVED clear it rather than expiring it immediately.
+			if isSecret then
+				return
+			end
+			if not simple and not self.currentlySimple then
+				self:GetRemainingTime()
+
+				if self.hasTicks then
+					self:UpdateTicks()
+				end
+			end
+		elseif eventType == "SPELL_AURA_REMOVED_DOSE" then -- Lost stack
+			if self.applications ~= nil then
+				self.atRest = false
+				self.applications = self.applications - 1
+			end
+		elseif eventType == "SPELL_AURA_REMOVED" or eventType == "SPELL_DISPEL" then -- Lost buff
+			self:Reset()
+		elseif eventType == "SPELL_PERIODIC_ENERGIZE" then -- Tick with gain of energy
+			self:GetRemainingTime()
+
+			if self.hasTicks then
+				self:UpdateTicks()
 			end
 		end
 	end
@@ -1708,6 +1801,18 @@ local function LogCounted(key)
 	if log ~= nil then
 		log[key] = (log[key] or 0) + 1
 	end
+end
+
+---The cooldown's state as one number: whether it runs, recharges, or has no charges left, and the version of its times.
+---@return integer
+function TRB.Classes.SnapshotCooldown:GetStateKey()
+	local onCooldown = self.onCooldown
+	-- The flags too: a cooldown can end, and a last hand-counted charge can be spent, with no new version.
+	local key = self.version * 8 + (onCooldown and 4 or 0) + (self.isActive and 2 or 0)
+	if (onCooldown or self.secretOnCooldown) and self:IsUnusable() then
+		key = key + 1
+	end
+	return key
 end
 
 ---Initializes manual charge tracking mode. When enabled, charges are tracked via events

@@ -285,10 +285,13 @@ function hooks.afterEvents(ctx)
 	local nodeColors = eclipseColors.nodeColors
 	check("each node takes its own charge's color", Fill(1) == nodeColors.charge1 and Fill(3) == nodeColors.charge3 and Fill(4) == nodeColors.charge4)
 	eclipseColors.sameColor = true
+	-- As an edit in the options does.
+	TRB.Functions.Color:MarkPaintStale()
 	Draw()
 	check("with the highest color for all, every filled node takes the third charge's", Fill(1) == nodeColors.charge3 and Fill(3) == nodeColors.charge3
 		and Fill(4) == nodeColors.charge4)
 	eclipseColors.sameColor = false
+	TRB.Functions.Color:MarkPaintStale()
 	local stealthIndicator = TRB.Data.settings.druid.general.colors.shared.indicatorColors.borderStealth
 	local stealthTargets = stealthIndicator.targets
 	stealthIndicator.targets = { eclipseBar = { bar = true, border = false, background = false } }

@@ -15,11 +15,34 @@ TRB.Details.coreNewsContent = [====[
 - [#1063](#1063) Improve bar text update performance for text on showing bars.
 - [#1065](#1065) Improve resource bar update performance while no Border Glow is active.
 - [#1083](#1083) Update LibEditMode to version 20.
+- [#1087](#1087) Improve bar text update performance, primarily in combat for text whose values aren't changing.
+- [#1088](#1088) Improve bar text update performance, primarily while no cast bar, Timer Bar, pet, or totem is active.
+- [#1089](#1089) Improve threshold line update performance, primarily for lines that are hidden or turned off.
+- [#1090](#1090) Improve bar update performance, primarily for bars whose colors aren't changing.
+- [#1091](#1091) Improve bar update performance, primarily for segmented bars and for bars with an Overcap color.
+- [#1092](#1092) Improve threshold line update performance, primarily for custom threshold lines.
+- [#1093](#1093) Improve cast bar update performance, primarily for the player and pet cast bars.
+- [#1094](#1094) Improve bar text update performance, primarily each time your resource changes.
+- [#1095](#1095) Improve overall update performance, primarily while nothing is changing.
+- [#1096](#1096) Improve bar update performance, primarily for bars of points, charges, stacks, or runes that aren't changing.
+- [#1097](#1097) Improve threshold line update performance, primarily for lines whose ability is on cooldown.
+- [#1098](#1098) Improve threshold line update performance, primarily with Hide while on cooldown enabled.
+- [#1099](#1099) Improve Color Indicator update performance, primarily for specializations with several bars.
+- [#1100](#1100) Improve threshold line update performance, primarily for custom threshold lines on bars of charges, stacks, and timers.
+- [#1101](#1101) Improve bar visibility update performance, primarily when a cast starts or ends.
+- [#1102](#1102) Improve buff tracking update performance, primarily for buffs that aren't active.
+- [#1103](#1103) Improve bar visibility update performance, primarily while bars fade out.
+- [#1115](#1115) Fix saved settings being replaced with the defaults on logout after an error stopped them from loading.
 
 ## Edit Mode
 
 - [#1083](#1083) Bars dragged in Edit Mode follow Edit Mode's own Snap setting.
 - [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings.
+
+## Thresholds
+
+- [#1108](#1108) Fix threshold line icons losing their desaturation with cooldown addons such as CDM Dark Mode.
+- [#1112](#1112) Fix the Desaturate icons when not usable option staying grayed out on the Threshold Shared Settings tab after opening the Threshold Lines tab.
 
 ---
 

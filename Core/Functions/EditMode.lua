@@ -1393,6 +1393,7 @@ end
 
 ---Called when Edit Mode is entered
 function TRB.Functions.EditMode:OnEditModeEnter()
+	TRB.Functions.BarVisibility:Unsettle()
 	TRB.Functions.Preview:SetActive(false)
 
 	-- Raise ALL wrapper frames' strata so selection frames can receive mouse events

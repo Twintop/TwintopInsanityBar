@@ -1041,7 +1041,6 @@ local function HavocConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.demonhunter_havoc
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 12, 1, yCoord, {
 		barTargetLabels = { primary = L["ResourceFury"] },
 		labels = havocThresholdLabels,
@@ -1519,7 +1518,6 @@ local function VengeanceConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.demonhunter_vengeance
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 12, 2, yCoord, {
 		barTargetLabels = { primary = L["ResourceFury"] },
 		labels = vengeanceThresholdLabels,
@@ -1924,7 +1922,6 @@ local function DevourerConstructThresholdListPanel(parent)
 	local interfaceSettingsFrame = TRB.Frames.interfaceSettingsFrameContainer
 	local controls = interfaceSettingsFrame.controls.demonhunter_devourer
 	local yCoord = 5
-	controls.colors.threshold = {}
 	yCoord = TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, spec, 12, 3, yCoord, {
 		barTargetLabels = {
 			primary = L["ResourceFury"],

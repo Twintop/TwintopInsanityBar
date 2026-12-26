@@ -14,9 +14,6 @@ local Character = TRB.Functions.Character
 -- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 -- Voidbinding detection state: tooltip-based healing comparison
 local previousDescriptionHealing = nil  ---@type number|nil # Prayer of Mending healing from last frame's tooltip
 local lastKnownVersOffensive = nil      ---@type number|nil # Last non-secret GetCombatRatingBonus(29) reading
@@ -50,13 +47,11 @@ local isHolyWordEndCapElement = {
 	endCapChastise = true,
 }
 
--- The previous Holy Word mapping, compared against the rebuilt one each tick; reused so the tick allocates nothing.
+-- The previous Holy Word mapping, compared against the rebuilt one; reused so the tick allocates nothing.
 local holyWordMappingSnapshot = {}
 
---- Builds (or refreshes) the Holy Word node mapping that maps e.g. "holyWordSerenity1" → physical node index.
---- This is used by GetBarTextFrame to anchor bar text to the correct Holy Word node.
---- Safe to call any time after SwitchSpec has populated talents/spells; the mapping is also
---- refreshed every tick by UpdateResourceBar.
+--- Builds the Holy Word node mapping, e.g. "holyWordSerenity1" → physical node index, which GetBarTextFrame anchors by.
+--- Safe to call any time after SwitchSpec has filled talents and spells; drawing the bar rebuilds it too.
 local function BuildHolyWordNodeMapping()
 	local specCache = TRB.Data.specCache
 	local holyTalents = specCache and specCache.priest_holy and specCache.priest_holy.talents
@@ -468,17 +463,6 @@ local function FillSpellData_Shadow()
 	local spells = specCache.priest_shadow.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
 
 	TRB.Classes.Mainline.Priest.ShadowSpells.FillBarTextVariables(specCache.priest_shadow)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:UpdateTrackedSpells(currentTime)
-end
-
-local function TargetsCleanup(clearAll)
-	local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-	targetData:Cleanup(clearAll)
 end
 
 local function ConstructResourceBar(settings)
@@ -1416,8 +1400,6 @@ local function RefreshLookupData_Shadow()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local snapshots = snapshotData.snapshots
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
 	local currentTime = GetTime()
 
 	local lookup = TRB.Data.lookup or {}
@@ -1430,7 +1412,6 @@ local function RefreshLookupData_Shadow()
 		or activeVars["$insanityMax"] or activeVars["$resourceMax"]
 		or activeVars["$shadowWordMadnessUsable"] then
 
-		-- Use the pre-formatted resource string (consumes secret at event time, normal here)
 		local insanityFormatted = snapshotData.formatted.resource or ""
 		local currentInsanityColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 		local castingInsanityColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
@@ -2503,7 +2484,6 @@ function TRB.Functions.Class:DisableEvents()
 end
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells]]
 	---@type table<integer, TRB.Classes.Snapshot>
 	local snapshots = TRB.Data.snapshotData.snapshots
@@ -2764,10 +2744,6 @@ local scratch = {
 	insanityBarColors1 = {},
 	manaBarColors3 = {},
 	barColorMap3 = {},
-	overcapCurvesInsanity1 = {},
-	overcapCurvesMana1 = {},
-	insanityGradients1 = {},
-	manaGradients1 = {},
 	serenityCues = {
 		{ id = "holyWordSerenityCharge1", condition = false },
 		{ id = "holyWordSerenityCharge2", condition = false },
@@ -2781,6 +2757,152 @@ local scratch = {
 		{ id = "mdProc", condition = false },
 	},
 }
+
+---Draws the Angelic Feather charges.
+---@param specSettings table
+---@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
+---@param spells table
+---@param currentTime number
+local function UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
+	local featherGroup = TRB.Frames.barGroups.utility
+	local cooldown = TRB.Data.snapshotData.snapshots[spells.angelicFeather.id].cooldown
+	local charges = cooldown.manualCharges or 0
+	local maxCharges = spells.angelicFeather.attributes.maxCharges
+	local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
+	if Bar:IsGroupHeld(featherGroup, maxCharges, charges, isRecharging) then
+		if isRecharging then
+			Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.utility[charges + 1], featherGroup:GetNode(charges + 1), cooldown:GetManualCooldownProgress(currentTime), 1)
+		end
+		return
+	end
+
+	local utilityColors = specSettings.colors.bars.utility
+	for chargeIndex = 1, maxCharges do
+		local utilNode = featherGroup:GetNode(chargeIndex)
+		if utilNode then
+			local nodeColorKey = nodeKeys.angelicFeather[chargeIndex]
+			local nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[nodeColorKey] or "FFFFD700"
+			-- sameColor: use highest filled charge's color for all filled nodes
+			if utilityColors.sameColor and chargeIndex <= charges and charges > 0 then
+				local highestKey = nodeKeys.angelicFeather[charges]
+				nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[highestKey] or nodeColor
+			end
+			local value = 0
+			if chargeIndex <= charges then
+				value = 1
+			elseif chargeIndex == charges + 1 and isRecharging then
+				value = cooldown:GetManualCooldownProgress(currentTime)
+			end
+			utilNode:ClearTimerDuration()
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.utility[chargeIndex], utilNode, value, 1)
+			Bar:PaintNode(utilNode, nil, nodeColor, utilityColors.border.color, utilityColors.background.color)
+		end
+	end
+	Bar:HoldGroup(featherGroup, maxCharges, charges, isRecharging)
+end
+
+-- The Holy Words the bar was last drawn with, in node order: each one's cooldown and first node.
+local drawnHolyWords = { count = 0, nodeCount = 0, cooldowns = {}, firstNodes = {} }
+
+---Packs the charges of the Holy Words drawn into one number, so any node changing state changes it.
+---@return integer
+local function GetHolyWordsState()
+	local state = 0
+	for i = 1, drawnHolyWords.count do
+		local cooldown = drawnHolyWords.cooldowns[i]
+		local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
+		state = state * 128 + (cooldown.manualCharges or 0) * 16 + (cooldown.manualMaxCharges or 1) * 2 + (isRecharging and 1 or 0)
+	end
+	return state
+end
+
+---Draws the Holy Word charges.
+---@param specSettings table
+---@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param currentTime number
+---@param barColors table # The bar's indicator colors
+---@param wordColors table<string, table> # Each Holy Word's own indicator colors, for its recharging node
+local function UpdateHolyWords(specSettings, specCacheSettings, spells, currentTime, barColors, wordColors)
+	local holyWordsGroup = TRB.Frames.barGroups.holyWords
+	if holyWordsGroup == nil then
+		BuildHolyWordNodeMapping()
+		return
+	end
+	if Bar:IsGroupHeld(holyWordsGroup, drawnHolyWords.nodeCount, GetHolyWordsState()) then
+		for i = 1, drawnHolyWords.count do
+			local cooldown = drawnHolyWords.cooldowns[i]
+			if cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
+				local x = drawnHolyWords.firstNodes[i] + (cooldown.manualCharges or 0)
+				Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyWordsGroup:GetNode(x), cooldown:GetManualCooldownProgress(currentTime), 1)
+			end
+		end
+		return
+	end
+
+	local hwColors = specSettings.colors.bars.holyWords
+	local cpBorderColor = barColors.border or hwColors.border.color
+	local cpBackgroundColor = barColors.background or hwColors.background.color
+	local snapshots = TRB.Data.snapshotData.snapshots
+	local wordCount, currentCp = 0, 1
+
+	-- Use BarTypeDefinition ordering to iterate Holy Words in user-configured order
+	local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
+	local orderedKeys = holyWordsBarTypeDef:GetOrderedNodeKeys(hwColors)
+
+	-- Rebuild runtime node mapping for GetBarTextFrame
+	BuildHolyWordNodeMapping()
+
+	for _, nodeKey in ipairs(orderedKeys) do
+		local hwDef = holyWordKeyToDef[nodeKey]
+		local nodeColorEntry = hwColors.nodeColors[nodeKey]
+		local nodeEnabled = nodeColorEntry and nodeColorEntry.enabled
+		if hwDef and hwDef.spell and nodeEnabled and talents:IsTalentActive(hwDef.spell) then
+			-- Sanctify is removed by Ultimate Serenity
+			if nodeKey ~= "holyWordSanctify" or not talents:IsTalentActive(spells.ultimateSerenity) then
+				local cooldown = snapshots[hwDef.spell.id].cooldown
+				local charges = cooldown.manualCharges or 0
+				local maxCharges = cooldown.manualMaxCharges or 1
+				local baseColor = nodeColorEntry.color or "FFFFFFFF"
+				local endCapElement = holyWordEndCapElements[nodeKey]
+				wordCount = wordCount + 1
+				drawnHolyWords.cooldowns[wordCount], drawnHolyWords.firstNodes[wordCount] = cooldown, currentCp
+
+				-- Per-HW indicator colors for node-specific coloring on the recharging node
+				local hwNodeColors = wordColors[hwDef.key]
+
+				for chargeIndex = 1, maxCharges do
+					local cpNode = holyWordsGroup:GetNode(currentCp)
+					if cpNode then
+						local cpColor = barColors.bar or baseColor
+						local nodeBorderColor = cpBorderColor
+						local nodeBackgroundColor = cpBackgroundColor
+						local value = 0
+						if chargeIndex <= charges then
+							-- Available charge: full bar
+							value = 1
+						elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
+							-- Currently recharging: manual timer-based progress
+							value = cooldown:GetManualCooldownProgress(currentTime)
+						end
+						cpNode:ClearTimerDuration()
+						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[currentCp], cpNode, value, 1)
+						-- Per-HW indicator: node-specific coloring on the recharging node only
+						if chargeIndex == charges + 1 then
+							if hwNodeColors.bar then cpColor = hwNodeColors.bar end
+							if hwNodeColors.border then nodeBorderColor = hwNodeColors.border end
+							if hwNodeColors.background then nodeBackgroundColor = hwNodeColors.background end
+						end
+						Bar:PaintNode(cpNode, "holyWordsBar", cpColor, nodeBorderColor, nodeBackgroundColor, endCapElement, barColors[endCapElement])
+					end
+					currentCp = currentCp + 1
+				end
+			end
+		end
+	end
+	drawnHolyWords.count, drawnHolyWords.nodeCount = wordCount, currentCp - 1
+	Bar:HoldGroup(holyWordsGroup, drawnHolyWords.nodeCount, GetHolyWordsState())
+end
 
 local function UpdateResourceBar()
 	local currentTime = GetTime()
@@ -2822,7 +2944,6 @@ local function UpdateResourceBar()
 		if snapshotData.attributes.isTracking then
 			-- Build indicator condition map (shared across primary and secondary bar blocks)
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local surgeOfLightStacks = GetSurgeOfLightStacks(snapshotData, spells)
 			local conditionMap = scratch.conditionMap1
@@ -2834,74 +2955,65 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local powerWordsBarColors = scratch.powerWordsBarColors1
-			wipe(powerWordsBarColors)
-			powerWordsBarColors.bar = specSettings.colors.comboPoints.powerWordRadiance
-			powerWordsBarColors.border = specSettings.colors.comboPoints.border.color
-			powerWordsBarColors.background = specSettings.colors.comboPoints.background.color
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.powerWordsBar = powerWordsBarColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(powerWordsBarColors)
+				powerWordsBarColors.bar = specSettings.colors.comboPoints.powerWordRadiance
+				powerWordsBarColors.border = specSettings.colors.comboPoints.border.color
+				powerWordsBarColors.background = specSettings.colors.comboPoints.background.color
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.powerWordsBar = powerWordsBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 
 				Bar:ClearPrimaryPulse(barGroups)
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
 			-- Update Power Words secondary bar
-			if not specSettings.displayBar.secondary.neverShow then
-				local cpBorderColor = specSettings.colors.comboPoints.border.color
-				local currentCp = 1
-
+			if not specSettings.displayBar.secondary.neverShow and barGroups.secondary then
 				if talents:IsTalentActive(spells.powerWordRadiance) and specSettings.colors.comboPoints.powerWordRadiance.enabled then
+					local powerWordsGroup = barGroups.secondary
 					local cooldown = snapshots[spells.powerWordRadiance.id].cooldown
 					local charges = cooldown.manualCharges or 0
 					local maxCharges = cooldown.manualMaxCharges or 1
+					local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
 
-					for chargeIndex = 1, maxCharges do
-						if barGroups and barGroups.secondary then
-							local cpNode = barGroups.secondary:GetNode(currentCp)
+					if Bar:IsGroupHeld(powerWordsGroup, maxCharges, charges, isRecharging) then
+						if isRecharging then
+							Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.comboPoint[charges + 1], powerWordsGroup:GetNode(charges + 1), cooldown:GetManualCooldownProgress(currentTime), 1)
+						end
+					else
+						for chargeIndex = 1, maxCharges do
+							local cpNode = powerWordsGroup:GetNode(chargeIndex)
 							if cpNode then
-								local cpColor = specSettings.colors.comboPoints.powerWordRadiance
-								local cpKey = nodeKeys.comboPoint[currentCp]
+								local value = 0
 								if chargeIndex <= charges then
 									-- Available charge: full bar
-									cpNode:ClearTimerDuration()
-									Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, 1, 1)
-								elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
+									value = 1
+								elseif chargeIndex == charges + 1 and isRecharging then
 									-- Currently recharging: manual timer-based progress
-									cpNode:ClearTimerDuration()
-									local progress = cooldown:GetManualCooldownProgress(currentTime)
-									Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, progress, 1)
-								else
-									-- Empty charge (not yet recharging)
-									cpNode:ClearTimerDuration()
-									Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, 0, 1)
+									value = cooldown:GetManualCooldownProgress(currentTime)
 								end
-								TRB.Functions.Color:ApplyFillColor(cpNode, powerWordsBarColors.bar)
-								cpNode:SetBorderColor(powerWordsBarColors.border)
-								cpNode:SetBackgroundColorFromString(powerWordsBarColors.background)
-								Bar:ApplyNodeIndicators(cpNode, "powerWordsBar")
-								currentCp = currentCp + 1
+								cpNode:ClearTimerDuration()
+								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[chargeIndex], cpNode, value, 1)
+								Bar:PaintNode(cpNode, "powerWordsBar", powerWordsBarColors.bar, powerWordsBarColors.border, powerWordsBarColors.background)
 							end
 						end
+						Bar:HoldGroup(powerWordsGroup, maxCharges, charges, isRecharging)
 					end
 				end
 			end
@@ -2917,38 +3029,7 @@ local function UpdateResourceBar()
 			if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
 				if talents:IsTalentActive(spells.angelicFeather) then
 					refreshText = true
-					local cooldown = snapshots[spells.angelicFeather.id].cooldown
-					local charges = cooldown.manualCharges or 0
-					local maxCharges = spells.angelicFeather.attributes.maxCharges
-					local utilityColors = specSettings.colors.bars.utility
-
-					for chargeIndex = 1, maxCharges do
-						local utilNode = barGroups.utility:GetNode(chargeIndex)
-						if utilNode then
-							local nodeKey = nodeKeys.utility[chargeIndex]
-							local nodeColorKey = nodeKeys.angelicFeather[chargeIndex]
-							local nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[nodeColorKey] or "FFFFD700"
-							-- sameColor: use highest filled charge's color for all filled nodes
-							if utilityColors.sameColor and chargeIndex <= charges and charges > 0 then
-								local highestKey = nodeKeys.angelicFeather[charges]
-								nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[highestKey] or nodeColor
-							end
-							if chargeIndex <= charges then
-								utilNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 1, 1)
-							elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-								utilNode:ClearTimerDuration()
-								local progress = cooldown:GetManualCooldownProgress(currentTime)
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, progress, 1)
-							else
-								utilNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
-							end
-							TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-							utilNode:SetBorderColor(utilityColors.border.color)
-							utilNode:SetBackgroundColorFromString(utilityColors.background.color)
-						end
-					end
+					UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
 				end
 			end
 		end
@@ -3000,8 +3081,6 @@ local function UpdateResourceBar()
 
 			-- Build indicator condition map (hoisted above primary/HW/LW blocks so all share these)
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
-			local nodeOrder = sharedColors and sharedColors.nodeOrder
 
 			-- Precompute apotheosis end timing threshold
 			local apotheosisActive = snapshots[spells.apotheosis.id].buff.isActive
@@ -3035,53 +3114,51 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local holyWordsBarColors = scratch.holyWordsBarColors1
-			wipe(holyWordsBarColors)
 			local lightweaverBarColors = scratch.lightweaverBarColors1
-			wipe(lightweaverBarColors)
-			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.holyWordsBar = holyWordsBarColors
-			barColorMap.lightweaverBar = lightweaverBarColors
-
-			-- Holy's own bars are resolved by the node-aware walk below, not the shared resolver: several of
-			-- its indicators apply to one node of a bar rather than the whole bar. The shared health/cast bar
-			-- have no such nuance, so they still resolve the standard way.
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, nil, nil, unavailable)
-
-			-- Apply flat indicator colors (priority order, last writer wins)
 			local holyWordNodeColors = scratch.holyWordNodeColors1
-			for _, nodeColors in pairs(holyWordNodeColors) do
-				wipe(nodeColors)
-			end
-			local benedictionLightweaverBackground = nil
-			if nodeOrder and indicatorColors then
-				for i = #nodeOrder, 1, -1 do
-					local key = nodeOrder[i]
-					local indicator = indicatorColors[key]
-					if indicator and indicator.enabled and Color:IsIndicatorMet(conditionMap, key, indicator, unavailable) then
-						if indicator.targets then
-							local indicatorKey = indicator.copyOf or key
-							local holyWordColors = holyWordNodeColors[indicatorKey]
-							for barKey, elements in pairs(indicator.targets) do
-								local targetColors = barColorMap[barKey]
-								if targetColors and elements then
-									for elemKey, isTargeted in pairs(elements) do
-										-- Benediction on lightweaverBar.background is node-specific (next empty node only)
-										-- Per-HW indicators' fill, border, and background on holyWordsBar are node-specific (recharging node only)
-										if isTargeted then
-											local color = (elemKey == "bar") and indicator or indicator.color
-											if indicatorKey == "benediction" and barKey == "lightweaverBar" and elemKey == "background" then
-												benedictionLightweaverBackground = color
-											elseif holyWordColors ~= nil and barKey == "holyWordsBar" and not isHolyWordEndCapElement[elemKey] then
-												holyWordColors[elemKey] = color
-											else
-												targetColors[elemKey] = color
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, nil, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(holyWordsBarColors)
+				wipe(lightweaverBarColors)
+				local barColorMap = scratch.barColorMap2
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.holyWordsBar = holyWordsBarColors
+				barColorMap.lightweaverBar = lightweaverBarColors
+				for _, nodeColors in pairs(holyWordNodeColors) do
+					wipe(nodeColors)
+				end
+
+				-- Not the shared resolver: several indicators color one node of a bar, not all of it. The highest priority writes last.
+				local indicatorColors = sharedColors and sharedColors.indicatorColors
+				local nodeOrder = sharedColors and sharedColors.nodeOrder
+				if nodeOrder and indicatorColors then
+					for i = #nodeOrder, 1, -1 do
+						local key = nodeOrder[i]
+						local indicator = indicatorColors[key]
+						if indicator and indicator.enabled and Color:IsIndicatorMet(conditionMap, key, indicator, unavailable) then
+							if indicator.targets then
+								local indicatorKey = indicator.copyOf or key
+								local holyWordColors = holyWordNodeColors[indicatorKey]
+								for barKey, elements in pairs(indicator.targets) do
+									local targetColors = barColorMap[barKey]
+									if targetColors and elements then
+										for elemKey, isTargeted in pairs(elements) do
+											-- Benediction on lightweaverBar.background is node-specific (next empty node only)
+											-- Per-HW indicators' fill, border, and background on holyWordsBar are node-specific (recharging node only)
+											if isTargeted then
+												local color = (elemKey == "bar") and indicator or indicator.color
+												if indicatorKey == "benediction" and barKey == "lightweaverBar" and elemKey == "background" then
+													lightweaverBarColors.nextNodeBackground = color
+												elseif holyWordColors ~= nil and barKey == "holyWordsBar" and not isHolyWordEndCapElement[elemKey] then
+													holyWordColors[elemKey] = color
+												else
+													targetColors[elemKey] = color
+												end
 											end
 										end
 									end
@@ -3090,98 +3167,25 @@ local function UpdateResourceBar()
 						end
 					end
 				end
+				Color:SetResolvedEndCap("manaBar", manaBarColors.endCap)
+				Color:SetResolvedEndCap("lightweaverBar", lightweaverBarColors.endCap)
+				-- The shared bars have no such nuance, so they resolve the standard way.
+				Color:ResolveIndicatorPass(sharedColors, nil)
 			end
-			Color:SetResolvedEndCap("manaBar", manaBarColors.endCap)
-			Color:SetResolvedEndCap("lightweaverBar", lightweaverBarColors.endCap)
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
 
-				-- Resolve final mana bar colors from the map
-				local barColor = manaBarColors.bar
-				local barBorderColor = manaBarColors.border
-				local barBackgroundColor = manaBarColors.background
-
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
 
 				Bar:ClearPrimaryPulse(barGroups)
-				primaryNode:SetBorderColor(barBorderColor)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				primaryNode:SetBackgroundColorFromString(barBackgroundColor)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 
 			if not specSettings.displayBar.holyWords.neverShow then
-				local hwColors = specSettings.colors.bars.holyWords
-				local cpBorderColor = holyWordsBarColors.border or hwColors.border.color
-				local cpBackgroundColor = holyWordsBarColors.background or hwColors.background.color
-				local cpBR, cpBG, cpBB, cpBA = Color:GetRGBAFromString(cpBackgroundColor, true)
-				local currentCp = 1
-
-				-- Use BarTypeDefinition ordering to iterate Holy Words in user-configured order
-				local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-				local orderedKeys = holyWordsBarTypeDef:GetOrderedNodeKeys(hwColors)
-
-				-- Rebuild runtime node mapping for GetBarTextFrame
-				BuildHolyWordNodeMapping()
-
-				for _, nodeKey in ipairs(orderedKeys) do
-					local hwDef = holyWordKeyToDef[nodeKey]
-					local nodeColorEntry = hwColors.nodeColors[nodeKey]
-					local nodeEnabled = nodeColorEntry and nodeColorEntry.enabled
-					if hwDef and hwDef.spell and nodeEnabled and talents:IsTalentActive(hwDef.spell) then
-						-- Sanctify is removed by Ultimate Serenity
-						if nodeKey ~= "holyWordSanctify" or not talents:IsTalentActive(spells.ultimateSerenity) then
-							local cooldown = snapshots[hwDef.spell.id].cooldown
-							local charges = cooldown.manualCharges or 0
-							local maxCharges = cooldown.manualMaxCharges or 1
-							local baseColor = nodeColorEntry.color or "FFFFFFFF"
-
-							-- Per-HW indicator colors for node-specific coloring on the recharging node
-							local hwNodeColors = holyWordNodeColors[hwDef.key]
-
-							for chargeIndex = 1, maxCharges do
-								if barGroups and barGroups.holyWords then
-									local cpNode = barGroups.holyWords:GetNode(currentCp)
-									if cpNode then
-										local cpColor = holyWordsBarColors.bar or baseColor
-										local nodeBorderColor = cpBorderColor
-										local nodeBgR, nodeBgG, nodeBgB, nodeBgA = cpBR, cpBG, cpBB, cpBA
-										local cpKey = nodeKeys.comboPoint[currentCp]
-										if chargeIndex <= charges then
-											-- Available charge: full bar
-											cpNode:ClearTimerDuration()
-											Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, 1, 1)
-										elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-											-- Currently recharging: manual timer-based progress
-											cpNode:ClearTimerDuration()
-											local progress = cooldown:GetManualCooldownProgress(currentTime)
-											Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, progress, 1)
-										else
-											-- Empty charge (not yet recharging)
-											cpNode:ClearTimerDuration()
-											Bar:SetBarNodeValue(specCacheSettings, cpKey, cpNode, 0, 1)
-										end
-										-- Per-HW indicator: node-specific coloring on the recharging node only
-										if chargeIndex == charges + 1 then
-											if hwNodeColors.bar then cpColor = hwNodeColors.bar end
-											if hwNodeColors.border then nodeBorderColor = hwNodeColors.border end
-											if hwNodeColors.background then nodeBgR, nodeBgG, nodeBgB, nodeBgA = Color:GetRGBAFromString(hwNodeColors.background, true) end
-										end
-										TRB.Functions.Color:ApplyFillColor(cpNode, cpColor)
-										cpNode:SetBorderColor(nodeBorderColor)
-										cpNode:SetBackgroundColor(nodeBgR, nodeBgG, nodeBgB, nodeBgA)
-										local endCapElement = holyWordEndCapElements[nodeKey]
-										Bar:ApplyNodeIndicators(cpNode, "holyWordsBar", endCapElement, holyWordsBarColors[endCapElement])
-									end
-								end
-								currentCp = currentCp + 1
-							end
-						end
-					end
-				end
+				UpdateHolyWords(specSettings, specCacheSettings, spells, currentTime, holyWordsBarColors, holyWordNodeColors)
 			end
 
 			-- Update health bar
@@ -3195,38 +3199,7 @@ local function UpdateResourceBar()
 			if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
 				if talents:IsTalentActive(spells.angelicFeather) then
 					refreshText = true
-					local cooldown = snapshots[spells.angelicFeather.id].cooldown
-					local charges = cooldown.manualCharges or 0
-					local maxCharges = spells.angelicFeather.attributes.maxCharges
-					local utilityColors = specSettings.colors.bars.utility
-
-					for chargeIndex = 1, maxCharges do
-						local utilNode = barGroups.utility:GetNode(chargeIndex)
-						if utilNode then
-							local nodeKey = nodeKeys.utility[chargeIndex]
-							local nodeColorKey = nodeKeys.angelicFeather[chargeIndex]
-							local nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[nodeColorKey] or "FFFFD700"
-							-- sameColor: use highest filled charge's color for all filled nodes
-							if utilityColors.sameColor and chargeIndex <= charges and charges > 0 then
-								local highestKey = nodeKeys.angelicFeather[charges]
-								nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[highestKey] or nodeColor
-							end
-							if chargeIndex <= charges then
-								utilNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 1, 1)
-							elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-								utilNode:ClearTimerDuration()
-								local progress = cooldown:GetManualCooldownProgress(currentTime)
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, progress, 1)
-							else
-								utilNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
-							end
-							TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-							utilNode:SetBorderColor(utilityColors.border.color)
-							utilNode:SetBackgroundColorFromString(utilityColors.background.color)
-						end
-					end
+					UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
 				end
 			end
 
@@ -3237,35 +3210,32 @@ local function UpdateResourceBar()
 					local lightweaverBuff = snapshots[spells.lightweaver.id].buff
 					local lwStacks = lightweaverBuff.applications or 0
 					local lightweaverColors = specSettings.colors.bars.lightweaver
+					local lightweaverGroup = barGroups.lightweaver
+					local maxNodes = lightweaverGroup.maxNodes or 4
 
-					for chargeIndex = 1, barGroups.lightweaver.maxNodes or 4 do
-						local lwNode = barGroups.lightweaver:GetNode(chargeIndex)
-						if lwNode then
-							local nodeKey = nodeKeys.lightweaver[chargeIndex]
-							local chargeKey = nodeKeys.charge[chargeIndex]
-							-- When sameColor is enabled, all filled nodes use the highest filled charge's color
-							local colorKey = chargeKey
-							if lightweaverColors.sameColor and lwStacks > 0 and chargeIndex <= lwStacks then
-								colorKey = nodeKeys.charge[lwStacks]
-							end
-							local nodeColor = lightweaverColors.nodeColors and lightweaverColors.nodeColors[colorKey]
-							if chargeIndex <= lwStacks then
+					if not Bar:IsGroupHeld(lightweaverGroup, maxNodes, lwStacks) then
+						for chargeIndex = 1, maxNodes do
+							local lwNode = lightweaverGroup:GetNode(chargeIndex)
+							if lwNode then
+								local nodeKey = nodeKeys.lightweaver[chargeIndex]
+								local chargeKey = nodeKeys.charge[chargeIndex]
+								-- When sameColor is enabled, all filled nodes use the highest filled charge's color
+								local colorKey = chargeKey
+								if lightweaverColors.sameColor and lwStacks > 0 and chargeIndex <= lwStacks then
+									colorKey = nodeKeys.charge[lwStacks]
+								end
+								local nodeColor = lightweaverColors.nodeColors and lightweaverColors.nodeColors[colorKey]
 								lwNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, 1, 1)
-							else
-								lwNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, 0, 1)
+								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, chargeIndex <= lwStacks and 1 or 0, 1)
+								local lwBgColor = lightweaverBarColors.background or lightweaverColors.background.color
+								-- Benediction on lightweaver background is node-specific: only the next empty node
+								if lightweaverBarColors.nextNodeBackground ~= nil and chargeIndex == lwStacks + 1 then
+									lwBgColor = lightweaverBarColors.nextNodeBackground
+								end
+								Bar:PaintNode(lwNode, "lightweaverBar", lightweaverBarColors.bar or nodeColor, lightweaverBarColors.border or lightweaverColors.border.color, lwBgColor)
 							end
-							TRB.Functions.Color:ApplyFillColor(lwNode, lightweaverBarColors.bar or nodeColor)
-							lwNode:SetBorderColor(lightweaverBarColors.border or lightweaverColors.border.color)
-							local lwBgColor = lightweaverBarColors.background or lightweaverColors.background.color
-							-- Benediction on lightweaver background is node-specific: only the next empty node
-							if benedictionLightweaverBackground ~= nil and chargeIndex == lwStacks + 1 then
-								lwBgColor = benedictionLightweaverBackground
-							end
-							lwNode:SetBackgroundColorFromString(lwBgColor)
-							Bar:ApplyNodeIndicators(lwNode, "lightweaverBar")
 						end
+						Bar:HoldGroup(lightweaverGroup, maxNodes, lwStacks)
 					end
 				end
 			end
@@ -3321,20 +3291,13 @@ local function UpdateResourceBar()
 		local manaBarColor = specSettings.colors.bars.mana.bar.color
 		local manaBorderColor = specSettings.colors.bars.mana.border.color
 		local manaBackgroundColor = specSettings.colors.bars.mana.background.color
-		local overcapCurvesMana = scratch.overcapCurvesMana1
-		wipe(overcapCurvesMana)
+		local manaFillCurve, manaBorderCurve, manaBackgroundCurve = nil, nil, nil
 
 		if snapshotData.attributes.isTracking then
 
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
 			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local barBorderColor = specSettings.colors.bar.border.color
-			local barColor = specSettings.colors.bar.base
-			local barBackgroundColor = specSettings.colors.bar.background.color
-
-			-- Build indicator condition map
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute voidformEnd timing threshold
 			local voidformActive = snapshots[spells.voidform.id].buff.isActive
@@ -3370,22 +3333,22 @@ local function UpdateResourceBar()
 
 			-- Color targets: barKey -> elementKey -> current color
 			local insanityBarColors = scratch.insanityBarColors1
-			wipe(insanityBarColors)
-			insanityBarColors.bar = barColor
-			insanityBarColors.border = barBorderColor
-			insanityBarColors.background = barBackgroundColor
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = manaBarColor
-			manaBarColors.border = manaBorderColor
-			manaBarColors.background = manaBackgroundColor
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.insanityBar = insanityBarColors
-			barColorMap.manaBar = manaBarColors
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(insanityBarColors)
+				insanityBarColors.bar = specSettings.colors.bar.base
+				insanityBarColors.border = specSettings.colors.bar.border.color
+				insanityBarColors.background = specSettings.colors.bar.background.color
+				wipe(manaBarColors)
+				manaBarColors.bar = manaBarColor
+				manaBarColors.border = manaBorderColor
+				manaBarColors.background = manaBackgroundColor
+				wipe(barColorMap)
+				barColorMap.insanityBar = insanityBarColors
+				barColorMap.manaBar = manaBarColors
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
@@ -3398,41 +3361,11 @@ local function UpdateResourceBar()
 
 				local isCasting = snapshotData.casting.resourceFinal ~= 0
 
-				-- Find active gradient indicators (separate priority group, always override flat colors when active)
-				local insanityGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "insanityBar", scratch.insanityGradients1)
-				local manaGradients = Color:ResolveGradientTargets(sharedColors, conditionMap, "manaBar", scratch.manaGradients1)
-
-				-- Resolve final insanity bar colors from the map
-				barColor = insanityBarColors.bar
-				barBorderColor = insanityBarColors.border
-				barBackgroundColor = insanityBarColors.background
-
 				-- Resolve final mana bar colors from the map
 				manaBarColor = manaBarColors.bar
 				manaBorderColor = manaBarColors.border
 				manaBackgroundColor = manaBarColors.background
-
-				-- Build gradient curves for targeted elements (gradient always wins over flat indicators)
-				local overcapCurvesInsanity = scratch.overcapCurvesInsanity1
-				wipe(overcapCurvesInsanity)
-				if insanityGradients.border then
-					overcapCurvesInsanity.border = Color:BuildResourceThresholdCurve(specSettings, barBorderColor, insanityGradients.border.color)
-				end
-				if insanityGradients.bar then
-					overcapCurvesInsanity.bar = Color:BuildResourceThresholdCurve(specSettings, barColor, insanityGradients.bar.color)
-				end
-				if insanityGradients.background then
-					overcapCurvesInsanity.background = Color:BuildResourceThresholdCurve(specSettings, barBackgroundColor, insanityGradients.background.color)
-				end
-				if manaGradients.border then
-					overcapCurvesMana.border = Color:BuildResourceThresholdCurve(specSettings, manaBorderColor, manaGradients.border.color)
-				end
-				if manaGradients.bar then
-					overcapCurvesMana.bar = Color:BuildResourceThresholdCurve(specSettings, manaBarColor, manaGradients.bar.color)
-				end
-				if manaGradients.background then
-					overcapCurvesMana.background = Color:BuildResourceThresholdCurve(specSettings, manaBackgroundColor, manaGradients.background.color)
-				end
+				manaFillCurve, manaBorderCurve, manaBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("manaBar"), manaBarColors, specSettings.overcap)
 
 				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
 				thresholdState:Refresh(specCacheSettings)
@@ -3450,26 +3383,7 @@ local function UpdateResourceBar()
 				end
 				
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "insanityBar")
-
-				if overcapCurvesInsanity.border then
-					local borderColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.border)
-					primaryNode:SetBorderColorCurve(borderColorResult, TRB.Functions.Color:EvaluateEndCapCurve(primaryNode, overcapCurvesInsanity.border))
-				else
-					primaryNode:SetBorderColor(barBorderColor)
-				end
-				if overcapCurvesInsanity.bar then
-					local barColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.bar)
-					primaryNode:SetColorCurve(barColorResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(primaryNode, barColor)
-				end
-				if overcapCurvesInsanity.background then
-					local bgColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesInsanity.background)
-					primaryNode:SetBackgroundColorCurve(bgColorResult)
-				else
-					primaryNode:SetBackgroundColorFromString(barBackgroundColor)
-				end
+				Color:ApplyNodeGradientColors(primaryNode, "insanityBar", insanityBarColors, Color:GetResolvedGradients("insanityBar"), TRB.Data.resource, specSettings.overcap)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
 		end
@@ -3501,25 +3415,7 @@ local function UpdateResourceBar()
 				local maxMana = mana.max
 				manaNode:SetMinMax(0, maxMana)
 				manaNode:SetValue(currentMana)
-				Bar:ApplyNodeIndicators(manaNode, "manaBar")
-				if overcapCurvesMana.bar then
-					local manaBarResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.bar)
-					manaNode:SetColorCurve(manaBarResult)
-				else
-					TRB.Functions.Color:ApplyFillColor(manaNode, manaBarColor)
-				end
-				if overcapCurvesMana.border then
-					local manaBorderResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.border)
-					manaNode:SetBorderColorCurve(manaBorderResult, TRB.Functions.Color:EvaluateEndCapCurve(manaNode, overcapCurvesMana.border))
-				else
-					manaNode:SetBorderColor(manaBorderColor)
-				end
-				if overcapCurvesMana.background then
-					local manaBgResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapCurvesMana.background)
-					manaNode:SetBackgroundColorCurve(manaBgResult)
-				else
-					manaNode:SetBackgroundColorFromString(manaBackgroundColor)
-				end
+				Bar:PaintCurvedNode(manaNode, "manaBar", manaBarColor, manaBorderColor, manaBackgroundColor, manaFillCurve, manaBorderCurve, manaBackgroundCurve, TRB.Data.resource)
 			end
 		end
 
@@ -3527,51 +3423,11 @@ local function UpdateResourceBar()
 		if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
 			if talents:IsTalentActive(spells.angelicFeather) then
 				refreshText = true
-				local cooldown = snapshots[spells.angelicFeather.id].cooldown
-				local charges = cooldown.manualCharges or 0
-				local maxCharges = spells.angelicFeather.attributes.maxCharges
-				local utilityColors = specSettings.colors.bars.utility
-
-				for chargeIndex = 1, maxCharges do
-					local utilNode = barGroups.utility:GetNode(chargeIndex)
-					if utilNode then
-						local nodeKey = nodeKeys.utility[chargeIndex]
-						local nodeColorKey = nodeKeys.angelicFeather[chargeIndex]
-						local nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[nodeColorKey] or "FFFFD700"
-						-- sameColor: use highest filled charge's color for all filled nodes
-						if utilityColors.sameColor and chargeIndex <= charges and charges > 0 then
-							local highestKey = nodeKeys.angelicFeather[charges]
-							nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[highestKey] or nodeColor
-						end
-						if chargeIndex <= charges then
-							utilNode:ClearTimerDuration()
-							Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 1, 1)
-						elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-							utilNode:ClearTimerDuration()
-							local progress = cooldown:GetManualCooldownProgress(currentTime)
-							Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, progress, 1)
-						else
-							utilNode:ClearTimerDuration()
-							Bar:SetBarNodeValue(specCacheSettings, nodeKey, utilNode, 0, 1)
-						end
-						TRB.Functions.Color:ApplyFillColor(utilNode, nodeColor)
-						utilNode:SetBorderColor(utilityColors.border.color)
-						utilNode:SetBackgroundColorFromString(utilityColors.background.color)
-					end
-				end
+				UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
 			end
 		end
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

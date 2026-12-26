@@ -274,7 +274,7 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Shaman.ElementalSpells.thresholdSnowflakes = {
-	spells = {
+	steadySpells = {
 		earthquake = TRB.Classes.ThresholdLine.ColorByUsable,
 		earthquakeTargeted = TRB.Classes.ThresholdLine.ColorByUsable,
 	},

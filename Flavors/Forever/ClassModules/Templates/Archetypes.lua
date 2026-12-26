@@ -371,7 +371,7 @@ local function DefineSpellsClass(classModule, spec)
 
 	---@type TRB.Classes.ThresholdSnowflakes
 	spellsClass.thresholdSnowflakes = {
-		after = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
+		finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
 	}
 
 	classModule[spec.specPascal .. "Spells"] = spellsClass

@@ -222,9 +222,9 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells.FillBarTextVariables(specC
 		{ variable = "$radianceTime", description = "", printInSettings = false, color = false },
 		{ variable = "$powerWordRadianceTime", description = "", printInSettings = false, color = false },
 
-		{ variable = "$pwRadianceCharges", description = L["PriestDisciplineBarTextVariable_pwRadianceCharges"], printInSettings = true, color = false, category = varCategory.RESOURCE },
-		{ variable = "$radianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
-		{ variable = "$powerWordRadianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
+		{ variable = "$pwRadianceCharges", description = L["PriestDisciplineBarTextVariable_pwRadianceCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$radianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$powerWordRadianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 
 		--[[{ variable = "$scTime", description = L["PriestDisciplineBarTextVariable_scTime"], printInSettings = true, color = false },
 		{ variable = "$shadowCovenantTime", description = "", printInSettings = false, color = false },]]
@@ -577,21 +577,21 @@ function TRB.Classes.Mainline.Priest.HolySpells.FillBarTextVariables(specCacheEn
 		{ variable = "$sanctifyTime", description = "", printInSettings = false, color = false },
 		{ variable = "$holyWordSanctifyTime", description = "", printInSettings = false, color = false },
 		
-		{ variable = "$hwSanctifyCharges", description = L["PriestHolyBarTextVariable_hwSanctifyCharges"], printInSettings = true, color = false, category = varCategory.RESOURCE },
-		{ variable = "$sanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
-		{ variable = "$holyWordSanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
+		{ variable = "$hwSanctifyCharges", description = L["PriestHolyBarTextVariable_hwSanctifyCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$sanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$holyWordSanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		
 		{ variable = "$hwSerenityTime", description = L["PriestHolyBarTextVariable_hwSerenityTime"], printInSettings = true, color = false },
 		{ variable = "$serenityTime", description = "", printInSettings = false, color = false },
 		{ variable = "$holyWordSerenityTime", description = "", printInSettings = false, color = false },
 		
-		{ variable = "$hwSerenityCharges", description = L["PriestHolyBarTextVariable_hwSerenityCharges"], printInSettings = true, color = false, category = varCategory.RESOURCE },
-		{ variable = "$serenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
-		{ variable = "$holyWordSerenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCE },
+		{ variable = "$hwSerenityCharges", description = L["PriestHolyBarTextVariable_hwSerenityCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$serenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$holyWordSerenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 
 		{ variable = "$apotheosisTime", description = L["PriestHolyBarTextVariable_apotheosisTime"], printInSettings = true, color = false },
 		
-		{ variable = "$lightweaverStacks", description = L["PriestHolyBarTextVariable_lightweaverStacks"], printInSettings = true, color = false, category = varCategory.RESOURCE },
+		{ variable = "$lightweaverStacks", description = L["PriestHolyBarTextVariable_lightweaverStacks"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$lightweaverTime", description = L["PriestHolyBarTextVariable_lightweaverTime"], printInSettings = true, color = false },
 
 		{ variable = "$afTime", description = L["PriestBarTextVariable_afTime"], printInSettings = true, color = false },
@@ -1006,9 +1006,8 @@ end
 
 ---The second and third Shadow Word: Madness lines step their color on a curve at that cast's multiple of the cost.
 ---@param line TRB.Classes.ThresholdLine
----@param maxResource number
-local function ShadowWordMadnessMulticast(line, maxResource)
-	if line.resourceAmount > maxResource or line.state.settings.thresholds.specProperties.shadowWordMadnessThresholdOnlyOverShow then
+local function ShadowWordMadnessMulticast(line)
+	if line.resourceAmount > line.bar.maxResource or line.state.settings.thresholds.specProperties.shadowWordMadnessThresholdOnlyOverShow then
 		line:Hide()
 		return
 	end
@@ -1033,12 +1032,10 @@ TRB.Classes.Mainline.Priest.ShadowSpells.thresholdSnowflakes = {
 				line:ColorByUsable()
 			end
 		end,
-		shadowWordMadness2 = function(line)
-			ShadowWordMadnessMulticast(line, TRB.Data.character.maxResource)
-		end,
-		shadowWordMadness3 = function(line)
-			ShadowWordMadnessMulticast(line, line.bar.maxResource)
-		end,
+	},
+	steadySpells = {
+		shadowWordMadness2 = ShadowWordMadnessMulticast,
+		shadowWordMadness3 = ShadowWordMadnessMulticast,
 	},
 }
 

@@ -120,9 +120,8 @@ end
 ---@field public attributes { [string]: any } # Spell specific values that will need to be looked up during gameplay.
 ---@field protected classTypes trbSpellType[] # List of types that this class implements. Used for checking if a specific class implements some derived class, e.g. SpellThreshold 
 ---@field private _lastNonZeroPrimaryResourceValue number? # What was the last non-zero primary resource value seen
----@field private _lastPrimaryResourceValueCheck number? # Timestamp of the last time a check was done
 ---@field private _isFreeCurrently boolean # Is this ability free now when it usually has a resource cost?
----@field private _lastSpellUsableCheck number? # Timestamp of the last time a spell usability check was done
+---@field public usableUntil number # When the cached usability is due to be read again with no event asking for it
 ---@field private _spellUsableGeneration number? # SPELL_UPDATE_USABLE generation the cached usability was read at
 ---@field private _isUsable boolean # Is the spell usable currently
 ---@field private _insufficientPower boolean # Is there insufficient power to cast the spell currently
@@ -217,7 +216,6 @@ function TRB.Classes.SpellBase:New(spellAttributes)
 		self.primaryResourceTypeMod = 1
 	end
 
-	self._lastPrimaryResourceValueCheck = 0
 	if self.primaryResourceType ~= nil then
 		self._lastNonZeroPrimaryResourceValue = 0
 		if self.primaryResourceTypeProperty == nil then
@@ -233,6 +231,7 @@ function TRB.Classes.SpellBase:New(spellAttributes)
 	self.texture = ""
 
 	self._isFreeCurrently = false
+	self.usableUntil = 0
 	self._lastCastTimeCheck = 0
 	self._lastCastTimeValue = 0
 	self._baseCastTime = nil
@@ -335,20 +334,17 @@ function TRB.Classes.SpellBase.SetTickTime(now)
 	tickTime = now
 end
 
-local primaryResourceCostEmbargoTimespan = 0.05
-
 ---Gets the current primary resource cost of the spell.
 ---@param dontReturnLastNonZero boolean? # If true, return 0 if not found instead of the last known value.
 ---@param indirectCall boolean? # Is this call indirect?
 ---@return number # Primary resource cost of the spell.
 function TRB.Classes.SpellBase:GetPrimaryResourceCost(dontReturnLastNonZero, indirectCall)
-	local currentTime = tickTime or GetTime()
+	-- Only a costed spell's own key is ever stored, so a known cost answers before anything else is asked.
+	local knownCost = TRB.Data.cache.values.resource[self._cacheKey]
+	if knownCost and knownCost ~= 0 then
+		return knownCost
+	end
 	if self.primaryResourceType ~= nil and self.primaryResourceTypeProperty ~= "custom" then
-		if (self._lastPrimaryResourceValueCheck or 0) + primaryResourceCostEmbargoTimespan > currentTime then
-			self._lastPrimaryResourceValueCheck = currentTime
-			return self._lastNonZeroPrimaryResourceValue
-		end
-
 		-- Indirect callers pass a bare table with no metatable, so the methods must be reached through the class.
 		local rankedId
 		if indirectCall == true then
@@ -503,6 +499,12 @@ function TRB.Classes.SpellBase.InvalidateSpellUsable()
 	spellUsableGeneration = spellUsableGeneration + 1
 end
 
+---A number that moves whenever every spell's cached usability turns stale.
+---@return integer
+function TRB.Classes.SpellBase.GetUsableGeneration()
+	return spellUsableGeneration
+end
+
 ---Whether the player has learned the spell (its highest known rank on flavors with ranks).
 ---@return boolean
 function TRB.Classes.SpellBase:IsKnown()
@@ -525,7 +527,7 @@ end
 
 ---Re-reads usability once its floor has passed, for a caller with no use for the answer this tick.
 function TRB.Classes.SpellBase:RefreshStaleUsable()
-	if (self._lastSpellUsableCheck or 0) + spellUsableFloorTimespan <= (tickTime or GetTime()) then
+	if self.usableUntil <= (tickTime or GetTime()) then
 		self:UpdateIsSpellUsable()
 	end
 end
@@ -533,9 +535,8 @@ end
 ---Updates IsSpellUsable cache.
 function TRB.Classes.SpellBase:UpdateIsSpellUsable()
 	local currentTime = tickTime or GetTime()
-	-- A cache hit must not re-stamp _lastSpellUsableCheck, or the floor never expires.
-	if self._spellUsableGeneration == spellUsableGeneration
-		and (self._lastSpellUsableCheck or 0) + spellUsableFloorTimespan > currentTime then
+	-- A cache hit must not move usableUntil, or the floor never expires.
+	if self._spellUsableGeneration == spellUsableGeneration and self.usableUntil > currentTime then
 		return
 	end
 
@@ -559,8 +560,8 @@ function TRB.Classes.SpellBase:UpdateIsSpellUsable()
 	--We previously only cared about insufficient power, but since we are not doing a check based on just primary and secondary resources we might as well use the full usability.
 	self._isUsable = isUsable
 	self._insufficientPower = insufficientPower
-	-- The read's time, not this call's, or a spell that joins a read late would hold it past the floor.
-	self._lastSpellUsableCheck = read.time
+	-- From the read's time, not this call's, or a spell that joins a read late would hold it past the floor.
+	self.usableUntil = read.time + spellUsableFloorTimespan
 	self._spellUsableGeneration = spellUsableGeneration
 end
 
@@ -607,9 +608,10 @@ function TRB.Classes.SpellBase:UpdateIsSpellInRange()
 	end
 end
 
----Determines if the spell is within range to be used. A check with no answer counts as out of range.
----@return boolean
-function TRB.Classes.SpellBase:GetIsSpellInRange()
+---The spell's last range check, made now when there is none: true, false, or the rangeInvalid constant for a check with
+---no answer. A spell that isn't checked is always in range.
+---@return any
+function TRB.Classes.SpellBase:GetRangeResult()
 	if self.rangeCheck ~= true then
 		return true
 	end
@@ -617,8 +619,13 @@ function TRB.Classes.SpellBase:GetIsSpellInRange()
 	if TRB.Data.cache.values.range[rankedId] == nil then
 		self:UpdateIsSpellInRange()
 	end
+	return TRB.Data.cache.values.range[rankedId]
+end
 
-	return TRB.Data.cache.values.range[rankedId] == true
+---Determines if the spell is within range to be used. A check with no answer counts as out of range.
+---@return boolean
+function TRB.Classes.SpellBase:GetIsSpellInRange()
+	return self:GetRangeResult() == true
 end
 
 ---Whether the spell has a range to check.

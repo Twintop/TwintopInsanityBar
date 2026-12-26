@@ -32,10 +32,8 @@ for powerType, token in pairs(PowerTypeToToken) do
 	TokenToPowerType[token] = powerType
 end
 
--- Cached format strings for resource/health percent formatting.
+-- Cached format string for health percent formatting.
 -- Rebuilt only when the precision setting changes (spec switch / options edit).
-local cachedResourcePercentFmt = nil
-local cachedResourcePercentPrecision = nil
 local cachedHealthPercentFmt = nil
 local cachedHealthPercentPrecision = nil
 
@@ -120,7 +118,6 @@ function TRB.Functions.Class:InitializeTarget(guid, selfInitializeAllowed, isFri
 	end
 
 	if guid ~= nil and guid ~= "" then
-		local currentTime = GetTime()
 		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
 		local targets = targetData.targets
 		
@@ -130,49 +127,28 @@ function TRB.Functions.Class:InitializeTarget(guid, selfInitializeAllowed, isFri
 		if isFriend then
 			targets[guid].isFriend = true
 		end
-		targets[guid].lastUpdate = currentTime
 		return true
 	end
 	return false
 end
 
----Reads the player's current primary and secondary resource values from the WoW API, updates snapshotData.attributes, and pre-formats display strings into snapshotData.formatted.
+---Reads the player's current primary and secondary resource values into snapshotData.attributes, and has their display strings built again when bar text next reads them.
 function TRB.Functions.Character:UpdateResourceValues()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	snapshotData.attributes.resource = UnitPower("player", TRB.Data.resource, true)
-	snapshotData.attributes.resourceModified = UnitPower("player", TRB.Data.resource, false)
-	snapshotData.attributes.resourcePercent = UnitPowerPercent("player", TRB.Data.resource, true, CurveConstants.ScaleTo100)
+	local attributes, formatted = snapshotData.attributes, snapshotData.formatted
+	local resource, resource2 = TRB.Data.resource, TRB.Data.resource2
+	attributes.resource = UnitPower("player", resource, true)
+	attributes.resourceModified = UnitPower("player", resource, false)
 
-	-- Pre-format resource display strings at event time, consuming secret values once.
-	-- Per-spec RefreshLookupData picks the appropriate format (resource vs resourceAbbrev).
-	local formatted = snapshotData.formatted
-	formatted.resource = string.format("%s", snapshotData.attributes.resourceModified)
-	formatted.resourceAbbrev = TRB.Functions.String:ConvertToAbbreviatedNumber(snapshotData.attributes.resourceModified)
-	-- resourcePercent: all consumers are mana-based specs whose RefreshLookupData expects
-	-- precision.mana formatting (e.g., "%.1f").  Mirror the healthPercent pattern.
-	local resourcePercentPrecision = 1
-	if TRB.Data.specCache and TRB.Data.character and TRB.Data.character.compositeKey then
-		local entry = TRB.Data.specCache[TRB.Data.character.compositeKey]
-		if entry and entry.settings and entry.settings.precision then
-			resourcePercentPrecision = entry.settings.precision.mana or 1
-		end
-	end
-	if resourcePercentPrecision ~= cachedResourcePercentPrecision then
-		cachedResourcePercentPrecision = resourcePercentPrecision
-		cachedResourcePercentFmt = "%." .. resourcePercentPrecision .. "f"
-	end
-	formatted.resourcePercent = string.format(cachedResourcePercentFmt, snapshotData.attributes.resourcePercent)
+	-- The strings come from this copy: Druid writes the attributes again after its own events.
+	formatted.resourceValue, formatted.resourceType, formatted.hasResource = attributes.resourceModified, resource, true
+	formatted.resource, formatted.resourceAbbrev, formatted.resourcePercent = nil, nil, nil
 
-	if TRB.Data.resource2 ~= nil then
-		if TRB.Data.resource2 == "SPELL" then
-			--Do nothing, this is handled by UNIT_AURA
-		elseif TRB.Data.resource2 == "CUSTOM" then
-			-- Do nothing
-		else
-			snapshotData.attributes.resource2 = UnitPower("player", TRB.Data.resource2, false)
-			snapshotData.attributes.resource2Modified = UnitPower("player", TRB.Data.resource2, true)
-			formatted.resource2 = string.format("%s", snapshotData.attributes.resource2Modified)
-		end
+	-- UNIT_AURA handles SPELL, and the class module CUSTOM.
+	if resource2 ~= nil and resource2 ~= "SPELL" and resource2 ~= "CUSTOM" then
+		attributes.resource2 = UnitPower("player", resource2, false)
+		attributes.resource2Modified = UnitPower("player", resource2, true)
+		formatted.resource2Value, formatted.hasResource2, formatted.resource2 = attributes.resource2Modified, true, nil
 	end
 
 	-- A bar with a resource/health threshold curve re-applies its alpha on the next tick.
@@ -1385,6 +1361,8 @@ end
 
 ---Updates character state flags (PvP talents, mounted, skyriding, instance type) and starts or stops flight polling based on mount state.
 function TRB.Functions.Character:CheckCharacter()
+	-- The class module sets its maximums right after this, and held bars were drawn from the old ones.
+	TRB.Functions.Color:MarkPaintStale()
 	local isPvp = TRB.Functions.Talent:ArePvpTalentsActive()
 	if isPvp ~= TRB.Data.character.isPvp then
 		TRB.Data.character.isPvp = isPvp
@@ -1492,26 +1470,6 @@ function TRB.Functions.Character:RecomputeFormattedValues()
 	TRB.Functions.BarText:InvalidateLookupMemoization()
 end
 
----Updates target tracking in the snapshot by refreshing spell tracking data for the current target. Initializes the target if it does not exist and is not dead.
-function TRB.Functions.Character:UpdateSnapshot()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
-	
-	if target == nil and targetData.currentTargetGuid ~= nil then
-		local isDead = UnitIsDeadOrGhost("target")
-
-		if not isDead then
-			targetData:InitializeTarget(targetData.currentTargetGuid, UnitIsFriend("target", "player"))
-			target = targetData.targets[targetData.currentTargetGuid]
-		end
-	end
-	
-	if target ~= nil then
-		target:UpdateAllSpellTracking()
-	end
-end
-
 ---Loads data from the specialization cache in to the main TRB.Data table
 ---@param cache TRB.Classes.SpecCache
 function TRB.Functions.Character:LoadFromSpecializationCache(cache)
@@ -1559,6 +1517,7 @@ end
 
 ---Clears all cached color data (border, bar, backdrop, health curve, absorb border curve, color curves) and resets the RGBA parse memoization.
 function TRB.Functions.Character:ResetColorCaches()
+	TRB.Functions.Color:MarkPaintStale()
 	wipe(TRB.Data.cache.colors.border)
 	wipe(TRB.Data.cache.colors.bar)
 	wipe(TRB.Data.cache.colors.backdrop)
@@ -2321,6 +2280,7 @@ end
 function TRB.Functions.Character:RefreshThresholdSpellsLearned()
 	local learned = TRB.Data.cache.thresholdSpellsByKey
 	wipe(learned)
+	TRB.Data.cache.thresholdLearnedVersion = (TRB.Data.cache.thresholdLearnedVersion or 0) + 1
 	local isPvp = TRB.Data.character.isPvp
 	local talents = TRB.Data.talents
 	for _, spell in ipairs(TRB.Data.cache.thresholdSpells) do
@@ -2363,7 +2323,6 @@ end
 
 ---Registers or unregisters all addon event handlers based on whether the current spec is supported. When supported, initializes resources, enables combat/aura/spellcast tracking, sets up update timers, and reapplies bar layout. When unsupported, tears down all event handlers and hides all bar groups.
 function TRB.Functions.Character:EventRegistration()
-	local targetsTimerFrame = TRB.Frames.targetsTimerFrame
 	local timerFrame = TRB.Frames.timerFrame
 	local combatFrame = TRB.Frames.combatFrame
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
@@ -2412,8 +2371,7 @@ function TRB.Functions.Character:EventRegistration()
 		TRB.Functions.Character:EnableCharacterChange()
 		TRB.Functions.Character:EnableSpellRangeCheckUpdate()
 		TRB.Functions.ThresholdCooldowns:Enable()
-		targetsTimerFrame:SetScript("OnUpdate", function(self, sinceLastUpdate) targetsTimerFrame:onUpdate(sinceLastUpdate) end)
-		timerFrame:SetScript("OnUpdate", function(self, sinceLastUpdate) timerFrame:onUpdate(sinceLastUpdate) end)
+		timerFrame:SetScript("OnUpdate", timerFrame.onUpdate)
 
 		-- Reapply bar appearance when re-enabling a previously disabled spec
 		-- Note: TriggerResourceBarUpdates is NOT called here because talents/spells may not be set yet.
@@ -2441,7 +2399,6 @@ function TRB.Functions.Character:EventRegistration()
 			end
 		end
 	else
-		targetsTimerFrame:SetScript("OnUpdate", nil)
 		timerFrame:SetScript("OnUpdate", nil)
 		combatFrame:UnregisterEvent("PLAYER_REGEN_DISABLED")
 		combatFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")

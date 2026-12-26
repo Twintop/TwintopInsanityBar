@@ -16,6 +16,12 @@ TRB.Classes = TRB.Classes or {}
 ---@field public spendingColor string|TRB.Classes.Settings.ColorGradientEntry? # Last-applied spending color entry (for inset overlay on spend)
 ---@field public fullHeight boolean? # When true, the overlay extends through the bar's border area vertically
 ---@field public healthInputs table? # Inputs of the last health overlay update (Bar.lua HealthOverlayUnchanged)
+---@field public drawnAmount number? # Casting amount the overlays last finished drawing, 0 with both empty; nil forces the next draw
+---@field public drawnMax number? # The rest of what that draw read (Bar.lua UpdateCastingResourceOverlay)
+---@field public drawnPass integer?
+---@field public drawnCasting table?
+---@field public drawnSpending table?
+---@field public drawnTexture string?
 ---@field public overlayFrame StatusBar? # Full-bar overlay StatusBar
 ---@field private _overlayTexturePath string? # Last overlay texture applied, so repeat writes are skipped
 ---@field private _overlayColor TRB.Classes.OverlaySlot.ColorRecord # Last overlay fill applied, so repeat writes are skipped
@@ -218,15 +224,13 @@ function TRB.Classes.OverlaySlot:GetParentFillRatio()
 		return nil
 	end
 
-	local minValue, maxValue = frame:GetMinMaxValues()
+	-- The value first: where it is secret, that settles the answer in one read.
 	local value = frame:GetValue()
-	if minValue == nil or maxValue == nil or value == nil then
+	if value == nil or issecretvalue(value) then
 		return nil
 	end
-	if issecretvalue(minValue) or issecretvalue(maxValue) or issecretvalue(value) then
-		return nil
-	end
-	if maxValue == minValue then
+	local minValue, maxValue = frame:GetMinMaxValues()
+	if minValue == nil or maxValue == nil or issecretvalue(minValue) or issecretvalue(maxValue) or maxValue == minValue then
 		return nil
 	end
 
@@ -1250,6 +1254,17 @@ function TRB.Classes.OverlaySlot:SetRangeOverlayValue(index, value)
 	local probe = self.rangeProbeFrames and self.rangeProbeFrames[index]
 	if probe then
 		probe:SetValue(value, Enum.StatusBarInterpolation.Immediate)
+	end
+end
+
+---Gives every range gate showing the same new value, for a pass where nothing else about the gates changed.
+---@param value number
+function TRB.Classes.OverlaySlot:SetShownRangeOverlayValues(value)
+	if not self.rangeOverlayFrames then return end
+	for index = 1, #self.rangeOverlayFrames do
+		if self._rangeShown[index] then
+			self:SetRangeOverlayValue(index, value)
+		end
 	end
 end
 

@@ -40,6 +40,15 @@ function hooks.afterEvents(ctx)
 		end
 	end
 
+	-- What every threshold edit in the options ends in, which drops what the lines kept. With no bar built it draws nothing.
+	local function Edited()
+		local constructedFor = TRB.Data.barConstructedForSpec
+		TRB.Data.barConstructedForSpec = ""
+		TRB.Functions.Threshold:RedrawThresholdLines()
+		TRB.Data.barConstructedForSpec = constructedFor
+		TRB.Data.cache.values.threshold = {}
+	end
+
 	TRB.Functions.Class.TriggerResourceBarUpdates = function() end
 	Drain("SETUP")
 
@@ -234,7 +243,8 @@ function hooks.afterEvents(ctx)
 		state:Refresh(settings)
 		local data = { thresholdSpells = { targetSpell }, spells = TRB.Data.spellsData.spells, talents = TRB.Data.talents, requireKnown = false }
 		-- A cost on the bar, so the line draws.
-		local snowflakes = { before = function(line) line.resourceAmount = 1 return true end }
+		targetSpell.attributes.trbDriver = true
+		local snowflakes = { before = { trbDriver = function(line) line.resourceAmount = 1 return true end } }
 		local inRange = nil
 		local saved = { G.C_Spell.IsSpellInRange, G.C_Spell.SpellHasRange, G.C_Spell.IsSpellHarmful, TRB.Data.character.inCombat, shared.enabled, shared.outOfCombat,
 			dictEntry.behavior, dictEntry.colors }
@@ -255,10 +265,7 @@ function hooks.afterEvents(ctx)
 		end
 		local function SetShared(enabled, outOfCombat)
 			shared.enabled, shared.outOfCombat = enabled, outOfCombat
-		end
-		-- The options redraw after a line's own settings change, which resets what the lines kept.
-		local function LineEdited()
-			TRB.Data.cache.values.threshold = {}
+			Edited()
 		end
 
 		SetShared(false, false)
@@ -271,22 +278,24 @@ function hooks.afterEvents(ctx)
 		SetShared(true, true)
 		check(key .. ": also out of combat hides it there too", not Drawn(nil, false))
 		dictEntry.colors = { colorMode = "static", staticColor = { color = "FFFF0000" } }
-		LineEdited()
+		Edited()
 		check(key .. ": a Static color line hides too", not Drawn(nil, true))
 		dictEntry.colors = saved[8]
 		dictEntry.behavior = { noTarget = "show" }
-		LineEdited()
+		Edited()
 		check(key .. ": Show wins over the shared setting", Drawn(nil, true) and Drawn(nil, false))
 		SetShared(false, false)
 		dictEntry.behavior = { noTarget = "hideCombat" }
-		LineEdited()
+		Edited()
 		check(key .. ": Hide in Combat hides it in combat only, with the shared setting off", not Drawn(nil, true) and Drawn(nil, false))
 		dictEntry.behavior = { noTarget = "hideAlways" }
-		LineEdited()
+		Edited()
 		check(key .. ": Hide Always hides it out of combat too", not Drawn(nil, true) and not Drawn(nil, false))
 		targetSpell.rangeCheck = false
+		Edited()
 		check(key .. ": a line without range checks never hides", Drawn(nil, true))
 		targetSpell.rangeCheck = true
+		Edited()
 		G.C_Spell.IsSpellHarmful = function() return false end
 		TRB.Data.cache.values.rangeInfo = {}
 		check(key .. ": a line whose ability can't be cast on enemies never hides", Drawn(nil, true))
@@ -299,7 +308,8 @@ function hooks.afterEvents(ctx)
 		TRB.Data.character.inCombat = saved[4]
 		SetShared(saved[5], saved[6])
 		dictEntry.behavior = saved[7]
-		LineEdited()
+		targetSpell.attributes.trbDriver = nil
+		Edited()
 		TRB.Data.cache.values.rangeInfo = {}
 		TRB.Functions.Character:InvalidateSpellRanges()
 	else
@@ -613,8 +623,13 @@ function hooks.afterEvents(ctx)
 		local lineFrame = G.CreateFrame("Frame")
 		TRB.Functions.Threshold:ResetThresholdLine(lineFrame, settings, true)
 		local swipe = lineFrame.icon.cooldown
+		-- What another addon's hook does as a cooldown is set, once a check sets one.
+		local afterSetCooldown = nil
 		swipe.SetCooldown = function(self, _, duration)
 			self.loaded = duration ~= 0 and duration or nil
+			if afterSetCooldown ~= nil then
+				afterSetCooldown()
+			end
 		end
 		-- The template's look: a swipe, no edge, and countdown numbers.
 		swipe.drawSwipe, swipe.drawEdge, swipe.hideNumbers = true, false, false
@@ -627,10 +642,10 @@ function hooks.afterEvents(ctx)
 		local showCooldown, lineEnabled = settings.thresholds.icons.showCooldown, dictEntry.enabled
 		settings.thresholds.icons.showCooldown = true
 		dictEntry.enabled = true
-		local function DrawSwipe(step)
+		local function DrawSwipe(step, level)
 			TRB.Functions.Threshold:BeginDisplayPass(settings)
 			local ok, err = pcall(TRB.Functions.Threshold.AdjustThresholdDisplay, TRB.Functions.Threshold, chargeSpell, chargeSpell.settingKey, lineFrame, true,
-				TRB.Data.constants.frameLevels.thresholdOver, 0, settings.colors.threshold.over.color, snapshots[chargeSpell.id], settings, dictEntry)
+				level or TRB.Data.constants.frameLevels.thresholdOver, 0, settings.colors.threshold.over.color, snapshots[chargeSpell.id], settings, dictEntry)
 			if not ok then
 				check(label .. ": the line draws " .. step, false, tostring(err))
 			end
@@ -726,6 +741,26 @@ function hooks.afterEvents(ctx)
 		TRB.Functions.ThresholdCooldowns:Disable()
 		DrawSwipe("once untracked")
 		check(label .. ": the recharge and swipe clear once nothing tracks the spell", not cooldown.isActive and swipe.loaded == nil)
+
+		-- CDM Dark Mode colors the icon under every cooldown that is set.
+		local texture, isGray = lineFrame.icon.texture, nil
+		texture.SetDesaturated = function(_, value) isGray = value end
+		afterSetCooldown = function() isGray = false end
+		local desaturated, thresholdUnder = icons.desaturated, TRB.Data.constants.frameLevels.thresholdUnder
+		icons.desaturated = true
+		cooldown:Start({ startTime = now - 1, duration = 30, modRate = 1, isActive = true, isOnGCD = false })
+		DrawSwipe("on cooldown, not usable", thresholdUnder)
+		check(label .. ": an icon stays gray when another addon colors it as its swipe starts", swipe.loaded == 30 and isGray == true)
+		cooldown:MarkEnded()
+		DrawSwipe("off cooldown, not usable", thresholdUnder)
+		check(label .. ": an icon stays gray when another addon colors it as its swipe clears", swipe.loaded == nil and isGray == true)
+		DrawSwipe("off cooldown, usable")
+		check(label .. ": the icon takes its color back once the ability is usable", isGray == false)
+		cooldown:Start({ startTime = now - 1, duration = 30, modRate = 1, isActive = true, isOnGCD = false })
+		DrawSwipe("on cooldown, usable")
+		check(label .. ": and keeps it as a swipe starts on it", swipe.loaded == 30 and isGray == false)
+		cooldown:MarkEnded()
+		icons.desaturated = desaturated
 		TRB.Functions.ThresholdCooldowns:Enable()
 
 		settings.thresholds.icons.showCooldown = showCooldown
@@ -789,7 +824,7 @@ function hooks.afterEvents(ctx)
 					lineEntry.entry[field] = value
 				end
 			end
-			Cooldowns:Sync()
+			Edited()
 		end
 		local function SetShared(value)
 			for behavior in pairs(behaviors) do
@@ -890,14 +925,17 @@ function hooks.afterEvents(ctx)
 		state:Refresh(settings)
 		local data = { thresholdSpells = { behaviorSpell }, spells = TRB.Data.spellsData.spells, talents = TRB.Data.talents, requireKnown = false }
 		local seen = {}
+		behaviorSpell.attributes.trbDriver = true
 		local snowflakes = {
-			before = function(line)
-				seen.ran = true
-				seen.snapshot = line.snapshot
-				-- A cost on the bar, so the line draws.
-				line.resourceAmount = 1
-				return true
-			end,
+			before = {
+				trbDriver = function(line)
+					seen.ran = true
+					seen.snapshot = line.snapshot
+					-- A cost on the bar, so the line draws.
+					line.resourceAmount = 1
+					return true
+				end,
+			},
 		}
 		local function Tick()
 			seen = {}
@@ -918,6 +956,7 @@ function hooks.afterEvents(ctx)
 		durationObject.EvaluateRemainingDuration = function(_, curve) return curve:Evaluate(secretRemaining) end
 		local function Hiding(enabled, mode, timeMax)
 			liveBehavior.hideOnCooldown = { enabled = enabled, mode = mode or "time", gcdsMax = 2, timeMax = timeMax or 5 }
+			Edited()
 		end
 		local function StartCooldown(plain)
 			readings[id] = plain and Reading(true, false, now, 30) or Reading(true, false)
@@ -977,11 +1016,13 @@ function hooks.afterEvents(ctx)
 		local icons = settings.thresholds.icons
 		local iconsSaved = { icons.enabled, icons.overlapMode }
 		icons.enabled, icons.overlapMode = true, "stagger"
+		Edited()
 		Drawn()
 		Drawn()
 		check(key .. ": hidden by its alpha, its icon keeps its place in the overlap layout", frame.trbDriverAlpha == 0 and frame.icon ~= nil
 			and frame.icon:GetFrameLevel() > TRB.Data.constants.frameLevels.thresholdIconLayout - 100, frame.icon and tostring(frame.icon:GetFrameLevel()))
 		icons.enabled, icons.overlapMode = iconsSaved[1], iconsSaved[2]
+		Edited()
 		Drawn()
 		secretRemaining = 4
 		check(key .. ": its alpha turns 1 inside its window", Drawn() and frame.trbDriverAlpha == 1)
@@ -997,18 +1038,19 @@ function hooks.afterEvents(ctx)
 		Drawn()
 		readings[id] = Reading(false, nil)
 		Fire(id)
-		check(key .. ": its alpha comes back once the cooldown ends", Drawn() and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+		check(key .. ": its alpha comes back once the cooldown ends", Drawn() and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		secretRemaining = 20
 		StartCooldown(false)
 		local gatedBeforeReset = Drawn() and frame.trbDriverAlpha == 0
 		Threshold:ResetThresholdLine(frame, settings, true, bar.barSettings)
-		check(key .. ": resetting the line brings its alpha back", gatedBeforeReset and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+		check(key .. ": resetting the line brings its alpha back", gatedBeforeReset and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		if settings.comboPoints ~= nil and settings.colors.comboPoints ~= nil then
 			local gatedBeforeComboPointReset = Drawn() and frame.trbDriverAlpha == 0
 			Threshold:ResetThresholdLineComboPoint(frame, settings)
-			check(key .. ": resetting a combo point line brings its alpha back", gatedBeforeComboPointReset and frame.trbDriverAlpha == 1 and not frame.trbGateAlpha)
+			check(key .. ": resetting a combo point line brings its alpha back", gatedBeforeComboPointReset and frame.trbDriverAlpha == 1 and not frame.trbGateCurve)
 		end
 		liveBehavior.hideOnCooldown = hideSaved
+		behaviorSpell.attributes.trbDriver = nil
 		durationObject.EvaluateRemainingDuration = nil
 
 		for _, lineEntry in ipairs(lineEntries) do

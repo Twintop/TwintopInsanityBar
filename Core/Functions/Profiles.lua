@@ -1354,9 +1354,9 @@ local profilesFrame = CreateFrame("Frame")
 profilesFrame:RegisterEvent("PLAYER_LOGIN")
 profilesFrame:RegisterEvent("PLAYER_LOGOUT")
 profilesFrame:SetScript("OnEvent", function(_, event)
-	-- Wrong game version for this build: the settings were never loaded, so seeding or flushing
-	-- profiles here would write this build's structure over the user's saved data.
-	if TRB.Functions.VersionGate:IsBlocked() then
+	-- Wrong game version for this build, or an error on the way: the settings were never loaded, so
+	-- seeding or flushing profiles here would write this build's structure over the user's saved data.
+	if TRB.Functions.VersionGate:IsBlocked() or not TRB.Details.addonData.loaded then
 		return
 	end
 

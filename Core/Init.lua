@@ -96,6 +96,9 @@ TRB.Data = TRB.Data or {}
 -- When false and no timers are active, UpdateResourceBarText skips the refresh entirely.
 TRB.Data.lookupDirty = true
 
+-- Settings:GetEditEpoch's answer for the update tick that is running, as nothing edits settings during one.
+TRB.Data.editEpoch = nil
+
 TRB.Data.constants = {
 	borderWidthFactor = 2,
 	-- Yards per second at 100% movement speed.
@@ -293,46 +296,29 @@ TRB.Frames = {}
 
 TRB.Frames.textFrames = {}
 
----A frame whose OnUpdate accumulates elapsed time into a throttled onUpdate; class modules supply targetsTimerFrame's.
+---The frame whose OnUpdate adds up elapsed time and runs the shared update tick.
 ---@class TRB.Classes.TimerFrame : Frame
 ---@field public sinceLastUpdate number
----@field public characterCheckSinceLastUpdate number?
+---@field public characterCheckSinceLastUpdate number
 ---@field public onUpdate fun(self: TRB.Classes.TimerFrame, sinceLastUpdate: number)
-
-TRB.Frames.targetsTimerFrame = CreateFrame("Frame") --[[@as TRB.Classes.TimerFrame]]
-TRB.Frames.targetsTimerFrame.sinceLastUpdate = 0
 
 TRB.Frames.timerFrame = CreateFrame("Frame") --[[@as TRB.Classes.TimerFrame]]
 TRB.Frames.timerFrame.sinceLastUpdate = 0
 TRB.Frames.timerFrame.characterCheckSinceLastUpdate = 0
 
 function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	self.characterCheckSinceLastUpdate  = self.characterCheckSinceLastUpdate  + sinceLastUpdate
+	local elapsed = self.sinceLastUpdate + sinceLastUpdate
+	self.sinceLastUpdate = elapsed
 
-	if self.sinceLastUpdate >= 0.05 then -- in seconds
-		---@type TRB.Classes.TargetData
-		local targetData = TRB.Data.snapshotData.targetData
-
-		if self.characterCheckSinceLastUpdate >= TRB.Data.settings.core.dataRefreshRate then -- in seconds
+	if elapsed >= 0.05 then -- in seconds
+		local sinceCharacterCheck = self.characterCheckSinceLastUpdate + elapsed
+		if sinceCharacterCheck >= TRB.Data.settings.core.dataRefreshRate then -- in seconds
 			TRB.Data.character.latency = TRB.Functions.Character:GetLatency()
-			self.characterCheckSinceLastUpdate = 0
+			sinceCharacterCheck = 0
 		end
+		self.characterCheckSinceLastUpdate = sinceCharacterCheck
 
-		-- Stop all current target tracking
-		local guid = nil --UnitGUID("target")
-		if targetData.currentTargetGuid ~= guid then
-			targetData.currentTargetGuid = guid
-		end
-
-		if guid ~= nil then
-			local isDead = UnitIsDeadOrGhost("target")
-
-			if isDead and targetData.targets[targetData.currentTargetGuid] ~= nil then
-				targetData:Remove(guid)
-			end
-		end
-
+		TRB.Data.editEpoch = TRB.Functions.Settings:GetEditEpoch()
 		TRB.Functions.CurveMemo:SetActive(true)
 		TRB.Classes.SpellBase.SetTickTime(GetTime())
 		TRB.Functions.Character:FlushHealthValues()
@@ -342,6 +328,7 @@ function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
 		TRB.Functions.Class:TriggerResourceBarUpdates()
 		TRB.Classes.SpellBase.SetTickTime(nil)
 		TRB.Functions.CurveMemo:SetActive(false)
+		TRB.Data.editEpoch = nil
 		self.sinceLastUpdate = 0
 	end
 end

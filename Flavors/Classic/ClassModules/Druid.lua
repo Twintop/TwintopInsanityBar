@@ -275,10 +275,6 @@ local function RefreshLookupData()
 	TRB.Data.lookupLogic = lookupLogic
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-end
-
 -- Reused per-tick scratch tables so UpdateResourceBar allocates nothing.
 local scratch = { conditionMap = {}, barColors = {}, barColorMap = {}, formBarColors = { rage = {}, energy = {} }, comboPointColors = {}, claimed = { comboPointsBar = {} } }
 
@@ -308,7 +304,6 @@ local function UpdateResourceBar()
 
 	local specSettings = TRB.Data.settings[className][specName]
 	local specCacheSettings = specCache[compositeKey].settings
-	UpdateSnapshot()
 
 	if snapshotData.attributes.isTracking then
 		-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
@@ -324,38 +319,38 @@ local function UpdateResourceBar()
 				and IsFormBarOvercapped(formBar, specSettings)
 		end
 		local barColors = scratch.barColors
-		wipe(barColors)
-		barColors.bar = specSettings.colors.bar.base
-		barColors.border = specSettings.colors.bar.border.color
-		barColors.background = specSettings.colors.bar.background.color
 		local barColorMap = scratch.barColorMap
-		wipe(barColorMap)
-		barColorMap.resourceBar = barColors
-		for _, formBar in ipairs(formBars) do
-			local colors = scratch.formBarColors[formBar.key]
-			wipe(colors)
-			local formColors = specSettings.colors.bars[formBar.key]
-			colors.bar = formColors.bar
-			colors.border = formColors.border.color
-			colors.background = formColors.background.color
-			barColorMap[formBar.indicator] = colors
-		end
 		local comboPointColors = scratch.comboPointColors
-		wipe(comboPointColors)
-		comboPointColors.bar = specSettings.colors.comboPoints.base
-		comboPointColors.border = specSettings.colors.comboPoints.border.color
-		comboPointColors.background = specSettings.colors.comboPoints.background.color
-		barColorMap.comboPointsBar = comboPointColors
 		local claimed = scratch.claimed
-		wipe(claimed.comboPointsBar)
-
-		Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed)
+		if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed) then
+			wipe(barColors)
+			barColors.bar = specSettings.colors.bar.base
+			barColors.border = specSettings.colors.bar.border.color
+			barColors.background = specSettings.colors.bar.background.color
+			wipe(barColorMap)
+			barColorMap.resourceBar = barColors
+			for _, formBar in ipairs(formBars) do
+				local colors = scratch.formBarColors[formBar.key]
+				wipe(colors)
+				local formColors = specSettings.colors.bars[formBar.key]
+				colors.bar = formColors.bar
+				colors.border = formColors.border.color
+				colors.background = formColors.background.color
+				barColorMap[formBar.indicator] = colors
+			end
+			wipe(comboPointColors)
+			comboPointColors.bar = specSettings.colors.comboPoints.base
+			comboPointColors.border = specSettings.colors.comboPoints.border.color
+			comboPointColors.background = specSettings.colors.comboPoints.background.color
+			barColorMap.comboPointsBar = comboPointColors
+			wipe(claimed.comboPointsBar)
+			Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+		end
 
 		if not specSettings.displayBar.primary.neverShow then
 			refreshText = true
 			Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resourceModified)
-			Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-			Color:ApplyNodeColors(primaryNode, barColors)
+			Color:ApplyNodeColors(primaryNode, "resourceBar", barColors)
 			Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 		end
 
@@ -375,8 +370,7 @@ local function UpdateResourceBar()
 					node:SetMinMax(0, barMax)
 				end
 				Bar:SetBarNodeValue(specCacheSettings, formBar.key, node, power.current, barMax)
-				Bar:ApplyNodeIndicators(node, formBar.indicator)
-				Color:ApplyNodeColors(node, barColorMap[formBar.indicator])
+				Color:ApplyNodeColors(node, formBar.indicator, barColorMap[formBar.indicator])
 				local thresholdBar = thresholdBars[formBar.key]
 				thresholdBar:Set(node, barMax, nil, GetBarSettings(specCacheSettings, formBar.key))
 				thresholdState:Refresh(specCacheSettings)
@@ -390,30 +384,30 @@ local function UpdateResourceBar()
 			local comboPointsColors = specSettings.colors.comboPoints
 			local current = snapshotData.attributes.resource2 or 0
 			local max = TRB.Data.character.maxResource2 or 5
-			for x = 1, max do
-				local node = barGroups.secondary:GetNode(x)
-				if node then
-					local fillColor = comboPointColors.bar
-					if current >= x then
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-						-- An indicator on the fill keeps its color over the per-point colors.
-						if not claimed.comboPointsBar.bar then
-							local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-							local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-							if penultimateActive then
-								fillColor = comboPointsColors.penultimate
-							elseif finalActive then
-								fillColor = comboPointsColors.final
+			if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+				for x = 1, max do
+					local node = barGroups.secondary:GetNode(x)
+					if node then
+						local fillColor = comboPointColors.bar
+						if current >= x then
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+							-- An indicator on the fill keeps its color over the per-point colors.
+							if not claimed.comboPointsBar.bar then
+								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+								if penultimateActive then
+									fillColor = comboPointsColors.penultimate
+								elseif finalActive then
+									fillColor = comboPointsColors.final
+								end
 							end
+						else
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 						end
-					else
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+						Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 					end
-					Bar:ApplyNodeIndicators(node, "comboPointsBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(comboPointColors.border)
-					node:SetBackgroundColorFromString(comboPointColors.background)
 				end
+				Bar:HoldGroup(barGroups.secondary, max, current)
 			end
 		end
 
@@ -429,17 +423,6 @@ local function UpdateResourceBar()
 	TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "comboPoints", snapshotData.attributes.resource2)
 
 	TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-end
-
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-		targetData:Cleanup(false)
-		targetData:UpdateTrackedSpells(GetTime())
-		self.sinceLastUpdate = 0
-	end
 end
 
 ---Re-reads the shapeshift form; a change re-evaluates the form hide conditions and re-parents the bar text.

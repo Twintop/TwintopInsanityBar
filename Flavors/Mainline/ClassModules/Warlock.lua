@@ -15,9 +15,6 @@ local Character = TRB.Functions.Character
 local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
 local frameLevels = TRB.Data.constants.frameLevels
 
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-
-
 local talents --[[@as TRB.Classes.Talents]]
 
 Global_TwintopResourceBar = {}
@@ -202,30 +199,6 @@ local function FillSpellData_Destruction()
 	local spells = specCache.warlock_destruction.spellsData.spells --[[@as TRB.Classes.Mainline.Warlock.DestructionSpells]]
 
 	TRB.Classes.Mainline.Warlock.DestructionSpells.FillBarTextVariables(specCache.warlock_destruction)
-end
-
-local function RefreshTargetTracking()
-	local currentTime = GetTime()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	
-	---@type TRB.Classes.TargetData
-	local targetData = snapshotData.targetData
-
-	if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 then -- Affliction or Demonology
-		targetData:UpdateTrackedSpells(currentTime)
-	end
-end
-
-local function TargetsCleanup(clearAll)
-	---@type TRB.Classes.TargetData
-	local targetData = TRB.Data.snapshotData.targetData
-	targetData:Cleanup(clearAll)
-	if clearAll == true then
-		if TRB.Data.character.specId == 1 then
-		elseif TRB.Data.character.specId == 2 then
-		elseif TRB.Data.character.specId == 3 then
-		end
-	end
 end
 
 local function ConstructResourceBar(settings)
@@ -999,12 +972,7 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 	end
 end
 
-local function UpdateSnapshot()
-	Character:UpdateSnapshot()
-end
-
 local function UpdateSnapshot_Affliction()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warlock.AfflictionSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local shardInstabilityBuff = snapshotData.snapshots[spells.shardInstability.id].buff
@@ -1113,7 +1081,6 @@ end
 
 local function UpdateSnapshot_Demonology()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warlock.DemonologySpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	snapshotData.snapshots[spells.dominionOfArgus.id].buff:GetRemainingTime(currentTime)
@@ -1174,7 +1141,6 @@ end
 
 local function UpdateSnapshot_Destruction()
 	local currentTime = GetTime()
-	UpdateSnapshot()
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warlock.DestructionSpells]]
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	snapshotData.snapshots[spells.infernalBolt.id].buff:GetRemainingTime(currentTime)
@@ -1419,12 +1385,19 @@ end
 local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local group = barGroups and barGroups.secondary
+	local maxShards = TRB.Data.character.maxResource2
+	local casting = snapshotData.casting
+	local shardsCasting, shardsSpending, shardsRefunding = casting.resource2Casting, casting.resource2Spending, casting.resource2Refunding
+	if group == nil or Bar:IsGroupHeld(group, maxShards, normalizedResource2, shardsCasting, shardsSpending, shardsRefunding) then
+		return
+	end
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
-	local incomingShards = snapshotData.casting.resource2Casting or 0
-	local spendingShards = math.abs(snapshotData.casting.resource2Spending or 0)
+	local incomingShards = shardsCasting or 0
+	local spendingShards = math.abs(shardsSpending or 0)
 	-- Demonology renders whole-shard (binary) nodes, so anchor the predictive/spending
 	-- overlay to the whole-shard boundary. Without flooring, a fractional Soul Shard
 	-- value (which can occur transiently after a talent change, before it settles on a
@@ -1433,7 +1406,7 @@ local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, norma
 	local overlayBaseline = math.floor(normalizedResource2)
 	-- Dominion of Argus refund: the leftmost shard of Hand of Gul'dan's full cost (just
 	-- below the spending overlay) survives the cast, so mark it with the refunding overlay.
-	local refundingShards = math.abs(snapshotData.casting.resource2Refunding or 0)
+	local refundingShards = math.abs(shardsRefunding or 0)
 	local refundingSettings = specCacheSettings.colors.comboPoints.refunding
 	local refundingNodeIndex = nil
 	if refundingShards > 0 then
@@ -1443,23 +1416,20 @@ local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, norma
 		end
 	end
 
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxShards do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = normalizedResource2 >= x
 		local overlayAmount = GetSoulShardOverlayAmount(overlayBaseline, incomingShards, spendingShards, x)
 
 		if filled and fillOverride == nil then
-			if (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 3)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 3)) then
+			if (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 3)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 3)) then
 				cpColor = specSettings.colors.comboPoints.second
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 2)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 2)) then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 2)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 2)) then
 				cpColor = specSettings.colors.comboPoints.third
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 1)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 1)) then
 				cpColor = specSettings.colors.comboPoints.penultimate
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == maxShards) or x == maxShards then
 				cpColor = specSettings.colors.comboPoints.final
 			end
 		end
@@ -1474,32 +1444,34 @@ local function UpdateSoulShardsDemonology(specSettings, specCacheSettings, norma
 			end
 		end
 
-		if barGroups and barGroups.secondary then
-			local shardNode = barGroups.secondary:GetNode(x)
-			if shardNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+		local shardNode = group:GetNode(x)
+		if shardNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
+			Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
-				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
-					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeSpendingSettings, castingTexture)
-				end
+			if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
+				Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, nodeSpendingSettings, castingTexture)
 			end
 		end
 	end
+	Bar:HoldGroup(group, maxShards, normalizedResource2, shardsCasting, shardsSpending, shardsRefunding)
 end
 
 local function UpdateSoulShardsAffliction(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local group = barGroups and barGroups.secondary
+	local maxShards = TRB.Data.character.maxResource2
+	local shardsCasting, shardsSpending = snapshotData.casting.resource2Casting, snapshotData.casting.resource2Spending
+	if group == nil or Bar:IsGroupHeld(group, maxShards, normalizedResource2, shardsCasting, shardsSpending) then
+		return
+	end
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar or specCacheSettings.textures.castingBar or specCacheSettings.textures.resourceBar
-	local incomingShards = snapshotData.casting.resource2Casting or 0
-	local spendingShards = math.abs(snapshotData.casting.resource2Spending or 0)
+	local incomingShards = shardsCasting or 0
+	local spendingShards = math.abs(shardsSpending or 0)
 	-- Affliction renders whole-shard (binary) nodes, so anchor the predictive/spending
 	-- overlay to the whole-shard boundary. Without flooring, a fractional Soul Shard
 	-- value (which can occur transiently after a talent change, before it settles on a
@@ -1507,62 +1479,58 @@ local function UpdateSoulShardsAffliction(specSettings, specCacheSettings, norma
 	-- two adjacent nodes.
 	local overlayBaseline = math.floor(normalizedResource2)
 
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxShards do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local filled = normalizedResource2 >= x
 		local overlayAmount = GetSoulShardOverlayAmount(overlayBaseline, incomingShards, spendingShards, x)
 
 		if filled and fillOverride == nil then
-			if (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 3)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 3)) then
+			if (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 3)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 3)) then
 				cpColor = specSettings.colors.comboPoints.second
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 2)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 2)) then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 2)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 2)) then
 				cpColor = specSettings.colors.comboPoints.third
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2 - 1)) or (not specSettings.comboPoints.sameColor and x == (TRB.Data.character.maxResource2 - 1)) then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (maxShards - 1)) or (not specSettings.comboPoints.sameColor and x == (maxShards - 1)) then
 				cpColor = specSettings.colors.comboPoints.penultimate
-			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == (TRB.Data.character.maxResource2)) or x == TRB.Data.character.maxResource2 then
+			elseif (specSettings.comboPoints.sameColor and normalizedResource2 == maxShards) or x == maxShards then
 				cpColor = specSettings.colors.comboPoints.final
 			end
 		end
 
-		if barGroups and barGroups.secondary then
-			local shardNode = barGroups.secondary:GetNode(x)
-			if shardNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+		local shardNode = group:GetNode(x)
+		if shardNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, filled and 1 or 0, 1)
+			Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
-				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
-					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
-				end
+			if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
+				Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
 			end
 		end
 	end
+	Bar:HoldGroup(group, maxShards, normalizedResource2, shardsCasting, shardsSpending)
 end
 
 local function UpdateSoulShardsDestruction(specSettings, specCacheSettings, normalizedResource2, fillOverride, borderOverride, backgroundOverride)
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local cpBackgroundRed, cpBackgroundGreen, cpBackgroundBlue, cpBackgroundAlpha = Color:GetRGBAFromString(backgroundOverride or specSettings.colors.comboPoints.background.color, true)
+	local group = barGroups and barGroups.secondary
+	local maxShards = TRB.Data.character.maxResource2
+	local shardsCasting, shardsSpending = snapshotData.casting.resource2Casting, snapshotData.casting.resource2Spending
+	if group == nil or Bar:IsGroupHeld(group, maxShards, normalizedResource2, shardsCasting, shardsSpending) then
+		return
+	end
+	local cpBackgroundColor = backgroundOverride or specSettings.colors.comboPoints.background.color
 	local regeneratingColor = specSettings.colors.comboPoints.regenerating
 	local castingSettings = specCacheSettings.colors.comboPoints.casting
 	local spendingSettings = specCacheSettings.colors.comboPoints.spending
 	local castingTexture = specCacheSettings.textures.comboPointsCastingBar
-	local castingFragments = snapshotData.casting.resource2Casting or 0
+	local castingFragments = shardsCasting or 0
 	local incomingShards = castingFragments / TRB.Data.resource2Factor
-	local spendingFragments = snapshotData.casting.resource2Spending or 0
+	local spendingFragments = shardsSpending or 0
 	local spendingShards = math.abs(spendingFragments / TRB.Data.resource2Factor)
-	for x = 1, TRB.Data.character.maxResource2 do
+	for x = 1, maxShards do
 		local cpBorderColor = borderOverride or specSettings.colors.comboPoints.border.color
 		local cpColor = fillOverride or specSettings.colors.comboPoints.base
-		local cpBR = cpBackgroundRed
-		local cpBG = cpBackgroundGreen
-		local cpBB = cpBackgroundBlue
 		local fillValue = 0
 		local overlayAmount = GetSoulShardOverlayAmount(normalizedResource2, incomingShards, spendingShards, x)
 
@@ -1583,21 +1551,17 @@ local function UpdateSoulShardsDestruction(specSettings, specCacheSettings, norm
 			end
 		end
 
-		if barGroups and barGroups.secondary then
-			local shardNode = barGroups.secondary:GetNode(x)
-			if shardNode then
-				Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, fillValue, 1)
-				shardNode:SetBorderColor(cpBorderColor)
-				TRB.Functions.Color:ApplyFillColor(shardNode, cpColor)
-				shardNode:SetBackgroundColor(cpBR, cpBG, cpBB, cpBackgroundAlpha)
-				Bar:ApplyNodeIndicators(shardNode, "soulShardsBar")
+		local shardNode = group:GetNode(x)
+		if shardNode then
+			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], shardNode, fillValue, 1)
+			Bar:PaintNode(shardNode, "soulShardsBar", cpColor, cpBorderColor, cpBackgroundColor)
 
-				if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
-					Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
-				end
+			if overlayAmount ~= 0 or shardNode:GetOverlaySlot("casting") ~= nil then
+				Bar:UpdateCastingResourceOverlay(shardNode, snapshotData, specCacheSettings, overlayAmount, 1, castingSettings, spendingSettings, castingTexture)
 			end
 		end
 	end
+	Bar:HoldGroup(group, maxShards, normalizedResource2, shardsCasting, shardsSpending)
 end
 
 local function UpdateResourceBar()
@@ -1640,7 +1604,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local shardInstabilitySnapshot = snapshots[spells.shardInstability.id]
 			local conditionMap = scratch.conditionMap1
@@ -1649,29 +1612,26 @@ local function UpdateResourceBar()
 			conditionMap.shardInstability = shardInstabilitySnapshot ~= nil and shardInstabilitySnapshot.buff.isActive == true
 
 			local manaBarColors = scratch.manaBarColors1
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride1
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap1
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1705,7 +1665,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			-- Precompute Dominion of Argus end-of-buff timing threshold
 			local doaSnapshot = snapshotData.snapshots[spells.dominionOfArgus.id]
@@ -1735,29 +1694,26 @@ local function UpdateResourceBar()
 			conditionMap.demonicArt = snapshotData.attributes.demonicArtActive == true
 
 			local manaBarColors = scratch.manaBarColors2
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride2
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap2
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1792,7 +1748,6 @@ local function UpdateResourceBar()
 			-- soulShardsBar overrides start as nil so the per-node Soul Shard coloring is
 			-- preserved unless an indicator explicitly targets a given element.
 			local sharedColors = specSettings.colors.shared
-			local indicatorColors = sharedColors and sharedColors.indicatorColors
 
 			local conditionMap = scratch.conditionMap3
 			wipe(conditionMap)
@@ -1801,29 +1756,26 @@ local function UpdateResourceBar()
 			conditionMap.ruination = snapshots[spells.ruination.id] ~= nil and snapshots[spells.ruination.id].buff.isActive
 
 			local manaBarColors = scratch.manaBarColors3
-			wipe(manaBarColors)
-			manaBarColors.bar = specSettings.colors.bar.base
-			manaBarColors.border = specSettings.colors.bar.border.color
-			manaBarColors.background = specSettings.colors.bar.background.color
 			local soulShardsOverride = scratch.soulShardsOverride3
-			wipe(soulShardsOverride)
 			local barColorMap = scratch.barColorMap3
-			wipe(barColorMap)
-			barColorMap.manaBar = manaBarColors
-			barColorMap.soulShardsBar = soulShardsOverride
-
-			-- Apply flat indicator colors (priority order, last writer wins)
-			TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, nil, unavailable)
+			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+				wipe(manaBarColors)
+				manaBarColors.bar = specSettings.colors.bar.base
+				manaBarColors.border = specSettings.colors.bar.border.color
+				manaBarColors.background = specSettings.colors.bar.background.color
+				wipe(soulShardsOverride)
+				wipe(barColorMap)
+				barColorMap.manaBar = manaBarColors
+				barColorMap.soulShardsBar = soulShardsOverride
+				Color:ResolveIndicatorPass(sharedColors, barColorMap)
+			end
 
 			if not specSettings.displayBar.primary.neverShow then
 				refreshText = true
 				local currentResource = snapshotData.attributes.resourceModified
 
 				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Bar:ApplyNodeIndicators(primaryNode, "manaBar")
-				primaryNode:SetBorderColor(manaBarColors.border)
-				TRB.Functions.Color:ApplyFillColor(primaryNode, manaBarColors.bar)
-				primaryNode:SetBackgroundColorFromString(manaBarColors.background)
+				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
 				Bar:ClearPrimaryPulse(barGroups)
 				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 			end
@@ -1846,15 +1798,6 @@ local function UpdateResourceBar()
 		ProcessSoulShardAudioCues(specSettings)
 
 		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		TargetsCleanup()
-		RefreshTargetTracking()
-		self.sinceLastUpdate = 0
 	end
 end
 

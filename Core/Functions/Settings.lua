@@ -3950,6 +3950,8 @@ function TRB.Functions.Settings:ReconcileAllSharedIndicators(settings)
 			TRB.Functions.Settings:ReconcileSharedIndicators(spec, GetSharedIndicatorDefaults(entry))
 		end
 	end
+	-- It edits rows and lists in place.
+	TRB.Functions.Color:InvalidateIndicatorPass()
 end
 
 ---Sanitizes the saved node order of every multi-node bar in one spec's settings, so the per-tick

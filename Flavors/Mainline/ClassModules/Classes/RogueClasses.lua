@@ -335,7 +335,7 @@ end
 ---@param line TRB.Classes.ThresholdLine
 ---@return boolean
 local function StealthViaBuff(line)
-	if not line.spell.attributes.stealth or line.state.isStealthed then
+	if line.state.isStealthed then
 		return false
 	end
 	if (line.state --[[@as TRB.Classes.Mainline.Rogue.ThresholdState]]).stealthViaBuff then
@@ -381,18 +381,22 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
-	before = function(line)
-		local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
-		-- Blindside lets Ambush be cast out of stealth.
-		if line.spell.id == spells.ambush.id and line.spell.attributes.stealth and not line.state.isStealthed
-			and not (line.state --[[@as TRB.Classes.Mainline.Rogue.ThresholdState]]).stealthViaBuff and line.state.snapshotData.snapshots[spells.blindside.id].buff.isActive then
-			line:Over()
-			return true
-		end
-		return StealthViaBuff(line)
-	end,
-	spells = {
+	before = {
+		stealth = function(line)
+			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
+			-- Blindside lets Ambush be cast out of stealth.
+			if line.spell.id == spells.ambush.id and not line.state.isStealthed
+				and not (line.state --[[@as TRB.Classes.Mainline.Rogue.ThresholdState]]).stealthViaBuff and line.state.snapshotData.snapshots[spells.blindside.id].buff.isActive then
+				line:Over()
+				return true
+			end
+			return StealthViaBuff(line)
+		end,
+	},
+	steadySpells = {
 		sliceAndDice = TRB.Classes.ThresholdLine.ColorByUsable,
+	},
+	spells = {
 		garrote = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
 			local improvedGarrote = line.state.snapshotData.snapshots[spells.improvedGarrote.id]
@@ -408,7 +412,7 @@ TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
 			end
 		end,
 	},
-	after = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
+	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
 }
 
 
@@ -459,7 +463,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         hasCooldown = true,
         isSnowflake = true,
         cooldown = 45,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         baseline = true,
         category = "offensive"
@@ -504,7 +507,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         settingKey = "bladeFlurry",
         hasCooldown = true,
         cooldown = 30,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         baseline = true,
         isTalent = true,
@@ -513,7 +515,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     })
 
     -- Outlaw Spec Abilities
-    self.adrenalineRush.attributes.restlessBlades = true
     self.adrenalineRush.attributes.cooldownWindowColor = "restlessBlades"
     self.adrenalineRush.isTalent = true
 
@@ -528,7 +529,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         settingKey = "rollTheBones",
         hasCooldown = true,
         cooldown = 45,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         rangeCheck = false,
         category = "utility"
@@ -567,8 +567,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         isTalent = true,
         resource = 30,
         duration = 6,
-        cooldown = 45,
-        restlessBlades = true
+        cooldown = 45
     })
     self.killingSpree = TRB.Classes.SpellComboPointThreshold:New({
         id = 51690,
@@ -578,7 +577,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         hasCooldown = true,
         isTalent = true,
         cooldown = 90,
-        restlessBlades = true,
         cooldownWindowColor = "restlessBlades",
         rangeCheck = false,
         category = "offensive"
@@ -587,7 +585,6 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         id = 354897,
         isTalent = true
     })
-    self.feint.attributes.restlessBlades = true
     self.feint.attributes.cooldownWindowColor = "restlessBlades"
     self.feint.attributes.floatLikeAButterfly = true
 
@@ -674,7 +671,11 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
-	before = StealthViaBuff,
+	before = { stealth = StealthViaBuff },
+	steadySpells = {
+		betweenTheEyes = TRB.Classes.ThresholdLine.ColorByCooldown,
+		sliceAndDice = TRB.Classes.ThresholdLine.ColorByUsable,
+	},
 	spells = {
 		sinisterStrike = function(line)
 			if EchoingReprimand(line) then
@@ -691,8 +692,6 @@ TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
 		pistolShot = function(line)
 			SpecialWhileBuffed(line, (line.data.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]).opportunity)
 		end,
-		betweenTheEyes = TRB.Classes.ThresholdLine.ColorByCooldown,
-		sliceAndDice = TRB.Classes.ThresholdLine.ColorByUsable,
 		dispatch = function(line)
 			if line.state.snapshotData.attributes.coupDeGraceActive then
 				line:Hide()
@@ -702,30 +701,19 @@ TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
 		end,
 		coupDeGrace = CoupDeGrace,
 	},
-	after = function(line)
-		line:UnusableWithoutComboPoints()
-		local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
-		local attributes = line.spell.attributes
-		local snapshot = line.snapshot
-		-- Restless Blades: a finisher with the current Combo Points would bring this ability off cooldown.
-		if line.show and line.state.settings.colors.threshold.restlessBlades.enabled and attributes.restlessBlades
-			and (attributes.floatLikeAButterfly == nil or (attributes.floatLikeAButterfly and line.data.talents:IsTalentActive(spells.floatLikeAButterfly)))
-			and snapshot ~= nil and snapshot.cooldown.onCooldown then
-			local cooldown = snapshot.cooldown
-			local stateAttributes = line.state.snapshotData.attributes
-			local reduction = stateAttributes.resource2 * stateAttributes.restlessBladesSecondsPerComboPoint
-			local endsAt = cooldown.endsAt
-			if endsAt ~= nil then
-				-- Read from the tracked end: GetRemainingTime would mark the cooldown off behind the tracker's back.
-				local remaining = endsAt - line.state.currentTime
-				if remaining > 0 and remaining <= reduction then
-					line:SetColor("restlessBlades", TRB.Data.constants.frameLevels.thresholdUnder)
-				end
-			elseif reduction > 0 then
-				line:ColorByRemainingCooldown(reduction, "restlessBlades")
-			end
-		end
-	end,
+	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
+	-- Restless Blades: a finisher with the current Combo Points would bring the ability off cooldown.
+	cooldownColor = {
+		applies = function(line)
+			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
+			return line.state.settings.colors.threshold.restlessBlades.enabled
+				and (not line.spell.attributes.floatLikeAButterfly or line.data.talents:IsTalentActive(spells.floatLikeAButterfly))
+		end,
+		getSeconds = function(state)
+			local attributes = state.snapshotData.attributes
+			return (attributes.resource2 or 0) * attributes.restlessBladesSecondsPerComboPoint
+		end,
+	},
 }
 
 
@@ -946,8 +934,8 @@ end
 
 ---@type TRB.Classes.ThresholdSnowflakes
 TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes = {
-	before = StealthViaBuff,
-	spells = {
+	before = { stealth = StealthViaBuff },
+	steadySpells = {
 		sliceAndDice = TRB.Classes.ThresholdLine.ColorByUsable,
 		backstab = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
@@ -957,6 +945,8 @@ TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes = {
 				line:ColorByUsable()
 			end
 		end,
+	},
+	spells = {
 		gloomblade = function(line)
 			if not EchoingReprimand(line) then
 				line:ColorByUsable()
@@ -985,10 +975,7 @@ TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes = {
 		end,
 		coupDeGrace = CoupDeGrace,
 	},
-	after = function(line)
-		if not line:IsComboPointFinisher() then
-			return
-		end
+	finisher = function(line)
 		line:UnusableWithoutComboPoints()
 		local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
 		if line.color ~= line.state.settings.colors.threshold.special.color and line.state.snapshotData.snapshots[spells.goremawsBite.id].buff.isActive
@@ -1121,8 +1108,47 @@ do
 		}
 	end
 
+	local rollTheBonesOrHigher = {
+		key = "orHigher",
+		control = "checkbox",
+		label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
+		tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
+		default = false,
+	}
+	-- Roll the Bones' outcomes, each played by its own roll.
+	local rollTheBonesCues = {
+		{
+			id = "oneOfAKind",
+			label = L["RogueOutlawAudioOneOfAKind"],
+			trigger = L["RogueOutlawAudioTriggerOneOfAKind"],
+			tooltip = L["RogueOutlawAudioCheckboxOneOfAKindTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "doubleTrouble",
+			label = L["RogueOutlawAudioDoubleTrouble"],
+			trigger = L["RogueOutlawAudioTriggerDoubleTrouble"],
+			tooltip = L["RogueOutlawAudioCheckboxDoubleTroubleTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "tripleThreat",
+			label = L["RogueOutlawAudioTripleThreat"],
+			trigger = L["RogueOutlawAudioTriggerTripleThreat"],
+			tooltip = L["RogueOutlawAudioCheckboxTripleThreatTooltip"],
+			config = { rollTheBonesOrHigher },
+		},
+		{
+			id = "jackpot",
+			label = L["RogueOutlawAudioJackpot"],
+			trigger = L["RogueOutlawAudioTriggerJackpot"],
+			tooltip = L["RogueOutlawAudioCheckboxJackpotTooltip"],
+		},
+	}
+
 	for _, specName in ipairs({ "assassination", "outlaw", "subtlety" }) do
 		TRB.Functions.AudioCues:Register("rogue_" .. specName, {
+			builtIns = specName == "outlaw" and rollTheBonesCues or nil,
 			counters = { ComboPointSource() },
 		})
 	end

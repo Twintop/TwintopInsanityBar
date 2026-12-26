@@ -77,9 +77,44 @@ function hooks.afterLoad(ctx)
 	do
 		local TRB_ = ctx.TRB
 		local Tabs = TRB_.Functions.OptionsUi.Tabs
+		-- Every control in the tables the specs' and Global Options' tabs share, by its path there.
+		drv.storedControls = function()
+			local found, visited = {}, {}
+			local function visit(t, path)
+				visited[t] = true
+				for key, value in pairs(t) do
+					local widgetType = type(value) == "table" and value.GetObjectType ~= nil and value:GetObjectType() or nil
+					if type(value) == "function" or (widgetType ~= nil and widgetType ~= "Frame") then
+						found[path .. tostring(key)] = value
+					elseif type(value) == "table" and widgetType == nil and not visited[value] then
+						visit(value, path .. tostring(key) .. ".")
+					end
+				end
+			end
+			visit(TRB_.Frames.interfaceSettingsFrameContainer.controls, "")
+			return found
+		end
+		-- The ones Threshold Shared Settings stored, noted as each of those tabs is built.
+		drv.sharedThresholdControls = {}
+		local noted = {}
+		local function noteSharedThresholdControls(constructor)
+			local function build(...)
+				local before = drv.storedControls()
+				constructor(...)
+				for path, control in pairs(drv.storedControls()) do
+					if before[path] ~= control then drv.sharedThresholdControls[path] = control end
+				end
+			end
+			noted[build] = true
+			return build
+		end
+
 		drv.groups = {}
 		local origBuild = Tabs.BuildTabGroup
 		Tabs.BuildTabGroup = function(self, parent, namePrefix, defs, y, tabContext)
+			for _, def in ipairs(defs) do
+				if def[1] == "thresholdSettings" and not noted[def[4]] then def[4] = noteSharedThresholdControls(def[4]) end
+			end
 			local r = origBuild(self, parent, namePrefix, defs, y, tabContext)
 			-- A spec panel hands its tabs to its sections, whose strips come back through here one at a time.
 			if parent.sections == nil then
@@ -245,6 +280,23 @@ function hooks.afterEvents(ctx)
 			else
 				check("nothing is secret, and $health compares, where the client has no secret values", not health.secret and health.comparisonUsable)
 			end
+		end
+		do
+			-- A misspelled category reads as nil, which lists a specialization's variable under Abilities and a shared one under Stats.
+			local categories = TRB_.Functions.BarText.VariableCategory
+			local unknown, filling = {}, nil
+			setmetatable(categories, { __index = function(_, name) unknown[#unknown + 1] = filling .. "." .. tostring(name) end })
+			local function Fill(label, fill)
+				filling = label
+				try("the bar text variables of " .. label, fill)
+			end
+			for compositeKey, fillVariables in pairs(TRB_.Data.barTextVariablesRegistry) do
+				Fill(compositeKey, function() fillVariables(TRB_.Classes.SpecCache:New()) end)
+			end
+			Fill("Global Options", function() TRB_.Functions.OptionsUi.BarText:GetGlobalVariablesCache() end)
+			setmetatable(categories, nil)
+			table.sort(unknown)
+			check("every bar text variable names a category that exists" .. (#unknown > 0 and " (" .. #unknown .. " don't: " .. table.concat(unknown, " ") .. ")" or ""), #unknown == 0)
 		end
 		for _, classDef in ipairs(TRB_.Data.allClassSpecs) do
 			local built = false
@@ -1665,6 +1717,18 @@ function hooks.afterEvents(ctx)
 			end
 			print("INFO strips with grouping settings tabs: " .. strips)
 			check("every grouping strip ends Textures, Visibility, Bar Text (" .. table.concat(badOrder, "; ") .. ")", #badOrder == 0 and strips > 0)
+		end
+
+		-- Threshold Shared Settings looks its controls up as they are clicked, so no other tab may store one under the same key.
+		do
+			local lost, seen, now = {}, 0, drv.storedControls()
+			for path, control in pairs(drv.sharedThresholdControls) do
+				seen = seen + 1
+				if now[path] ~= control then lost[#lost + 1] = path end
+			end
+			table.sort(lost)
+			print("INFO controls stored by Threshold Shared Settings tabs: " .. seen)
+			check("every control of Threshold Shared Settings is still there after every tab is built (" .. table.concat(lost, ", ") .. ")", #lost == 0 and seen > 0)
 		end
 
 		-- The Threshold Line Behavior section is on a spec's tab only with the rows its lines can use, and always on Global Options.

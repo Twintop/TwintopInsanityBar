@@ -75,6 +75,8 @@ local refresherGroupOf = {}
 -- Set by BuildActiveVariableSet: whether an enabled entry uses a self-driven variable, and per refresher group, one of its own.
 local selfDrivenVarInUse = true
 local refresherGroupsInUse = nil
+-- Stands in for refresherGroupsInUse until the active set is built, when every refresher runs.
+local ALL_REFRESHER_GROUPS = { castbar = true, petCastbar = true, targetCastbar = true, otherBars = true, pet = true, totems = true, customBars = true }
 
 -- Which of the above keys target the side icon frame rather than the bar itself.
 local castbarIconAnchors = {
@@ -610,6 +612,8 @@ local ANCHOR_CONTAINER = 5
 local ANCHOR_CLASS = 6
 -- A bar group with nothing special about it: its container, or its one node.
 local ANCHOR_BAR_GROUP = 7
+-- The anchors every class resolves to the one node of the same bar.
+local SHARED_BAR_ANCHORS = { Resource = "primary", ResourceBar = "primary", HealthBar = "health" }
 
 ---@class TRB.Classes.BarTextAnchorPlan
 ---@field public kind integer # One of the ANCHOR_ kinds
@@ -647,6 +651,8 @@ local function GetAnchorPlan(relativeToFrame)
 				groupKey = selfDrivenKey,
 				wantsIcon = castbarIconAnchors[relativeToFrame],
 			}
+		elseif SHARED_BAR_ANCHORS[relativeToFrame] ~= nil then
+			plan = { kind = ANCHOR_BAR_GROUP, groupKey = SHARED_BAR_ANCHORS[relativeToFrame] }
 		else
 			local barGroupKey = GetContainerAnchorBarGroupKey(relativeToFrame)
 			if barGroupKey ~= nil then
@@ -833,16 +839,15 @@ end
 local barTextCacheHash = {}
 
 -- Branch-signature render engine state, declared here so ClearBarTextCacheHash can wipe it.
--- Plans are keyed [entry text][conditional-outcome signature]; entry states hold each entry's
--- last plan, color and argument values for the unchanged-skip.
+-- Plans are keyed [entry text][conditional-outcome signature].
 local barTextRenderPlans = {}
-local barTextEntryStates = {}
 local barTextSignatureFns = {}
 -- Consecutive render throws before an entry gives up and stays on the legacy resolver.
 local maxEngineFailures = 3
--- Whether the display list a bar text pass walks still matches the entries; false rebuilds it on the next pass.
-local displayListValid = false
--- Set when the active variables change: the shared refreshers skip what nothing shows, so each writes everything again.
+-- What the bar text passes draw from; nil builds it again on the next pass, and with it what every entry last drew.
+---@type TRB.Classes.BarTextDisplayList?
+local displayList = nil
+-- Set when the active variables change or the lookup tables are replaced, so each refresher writes everything again.
 local refreshersStale = true
 
 ---Returns true if the value or color has changed for this key, indicating the
@@ -900,8 +905,8 @@ function TRB.Functions.BarText:ClearBarTextCacheHash()
 	-- The hash is a local upvalue; wipe it here where it's in scope
 	for k in pairs(barTextCacheHash) do barTextCacheHash[k] = nil end
 	wipe(barTextRenderPlans)
-	wipe(barTextEntryStates)
 	wipe(barTextSignatureFns)
+	displayList = nil
 end
 
 ---Scans all enabled bar text entries and builds a set of which $variable and #icon
@@ -966,7 +971,7 @@ function TRB.Functions.BarText:BuildActiveVariableSet(settings)
 	skyridingTextOffBar = offBar
 	speedTextOffBar = speedOffBar
 	inCombatTimeWholeSeconds = wholeSeconds
-	displayListValid = false
+	displayList = nil
 	refreshersStale = true
 	-- Stats and health are formatted only when shown, so a changed set reads them again.
 	local snapshotData = TRB.Data.snapshotData
@@ -2495,10 +2500,96 @@ local function CompileEntrySignatureFn(tree)
 	return nil
 end
 
+-- The value last drawn when it was secret, which no later value equals.
+local SECRET_VALUE = {}
+-- The lookup entries that hold one string for the session.
+local CONSTANT_VARIABLES = { ["||n"] = true, ["||c"] = true, ["||r"] = true, ["%%"] = true }
+
+---What an entry is drawing: the plan its conditions chose, and the values that filled it in.
+---@class TRB.Classes.BarTextRenderState
+---@field public sigText string? # The text the fields below belong to, with colorCode
+---@field public colorCode string?
+---@field public sigFn (fun(class: table, lookupLogic: table): string|integer)|integer|false|nil # 0 for a text without conditions, false for one that failed to compile
+---@field public signature string|integer|nil # What the conditions last came to
+---@field public bindings table<table, TRB.Classes.BarTextBinding>? # By plan
+---@field public binding TRB.Classes.BarTextBinding? # The one last drawn
+
+---A lookup value an entry shows.
+---@class TRB.Classes.BarTextWatchedValue
+---@field public var string
+---@field public slot integer # Its format argument
+---@field public record TRB.Classes.BarTextRenderState # The entry showing it
+---@field public drawn any # What it last drew, or SECRET_VALUE
+
+---What one entry draws from one plan: the format's arguments, and the values among them that can change.
+---@class TRB.Classes.BarTextBinding
+---@field public stringFormat string
+---@field public count integer # How many arguments the format takes
+---@field public args any[]
+---@field public watched TRB.Classes.BarTextWatchedValue[]
+
+---@param state TRB.Classes.BarTextRenderState
+---@param plan table
+---@return TRB.Classes.BarTextBinding
+local function BindPlan(state, plan)
+	local lookup = TRB.Data.lookup
+	local args, watched = {}, {}
+	for slot, var in ipairs(plan.variables) do
+		if var == "color" then
+			args[slot] = state.colorCode
+		elseif CONSTANT_VARIABLES[var] and lookup[var] ~= nil then
+			args[slot] = lookup[var]
+		else
+			watched[#watched + 1] = { var = var, slot = slot, record = state }
+		end
+	end
+	return { stringFormat = plan.stringFormat, count = #plan.variables, args = args, watched = watched }
+end
+
+---Whether a value an entry shows differs from what it last drew. A secret can't be compared, so it always does.
+---@param watched TRB.Classes.BarTextWatchedValue[]
+---@return boolean
+local function HasChangedValue(watched)
+	local lookup = TRB.Data.lookup
+	for i = 1, #watched do
+		local item = watched[i]
+		local value = lookup[item.var]
+		if issecretvalue(value) or item.drawn ~= value then
+			return true
+		end
+	end
+	return false
+end
+
+---Formats an entry's text from the values its binding shows, remembering them as drawn.
+---@param state TRB.Classes.BarTextRenderState
+---@return string # Can be secret
+local function FormatEntryText(state)
+	local lookup = TRB.Data.lookup
+	local binding = state.binding --[[@as TRB.Classes.BarTextBinding]]
+	local args, watched = binding.args, binding.watched
+	for i = 1, #watched do
+		local item = watched[i]
+		local value = lookup[item.var]
+		if issecretvalue(value) then
+			item.drawn = SECRET_VALUE
+		else
+			item.drawn = value
+		end
+		args[item.slot] = value
+	end
+	local outputText = binding.stringFormat
+	if binding.count > 0 then
+		local _
+		_, outputText = pcall(string.format, outputText, unpack(args, 1, binding.count))
+	end
+	return state.colorCode .. outputText
+end
+
 ---Renders one bar text entry via the signature-keyed plan cache. Plans are built once by the
 ---legacy resolver so their skeletons match it exactly; after that a tick only re-reads the
 ---plan's variable values and skips the format entirely when nothing changed.
----@param state table Per-entry state holding the last plan, color and argument values
+---@param state TRB.Classes.BarTextRenderState What the entry last drew
 ---@param text string The entry's raw bar text
 ---@param colorCode string The "|cAARRGGBB" default color prefix
 ---@param force boolean True bypasses the unchanged-skip
@@ -2506,12 +2597,15 @@ end
 ---@return string? output The formatted text, which can be secret
 local function RenderBarTextEntry(state, text, colorCode, force)
 	local signature
-	-- State is keyed by entry index but sigFn/plan are compiled from the text. Drop them when the
-	-- index changes text so the caches stay an optimization, not a correctness requirement.
-	if state.sigText ~= text then
-		state.sigFn = nil
-		state.plan = nil
-		state.sigText = text
+	-- Signatures come from the text, and bindings from the text and the color.
+	if state.sigText ~= text or state.colorCode ~= colorCode then
+		if state.sigText ~= text then
+			state.sigFn = nil
+			state.sigText = text
+		end
+		state.colorCode = colorCode
+		state.bindings = {}
+		state.binding = nil
 	end
 	local sigFn = state.sigFn
 	if sigFn == nil then
@@ -2546,66 +2640,24 @@ local function RenderBarTextEntry(state, text, colorCode, force)
 		plans[signature] = plan
 	end
 
-	local lookup = TRB.Data.lookup
-	lookup["color"] = colorCode
-
-	local vars = plan.variables
-	local varCount = #vars
-	local lastArgs = state.args
-	if lastArgs == nil then
-		lastArgs = {}
-		state.args = lastArgs
+	state.signature = signature
+	local binding = state.bindings[plan]
+	if binding == nil then
+		binding = BindPlan(state, plan)
+		state.bindings[plan] = binding
 	end
-	-- Whether each stored value was secret, so a steady pass tests only the new value.
-	local argSecret = state.argSecret
-	if argSecret == nil then
-		argSecret = {}
-		state.argSecret = argSecret
-	end
-
-	local changed = force or state.plan ~= plan or state.colorCode ~= colorCode
-	for i = 1, varCount do
-		local var = vars[i]
-		local value = lookup[var]
-		if changed then
-			-- Stored untested; the next pass tests it.
-			argSecret[i] = nil
-		elseif var ~= "color" then
-			-- The color slot always holds colorCode, compared above.
-			local secret = issecretvalue(value)
-			local lastSecret = argSecret[i]
-			if lastSecret == nil then
-				lastSecret = issecretvalue(lastArgs[i])
-			end
-			if secret or lastSecret or lastArgs[i] ~= value then
-				changed = true
-			end
-			argSecret[i] = secret
-		end
-		lastArgs[i] = value
-	end
-	if not changed then
+	if state.binding ~= binding then
+		state.binding = binding
+	elseif not force and not HasChangedValue(binding.watched) then
 		return false
 	end
-	state.plan = plan
-	state.colorCode = colorCode
-
-	local _
-	local outputText
-	if varCount > 0 then
-		_, outputText = pcall(string.format, plan.stringFormat, unpack(lastArgs, 1, varCount))
-	elseif string.len(plan.stringFormat) > 0 then
-		outputText = plan.stringFormat
-	else
-		outputText = ""
-	end
-	return true, colorCode .. outputText
+	return true, FormatEntryText(state)
 end
 
 -- $inCombat's text by combat state; anything else falls back to tostring, as before.
 local inCombatTexts = { [true] = "true", [false] = "false" }
--- The stats and health versions last copied into which lookup tables.
-local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil }
+-- What the shared values were last written from, and into which tables; speed is false before its first write.
+local baseWritten = { lookup = nil, lookupLogic = nil, stats = nil, health = nil, speed = false, combatSecond = nil }
 
 -- "%.Nf" strings memoized by precision so per-tick refreshes skip rebuilding them.
 local precisionFormatCache = {}
@@ -2642,16 +2694,15 @@ local otherBarsLookupWasActive = true
 local petLookupWasActive = true
 local totemLookupWasActive = true
 local skyridingLookupWasActive = true
--- The latches assume their idle writes are still present, but SwitchSpec replaces lookupLogic
--- wholesale. Tracked here so RefreshLookupDataBase can re-arm them on a rebuild.
-local lastLookupLogicTable = nil
 
----Whether an enabled entry uses one of a satellite refresher's variables, or the active set isn't built yet. A skipped
----refresher leaves its latch alone, so its idle values stay accurate for when an entry uses them again.
----@param group string # A refresherGroupOf value
----@return boolean
-local function IsRefresherInUse(group)
-	return TRB.Data.activeVariables == nil or refresherGroupsInUse == nil or refresherGroupsInUse[group] == true
+---The satellite refreshers whose variables an enabled entry uses: all of them until the active set is built. A skipped
+---one leaves its latch alone, so its idle values stay accurate for when an entry uses them again.
+---@return table<string, boolean> # By refresherGroupOf value
+local function GetRefreshersInUse()
+	if TRB.Data.activeVariables == nil or refresherGroupsInUse == nil then
+		return ALL_REFRESHER_GROUPS
+	end
+	return refresherGroupsInUse
 end
 
 ---Refreshes one cast bar's lookup variables from its model. Its pushback formats with latencyPrecision when
@@ -2659,25 +2710,18 @@ end
 ---@param unit table # A castbarLookupUnits entry
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 local function RefreshCastbarUnitLookupData(unit, settings)
-	if not IsRefresherInUse(unit.modelKey) then
-		return
-	end
 	local castbar = TRB.Data[unit.modelKey]
 	local isActive = castbar ~= nil and castbar:IsActive()
 	if not isActive and not unit.wasActive then
 		return
 	end
 	unit.wasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
 	---@type TRB.Classes.Settings.CastbarBar?
 	local castbarSettings = settings and settings.bars and settings.bars[unit.modelKey]
-	local castTimeFormat = GetPrecisionFormat((castbarSettings and castbarSettings.castTimePrecision) or 1)
-	local durationFormat = GetPrecisionFormat((castbarSettings and castbarSettings.durationPrecision) or 1)
-	local latencyFormat = GetPrecisionFormat((castbarSettings and castbarSettings.latencyPrecision) or 1)
-	local pushbackFormat = unit.latency ~= nil and latencyFormat or durationFormat
+	local castTimePrecision = castbarSettings and castbarSettings.castTimePrecision or 1
+	local durationPrecision = castbarSettings and castbarSettings.durationPrecision or 1
+	local latencyPrecision = castbarSettings and castbarSettings.latencyPrecision or 1
 	if unit.icon ~= nil then
 		lookup[unit.icon] = ""
 	end
@@ -2710,7 +2754,7 @@ local function RefreshCastbarUnitLookupData(unit, settings)
 			castSpellName = castSpellName ~= "" and (castSpellName .. " " .. progress) or progress
 		end
 	end
-	lookup[unit.remaining] = castTime > 0 and string.format(castTimeFormat, castRemaining) or ""
+	lookup[unit.remaining] = castTime > 0 and string.format(GetPrecisionFormat(castTimePrecision), castRemaining) or ""
 	lookupLogic[unit.remaining] = castRemaining
 
 	-- Everything else holds through a cast, so it is written only when one of its inputs changes.
@@ -2718,15 +2762,17 @@ local function RefreshCastbarUnitLookupData(unit, settings)
 	if written.lookup == lookup and written.castTime == castTime
 		and written.pushback == castPushback and written.latency == castLatency and written.spellName == castSpellName
 		and written.spellId == castSpellId and written.isCasting == isCasting and written.notInterruptible == notInterruptible
-		and written.durationFormat == durationFormat and written.latencyFormat == latencyFormat then
+		and written.durationPrecision == durationPrecision and written.latencyPrecision == latencyPrecision then
 		return
 	end
 	written.lookup = lookup
 	written.castTime, written.pushback, written.latency = castTime, castPushback, castLatency
 	written.spellName, written.spellId = castSpellName, castSpellId
 	written.isCasting, written.notInterruptible = isCasting, notInterruptible
-	written.durationFormat, written.latencyFormat = durationFormat, latencyFormat
+	written.durationPrecision, written.latencyPrecision = durationPrecision, latencyPrecision
 
+	local durationFormat, latencyFormat = GetPrecisionFormat(durationPrecision), GetPrecisionFormat(latencyPrecision)
+	local pushbackFormat = unit.latency ~= nil and latencyFormat or durationFormat
 	lookup[unit.time] = castTime > 0 and string.format(durationFormat, castTime) or ""
 	lookup[unit.pushback] = castTime > 0 and string.format(pushbackFormat, castPushback) or ""
 	lookup[unit.spellName] = castSpellName
@@ -2758,9 +2804,13 @@ end
 ---the remaining time uses castTimePrecision, the total uses durationPrecision, and the player's
 ---$castLatency/$castPushback use latencyPrecision. All values are seconds ($castLatencyMs is whole milliseconds).
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase? # Active spec settings (for the bars' precision fields)
-function TRB.Functions.BarText:RefreshCastbarLookupData(settings)
-	for _, unit in ipairs(castbarLookupUnits) do
-		RefreshCastbarUnitLookupData(unit, settings)
+---@param inUse table<string, boolean> # The refresher groups in use, of which each of these bars is one
+function TRB.Functions.BarText:RefreshCastbarLookupData(settings, inUse)
+	for i = 1, #castbarLookupUnits do
+		local unit = castbarLookupUnits[i]
+		if inUse[unit.modelKey] then
+			RefreshCastbarUnitLookupData(unit, settings)
+		end
 	end
 end
 
@@ -2771,28 +2821,15 @@ end
 ---arithmetic/comparison conditional engine.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
-	if not IsRefresherInUse("targetCastbar") then
-		return
-	end
-	local isActive = false
-	for _, u in ipairs(targetCastbarLookupUnits) do
-		local m = TRB.Data[u.modelKey]
-		if m ~= nil and m:IsActive() then
-			isActive = true
-			break
-		end
-	end
+	local target, focus = TRB.Data.targetCastbar, TRB.Data.focusCastbar
+	local isActive = (target ~= nil and target:IsActive()) or (focus ~= nil and focus:IsActive())
 	if not isActive and not targetCastbarLookupWasActive then
 		return
 	end
 	targetCastbarLookupWasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
 	local lookup = TRB.Data.lookup
 	for _, u in ipairs(targetCastbarLookupUnits) do
 		local model = TRB.Data[u.modelKey]
-		local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
-		local remFmt = GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1)
-		local durFmt = GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1)
 		local nameVar = u.nameVar
 		local timeVar = u.timeVar
 		local remVar = u.remVar
@@ -2805,17 +2842,18 @@ function TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
 		lookup[timeVar] = ""
 		lookup[iconVar] = ""
 		if model ~= nil and model:IsActive() then
+			local barSettings = settings and settings.bars and settings.bars[u.modelKey] --[[@as TRB.Classes.Settings.CastbarBar?]]
 			local name = model.spellName
 			if name ~= nil then
 				lookup[nameVar] = name
 			end
 			local rem = model:GetRemainingSeconds()
 			if rem ~= nil then
-				lookup[remVar] = string.format(remFmt, rem)
+				lookup[remVar] = string.format(GetPrecisionFormat((barSettings and barSettings.castTimePrecision) or 1), rem)
 			end
 			local total = model:GetTotalSeconds()
 			if total ~= nil then
-				lookup[timeVar] = string.format(durFmt, total)
+				lookup[timeVar] = string.format(GetPrecisionFormat((barSettings and barSettings.durationPrecision) or 1), total)
 			end
 			-- Inline icon texture; icon id may be secret (%d works on secret numbers, %s may not).
 			local iconId = model.spellIconId
@@ -2830,33 +2868,28 @@ end
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	--Spec specific implementations also needed. This is general/cross-spec data
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local targetData = snapshotData.targetData
-	local target = targetData.targets[targetData.currentTargetGuid]
-	
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-
-	TRB.Data.prevLookupState = TRB.Data.prevLookupState or {}
-	local prevState = TRB.Data.prevLookupState
-	local lookupChanged = TRB.Functions.BarText.LookupChanged
+	local data = TRB.Data
+	local snapshotData = data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local lookup, lookupLogic = data.lookup, data.lookupLogic
 
 	-- Read each stat bucket that hasn't been read since it was last invalidated (or ever).
+	local character = TRB.Functions.Character
 	local attributes = snapshotData.attributes
 	if attributes.primaryRefresh ~= false then
-		TRB.Functions.Character:UpdatePrimaryStatsSnapshot()
+		character:UpdatePrimaryStatsSnapshot()
 	end
 	if attributes.secondaryRefresh ~= false then
-		TRB.Functions.Character:UpdateSecondaryStatsSnapshot()
+		character:UpdateSecondaryStatsSnapshot()
 	end
 
 	-- Stats and health change only when Character reads them, which bumps their versions; a spec switch can also
 	-- replace the lookup tables.
-	local character = TRB.Functions.Character
 	local written = baseWritten
 	if written.lookup ~= lookup or written.lookupLogic ~= lookupLogic then
 		written.lookup, written.lookupLogic = lookup, lookupLogic
-		written.stats, written.health = nil, nil
+		written.stats, written.health, written.speed, written.combatSecond = nil, nil, false, nil
+		-- The refreshers' idle latches assume what they last wrote is still there.
+		refreshersStale = true
 	end
 
 	-- Stats: pre-formatted strings from UpdateStatsSnapshot for display, raw values for the logic side.
@@ -2881,7 +2914,7 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 		lookupLogic["$healthMax"] = attributes.healthMax
 		lookupLogic["$healthPercent"] = attributes.healthPercent
 
-		-- Use pre-formatted strings from event time (see UpdateHealthValues)
+		-- UpdateHealthValues formatted these.
 		lookup["$health"] = formatted.health or ""
 		lookup["$healthMax"] = formatted.healthMax or ""
 		lookup["$healthPercent"] = formatted.healthPercent or ""
@@ -2900,12 +2933,15 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	end
 
 	-- Speed has no event, so it is read on every refresh that shows it. A secret speed can't be made a percent, so its text is empty.
-	local activeVars = TRB.Data.activeVariables
+	local activeVars = data.activeVariables
 	if activeVars == nil or activeVars["$movementSpeed"] or activeVars["$skyridingSpeed"] then
-		local _, speedPercent = TRB.Functions.Character:GetMovementSpeed()
-		local speedText = speedPercent ~= nil and string.format("%.0f", speedPercent) or ""
-		for var in pairs(speedVariables) do
-			lookup[var] = speedText
+		local _, speedPercent = character:GetMovementSpeed()
+		if written.speed ~= speedPercent then
+			written.speed = speedPercent
+			local speedText = speedPercent ~= nil and string.format("%.0f", speedPercent) or ""
+			for var in pairs(speedVariables) do
+				lookup[var] = speedText
+			end
 		end
 	end
 
@@ -2920,14 +2956,17 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 	end
 
 	--$inCombatTime
+	local characterData = data.character
+	local inCombat, combatStartTime = characterData.inCombat, characterData.combatStartTime
 	local _inCombatTime = 0
-	if TRB.Data.character.inCombat and TRB.Data.character.combatStartTime ~= nil then
-		_inCombatTime = GetTime() - TRB.Data.character.combatStartTime
+	if inCombat and combatStartTime ~= nil then
+		_inCombatTime = GetTime() - combatStartTime
 	end
 	lookupLogic["$inCombatTime"] = _inCombatTime
 	-- Floor to seconds so we only reformat once per second instead of every tick
 	local _inCombatTimeSeconds = math.floor(_inCombatTime)
-	if lookupChanged(prevState, "$inCombatTime", _inCombatTimeSeconds) then
+	if written.combatSecond ~= _inCombatTimeSeconds then
+		written.combatSecond = _inCombatTimeSeconds
 		if _inCombatTime > 0 then
 			local minutes = math.floor(_inCombatTime / 60)
 			local seconds = _inCombatTimeSeconds - (minutes * 60)
@@ -2937,20 +2976,15 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 		end
 	end
 	--#castingIcon
-	local castingIcon = snapshotData.casting.icon or ""
-	local castingAmount = snapshotData.casting.resourceFinal or 0
+	local casting = snapshotData.casting
 
-	local inCombat = TRB.Data.character.inCombat
 	local inCombatText = inCombatTexts[inCombat] or tostring(inCombat)
 	lookup["$inCombat"] = inCombatText
-	lookup["#casting"] = castingIcon
+	lookup["#casting"] = casting.icon or ""
 
 	lookupLogic["$inCombat"] = inCombatText
 
-	-- A spec change replaces lookupLogic wholesale, stranding the idle latches. Re-arm on identity
-	-- change rather than depending on SwitchSpec call order.
-	if TRB.Data.lookupLogic ~= lastLookupLogicTable or refreshersStale then
-		lastLookupLogicTable = TRB.Data.lookupLogic
+	if refreshersStale then
 		refreshersStale = false
 		for _, unit in ipairs(castbarLookupUnits) do
 			unit.wasActive = true
@@ -2966,19 +3000,35 @@ function TRB.Functions.BarText:RefreshLookupDataBase(settings)
 
 	-- Castbar variables live in their own function so the isolated castbar bar text path can refresh
 	-- them independently of this class-driven (combat/isTracking-gated) refresh.
-	TRB.Functions.BarText:RefreshCastbarLookupData(settings)
-	TRB.Functions.BarText:RefreshTargetCastbarLookupData(settings)
-	TRB.Functions.BarText:RefreshOtherBarsLookupData(settings)
-	TRB.Functions.BarText:RefreshPetLookupData(settings)
-	TRB.Functions.BarText:RefreshTotemLookupData()
-	TRB.Functions.BarText:RefreshCustomBarLookupData()
-	TRB.Functions.BarText:RefreshSkyridingLookupData()
+	local inUse = GetRefreshersInUse()
+	self:RefreshCastbarLookupData(settings, inUse)
+	if inUse.targetCastbar then
+		self:RefreshTargetCastbarLookupData(settings)
+	end
+	if inUse.otherBars then
+		self:RefreshOtherBarsLookupData(settings)
+	end
+	if inUse.pet then
+		self:RefreshPetLookupData(settings)
+	end
+	if inUse.totems then
+		self:RefreshTotemLookupData()
+	end
+	self:RefreshCustomBarLookupData()
+	self:RefreshSkyridingLookupData()
 
-	Global_TwintopResourceBar = Global_TwintopResourceBar or {}
-
-	Global_TwintopResourceBar.resource = Global_TwintopResourceBar.resource or {}
-	Global_TwintopResourceBar.resource.resource = snapshotData.attributes.resource-- or 0
-	Global_TwintopResourceBar.resource.casting = castingAmount
+	local shared = Global_TwintopResourceBar
+	if shared == nil then
+		shared = {}
+		Global_TwintopResourceBar = shared
+	end
+	local resource = shared.resource
+	if resource == nil then
+		resource = {}
+		shared.resource = resource
+	end
+	resource.resource = attributes.resource-- or 0
+	resource.casting = casting.resourceFinal or 0
 end
 
 -- The lookup tables the pet text was last written into.
@@ -2995,9 +3045,6 @@ local petVars = {
 ---as formatted strings, and with no pet every one renders empty.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshPetLookupData(settings)
-	if not IsRefresherInUse("pet") then
-		return
-	end
 	local attributes = TRB.Data.snapshotData.attributes
 	local state = attributes.petState or "none"
 	local hasPet = state ~= "none"
@@ -3005,23 +3052,21 @@ function TRB.Functions.BarText:RefreshPetLookupData(settings)
 		return
 	end
 	petLookupWasActive = hasPet
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
 	-- Pet values only change on a pet read; a spec switch can also replace the tables.
 	local version = TRB.Functions.Character.petValuesVersion
-	if version == petWrittenVersion and lookup == petWrittenLookup and TRB.Data.lookupLogic == petWrittenLookupLogic then
+	if version == petWrittenVersion and lookup == petWrittenLookup and lookupLogic == petWrittenLookupLogic then
 		return
 	end
 	petWrittenVersion = version
 	petWrittenLookup = lookup
-	petWrittenLookupLogic = TRB.Data.lookupLogic
+	petWrittenLookupLogic = lookupLogic
 
 	for var in pairs(petVars) do
 		lookup[var] = ""
 	end
 	lookup["$petState"] = state
-	TRB.Data.lookupLogic["$petState"] = state
+	lookupLogic["$petState"] = state
 
 	if not hasPet then
 		return
@@ -3054,16 +3099,12 @@ end
 ---Refreshes the totem variables from the slots. Names, times, and icons may be secret, so they reach only `lookup`,
 ---through nil tests and engine formatting; an empty slot renders empty.
 function TRB.Functions.BarText:RefreshTotemLookupData()
-	if not IsRefresherInUse("totems") then
-		return
-	end
 	local totems = TRB.Functions.Totems
 	local isActive = totems:GetActiveCount() > 0
 	if not isActive and not totemLookupWasActive then
 		return
 	end
 	totemLookupWasActive = isActive
-	TRB.Data.lookup = TRB.Data.lookup or {}
 	local lookup = TRB.Data.lookup
 	-- A spec switch replaces the table, so every slot is written again.
 	if totemWrittenLookup ~= lookup then
@@ -3120,7 +3161,7 @@ function TRB.Functions.BarText:RefreshCustomBarLookupData()
 	if TRB.Data.barTextVariables.values ~= boundBarValues then
 		InjectBoundBarVariables()
 	end
-	if not IsRefresherInUse("customBars") then
+	if not GetRefreshersInUse().customBars then
 		return
 	end
 	TRB.Functions.CustomBars:WriteLookup(lookup)
@@ -3193,24 +3234,17 @@ end
 ---for the mirror timers. An idle bar reads 0 in its own format, but a bare {$var}[...] gate still hides.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase?
 function TRB.Functions.BarText:RefreshOtherBarsLookupData(settings)
-	if not IsRefresherInUse("otherBars") then
-		return
-	end
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
-	-- Static, so written ahead of the idle latch.
-	for var, label in pairs(swingLocaleVars) do
-		lookup[var] = label
-		lookupLogic[var] = label
-	end
-
 	local isActive = TRB.Functions.OtherBars:HasActiveTimer()
 	if not isActive and not otherBarsLookupWasActive then
 		return
 	end
 	otherBarsLookupWasActive = isActive
+
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
+	for var, label in pairs(swingLocaleVars) do
+		lookup[var] = label
+		lookupLogic[var] = label
+	end
 
 	local activeVars = TRB.Data.activeVariables
 	for _, entry in ipairs(TRB.Functions.OtherBars:GetBars()) do
@@ -3310,17 +3344,13 @@ function TRB.Functions.BarText:RefreshSkyridingLookupData()
 	if TRB.Flavor.skyriding == nil then
 		return
 	end
-	TRB.Data.lookup = TRB.Data.lookup or {}
-	TRB.Data.lookupLogic = TRB.Data.lookupLogic or {}
-	local lookup = TRB.Data.lookup
-	local lookupLogic = TRB.Data.lookupLogic
-	local skyriding = TRB.Functions.Skyriding
-
 	local isActive = IsSkyridingTextLive()
 	if not isActive and not skyridingLookupWasActive then
 		return
 	end
 	skyridingLookupWasActive = isActive
+	local lookup, lookupLogic = TRB.Data.lookup, TRB.Data.lookupLogic
+	local skyriding = TRB.Functions.Skyriding
 
 	-- A spec switch replaces both tables, so everything is written again.
 	local written = skyridingWritten
@@ -3671,7 +3701,7 @@ for var in pairs(totemVars) do
 	selfDrivenBarVariables[var] = true
 end
 
--- Each satellite refresher's variables, by the group IsRefresherInUse checks.
+-- Each satellite refresher's variables, by refresher group.
 for _, unit in ipairs(castbarLookupUnits) do
 	for field, var in pairs(unit) do
 		if field ~= "modelKey" and type(var) == "string" then
@@ -3707,24 +3737,31 @@ end
 ---invalidated), returns true so the caller refreshes and rebuilds it rather than skipping a frame.
 ---@return boolean
 local function HasActiveSelfDrivenBarVariableInUse()
-	if TRB.Data.activeVariables ~= nil and not selfDrivenVarInUse then
+	local data = TRB.Data
+	if data.activeVariables ~= nil and not selfDrivenVarInUse then
 		return false
 	end
+	local castbar = data.castbar
+	if castbar ~= nil and castbar:IsActive() then
+		return true
+	end
+	local target, focus, pet = data.targetCastbar, data.focusCastbar, data.petCastbar
+	local functions = TRB.Functions
+	local targetFunctions, otherBars = functions.TargetCastbar, functions.OtherBars
 	-- A fading bar counts as in use, so the final pass that blanks its variables lands when it leaves the screen.
-	return (TRB.Data.castbar ~= nil and TRB.Data.castbar:IsActive())
-		or TRB.Functions.Castbar:IsFadingOut()
-		or (TRB.Data.targetCastbar ~= nil and TRB.Data.targetCastbar:IsActive())
-		or TRB.Functions.TargetCastbar:IsFadingOut("targetCastbar")
-		or (TRB.Data.focusCastbar ~= nil and TRB.Data.focusCastbar:IsActive())
-		or TRB.Functions.TargetCastbar:IsFadingOut("focusCastbar")
-		or (TRB.Data.petCastbar ~= nil and TRB.Data.petCastbar:IsActive())
-		or TRB.Functions.PetCastbar:IsFadingOut()
-		or TRB.Functions.OtherBars:HasActiveTimer()
-		or TRB.Functions.OtherBars:IsAnyFadingOut()
+	return otherBars:HasActiveTimer()
+		or functions.Castbar:IsFadingOut()
+		or (target ~= nil and target:IsActive())
+		or targetFunctions:IsFadingOut("targetCastbar")
+		or (focus ~= nil and focus:IsActive())
+		or targetFunctions:IsFadingOut("focusCastbar")
+		or (pet ~= nil and pet:IsActive())
+		or functions.PetCastbar:IsFadingOut()
+		or otherBars:IsAnyFadingOut()
 		or IsSkyridingTextLive()
-		or (speedTextOffBar and not TRB.Functions.Character:IsSpeedSettled())
-		or TRB.Functions.Totems:GetActiveCount() > 0
-		or TRB.Functions.CustomBars:HasActiveTimer()
+		or (speedTextOffBar and not functions.Character:IsSpeedSettled())
+		or functions.Totems:GetActiveCount() > 0
+		or functions.CustomBars:HasActiveTimer()
 end
 
 -- Previous tick's HasActiveSelfDrivenBarVariableInUse result, for detecting the tick a cast/timer ends on.
@@ -3760,54 +3797,68 @@ local function GetTextFrameKey(i)
 	return key
 end
 
----An enabled entry as a bar text pass draws it.
----@class TRB.Classes.BarTextDisplayRecord
+---An enabled entry as a bar text pass draws it, with what its frame last drew.
+---@class TRB.Classes.BarTextDisplayRecord : TRB.Classes.BarTextRenderState
 ---@field public index integer # Its index in the drawn list, and its text frame's
 ---@field public entry TRB.Classes.Settings.DisplayTextEntry
 ---@field public frameCache table
+---@field public textFrame TRB.Classes.BarTextFrame?
+---@field public isCurrent boolean # Whether its frame shows its binding's values, so only a change in them draws it again
 ---@field public sourceText string? # The entry's text as last resolved
 ---@field public text string? # What sourceText renders, with a custom bar's own variables named
----@field public colorCode string? # Its "|c" color prefix as last resolved from settings
+---@field public prefix string? # Its "|c" color prefix as last resolved from settings
+---@field public previewText string?
+---@field public engineFailures integer?
 
 ---An anchor with the enabled entries on it.
 ---@class TRB.Classes.BarTextDisplayAnchor
 ---@field public name string
 ---@field public plan TRB.Classes.BarTextAnchorPlan
 ---@field public groupKey string? # The bar group the anchor rides, when its plan names one
----@field public isScreen boolean
----@field public isClass boolean # Whether only the class module can resolve the anchor
+---@field public isFading (fun(): boolean)?
+---@field public isPolled boolean # Whether more than the visibility version decides if it shows
+---@field public restingState integer? # The ANCHOR_STATE_ it has while its bar is not fading
 ---@field public records TRB.Classes.BarTextDisplayRecord[]
----@field public unwritten boolean # Its entries were marked unwritten since it last showed
+---@field public state integer? # The ANCHOR_STATE_ it was last found in
 ---@field public level string? # The strata its entries' frames were last raised to
+---@field public framesShown boolean? # Whether Show last left its entries' frames shown
 
--- The enabled entries grouped by anchor, so a pass resolves each anchor once and skips a hidden anchor's entries.
----@type TRB.Classes.BarTextDisplayAnchor[]
-local displayAnchors = {}
----@type TRB.Classes.BarTextDisplayRecord[]
-local displayConstrained = {}
--- What the display list was built from; a different list, length, or frame cache rebuilds it.
-local displayListSource = nil
-local displayListCount = 0
-local displayListFrameCaches = nil
--- The anchors whose bar group wasn't hidden when they were last sorted; a full pass walks only these.
----@type TRB.Classes.BarTextDisplayAnchor[]
-local activeAnchors = {}
--- What the sort was made against; a change in any sorts the anchors again.
-local activeAnchorsValid = false
-local activeAnchorsVersion = nil
-local activeAnchorsBarGroups = nil
-local activeAnchorsStrata = nil
--- The settings edit epoch the records' colors were resolved in; text colors are edited in place.
-local recordColorsEpoch = nil
+---The entries on one anchor that are limited to a share of the width of the frame they are bound to.
+---@class TRB.Classes.BarTextWidthLimit
+---@field public parent Frame
+---@field public records TRB.Classes.BarTextDisplayRecord[]
+---@field public width number? # The parent's width the limits were last worked out from
+
+---What the bar text passes draw from until an entry, an anchor, or a text frame changes.
+---@class TRB.Classes.BarTextDisplayList
+---@field public source TRB.Classes.Settings.DisplayTextEntry[] # What the list was built from, with count and frameCaches
+---@field public count integer
+---@field public frameCaches table
+---@field public epoch integer? # The settings edit epoch its records' colors were resolved in
+---@field public anchors TRB.Classes.BarTextDisplayAnchor[]
+---@field public screenAnchor TRB.Classes.BarTextDisplayAnchor?
+---@field public widthLimits TRB.Classes.BarTextWidthLimit[]
+---@field public liveAnchors TRB.Classes.BarTextDisplayAnchor[] # Those that polling or a fade can change, on a bar that showed at the last full walk
+---@field public barGroups table? # What the last full walk ran against, with strata and visibilityVersion; nil walks again
+---@field public strata string?
+---@field public visibilityVersion integer?
+---@field public framesVersion integer? # The visibility version Show last placed every frame at, with framesGroups; nil has it go through every entry
+---@field public framesGroups table?
+---@field public isWatching boolean # Whether the three lists below still match what shows
+---@field public watchesScreenOnly boolean
+---@field public pending TRB.Classes.BarTextDisplayRecord[] # Shown entries to draw whether or not a value changes
+---@field public conditional TRB.Classes.BarTextDisplayRecord[] # Shown entries whose conditions choose what they draw
+---@field public watched TRB.Classes.BarTextWatchedValue[] # The values on every other shown entry
 
 ---Groups a drawn list's enabled entries by anchor for the passes that follow.
 ---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
 ---@param frameCaches table
+---@return TRB.Classes.BarTextDisplayList
 local function BuildDisplayList(barTextList, frameCaches)
-	wipe(displayAnchors)
-	wipe(displayConstrained)
-	local byName = {}
 	local entries = #barTextList
+	local anchors, widthLimits = {}, {}
+	local textFrames = TRB.Frames.textFrames
+	local byName, widthLimitOf = {}, {}
 	for i = 1, entries do
 		local e = barTextList[i]
 		if e.enabled then
@@ -3815,12 +3866,13 @@ local function BuildDisplayList(barTextList, frameCaches)
 			local anchor = byName[name]
 			if anchor == nil then
 				local plan = anchorPlans[name] or GetAnchorPlan(name)
+				-- A class that moves a name to another node rebuilds the text frames, so its anchors need no polling.
 				anchor = {
-					name = name, plan = plan, groupKey = plan.groupKey, isScreen = name == "UIParent", isClass = plan.kind == ANCHOR_CLASS,
-					records = {}, unwritten = false,
+					name = name, plan = plan, groupKey = plan.groupKey, isFading = plan.isFading, records = {},
+					isPolled = plan.kind == ANCHOR_TOTEM_SLOT or plan.wantsIcon ~= nil,
 				}
 				byName[name] = anchor
-				displayAnchors[#displayAnchors + 1] = anchor
+				anchors[#anchors + 1] = anchor
 			end
 			local tfKey = textFrameKeys[i] or GetTextFrameKey(i)
 			local frameCache = frameCaches[tfKey]
@@ -3828,18 +3880,46 @@ local function BuildDisplayList(barTextList, frameCaches)
 				frameCache = {}
 				frameCaches[tfKey] = frameCache
 			end
-			local record = { index = i, entry = e, frameCache = frameCache }
+			local textFrame = textFrames[i]
+			local record = { index = i, entry = e, frameCache = frameCache, textFrame = textFrame, isCurrent = false }
 			anchor.records[#anchor.records + 1] = record
-			if e.constrainToParent then
-				displayConstrained[#displayConstrained + 1] = record
+			-- Text bound to the screen has no width to follow.
+			local parent = e.constrainToParent and textFrame ~= nil and textFrame:GetParent() or nil
+			if parent ~= nil and parent ~= UIParent then
+				local widthLimit = widthLimitOf[name]
+				if widthLimit == nil or widthLimit.parent ~= parent then
+					widthLimit = { parent = parent, records = {} }
+					widthLimitOf[name] = widthLimit
+					widthLimits[#widthLimits + 1] = widthLimit
+				end
+				widthLimit.records[#widthLimit.records + 1] = record
 			end
 		end
 	end
-	displayListSource = barTextList
-	displayListCount = entries
-	displayListFrameCaches = frameCaches
-	displayListValid = true
-	activeAnchorsValid = false
+	return {
+		source = barTextList, count = entries, frameCaches = frameCaches,
+		anchors = anchors, screenAnchor = byName.UIParent, widthLimits = widthLimits, liveAnchors = {},
+		isWatching = false, watchesScreenOnly = false, pending = {}, conditional = {}, watched = {},
+	}
+end
+
+---Forgets what a list took from settings, which the options window edits in place.
+---@param list TRB.Classes.BarTextDisplayList
+local function ForgetSettings(list)
+	-- A class can read them to resolve an anchor.
+	list.visibilityVersion = nil
+	list.framesVersion = nil
+	for a = 1, #list.anchors do
+		local records = list.anchors[a].records
+		for r = 1, #records do
+			records[r].prefix = nil
+			records[r].isCurrent = false
+		end
+	end
+	for w = 1, #list.widthLimits do
+		list.widthLimits[w].width = nil
+	end
+	list.isWatching = false
 end
 
 ---The strata bar text draws in. Edit Mode raises every bar stack to DIALOG, which would bury text left below it.
@@ -3849,6 +3929,354 @@ local function GetBarTextStrata()
 		return "DIALOG"
 	end
 	return TRB.Data.settings.core.strata.level
+end
+
+---How the entries on an anchor stand, for one whose bar shows.
+---@param anchor TRB.Classes.BarTextDisplayAnchor
+---@param barsChanged boolean # The visibility version moved, so an anchor that isn't polled can have changed too
+---@return integer # An ANCHOR_STATE_
+local function GetAnchorState(anchor, barsChanged)
+	if barsChanged or anchor.isPolled then
+		local character = TRB.Data.character
+		local _, isEnabled, isVisible = ResolveAnchorPlan(anchor.plan, anchor.name, character.classId, character.specId)
+		anchor.restingState = (isEnabled and isVisible) and ANCHOR_STATE_SHOWN or ANCHOR_STATE_HIDDEN
+	end
+	local isFading = anchor.isFading
+	if isFading ~= nil and isFading() then
+		return ANCHOR_STATE_FADING
+	end
+	return anchor.restingState
+end
+
+---@param list TRB.Classes.BarTextDisplayList
+---@param anchor TRB.Classes.BarTextDisplayAnchor
+---@param state integer
+---@param strataLevel FrameStrata
+local function SetAnchorState(list, anchor, state, strataLevel)
+	local records = anchor.records
+	if anchor.state ~= state then
+		anchor.state = state
+		list.isWatching = false
+		if state == ANCHOR_STATE_HIDDEN then
+			-- A hidden anchor's entries are marked once, then cost nothing until it shows again.
+			for r = 1, #records do
+				records[r].frameCache.written = false
+				records[r].isCurrent = false
+			end
+		end
+	end
+	if state ~= ANCHOR_STATE_FADING and anchor.level ~= strataLevel then
+		anchor.level = strataLevel
+		for r = 1, #records do
+			local record = records[r]
+			local frameCache = record.frameCache
+			if frameCache.level ~= strataLevel then
+				local textFrame = record.textFrame
+				if textFrame ~= nil then
+					textFrame:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
+					textFrame:SetFrameStrata(strataLevel)
+				end
+				frameCache.level = strataLevel
+			end
+		end
+	end
+end
+
+---Brings every anchor's state up to date. Only the visibility version, the strata, or the bars themselves change most
+---of them, so between those a pass asks the live anchors alone.
+---@param list TRB.Classes.BarTextDisplayList
+---@param strataLevel FrameStrata
+local function UpdateAnchorStates(list, strataLevel)
+	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+	local visibilityVersion = TRB.Classes.BarGroup.visibilityVersion
+	local liveAnchors = list.liveAnchors
+	if list.visibilityVersion == visibilityVersion and list.barGroups == barGroups and list.strata == strataLevel then
+		for a = 1, #liveAnchors do
+			local anchor = liveAnchors[a]
+			local state = GetAnchorState(anchor, false)
+			if anchor.state ~= state or anchor.level ~= strataLevel then
+				SetAnchorState(list, anchor, state, strataLevel)
+			end
+		end
+		return
+	end
+
+	-- Until this walk finishes, the live anchors are a partial list.
+	list.visibilityVersion = nil
+	wipe(liveAnchors)
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		local groupKey = anchor.groupKey
+		local barGroup = groupKey ~= nil and barGroups ~= nil and barGroups[groupKey] or nil
+		-- Every bar group kind resolves hidden while its group is missing or hidden.
+		local state = ANCHOR_STATE_HIDDEN
+		if groupKey == nil or (barGroup ~= nil and barGroup.isVisible) then
+			state = GetAnchorState(anchor, true)
+			if anchor.isPolled or anchor.isFading ~= nil then
+				liveAnchors[#liveAnchors + 1] = anchor
+			end
+		end
+		if anchor.state ~= state or anchor.level ~= strataLevel then
+			SetAnchorState(list, anchor, state, strataLevel)
+		end
+	end
+	list.visibilityVersion, list.barGroups, list.strata = visibilityVersion, barGroups, strataLevel
+end
+
+---Works out the width limits again on every bound frame that changed width.
+---@param widthLimits TRB.Classes.BarTextWidthLimit[]
+local function ApplyWidthLimits(widthLimits)
+	for w = 1, #widthLimits do
+		local widthLimit = widthLimits[w]
+		local parent = widthLimit.parent
+		local width = parent:GetWidth()
+		-- A collapsed bar can show between ticks, so its text keeps the width it had.
+		if widthLimit.width ~= width and width >= 1 then
+			widthLimit.width = width
+			local records = widthLimit.records
+			for r = 1, #records do
+				local record = records[r]
+				local font = record.textFrame.font
+				if font ~= nil then
+					ApplyBarTextWidthConstraint(font, record.entry, parent)
+				end
+			end
+		end
+	end
+end
+
+---The "|c" color prefix an entry's settings give its text.
+---@param entry TRB.Classes.Settings.DisplayTextEntry
+---@param defaultColor any # The display text's default color: the table that holds it, or the color itself
+---@return string
+local function GetEntryColorPrefix(entry, defaultColor)
+	local color = entry.color and entry.color.color
+	if entry.useDefaultFontColor then
+		local defaultColorType = type(defaultColor)
+		if defaultColorType == "table" then
+			color = defaultColor.color
+		elseif defaultColorType == "string" then
+			color = defaultColor
+		end
+	end
+	color = color or "FFFFFFFF"
+
+	local prefix = colorCodes[color]
+	if prefix == nil then
+		prefix = "|c" .. color
+		colorCodes[color] = prefix
+	end
+	return prefix
+end
+
+---Draws one shown entry, whatever its settings say by now.
+---@param list TRB.Classes.BarTextDisplayList
+---@param record TRB.Classes.BarTextDisplayRecord
+---@param visibilityRefresh boolean? # Its frame may have lost its text, so write it whether or not it changed
+---@param previewActive boolean
+---@param defaultColor any
+local function DrawEntry(list, record, visibilityRefresh, previewActive, defaultColor)
+	local e = record.entry
+	local prefix = record.prefix
+	if prefix == nil then
+		prefix = GetEntryColorPrefix(e, defaultColor)
+		record.prefix = prefix
+	end
+	local entryText = record.text
+	if entryText == nil or record.sourceText ~= e.text then
+		entryText = ResolveEntryText(e)
+		record.sourceText = e.text
+		record.text = entryText
+	end
+	-- A frame hidden or never written may hold stale text, so it bypasses the unchanged-skip.
+	local forceWrite = visibilityRefresh or not record.frameCache.written
+	-- An entry that keeps throwing latches to legacy so it stops paying for both paths
+	-- every tick; the latch clears whenever the list is built again.
+	local engineFailures = record.engineFailures or 0
+	if engineFailures > 0 and record.sigText ~= entryText then
+		engineFailures = 0
+	end
+	local renderOk, rendered, returnText = false, false, nil
+	if previewActive then
+		-- Preview Mode and Edit Mode show where each Bar Text Area sits by writing its name.
+		local name = e.name
+		if name == nil or name == "" then
+			name = L["BarText"]
+		end
+		returnText = prefix .. name
+		rendered = forceWrite or record.previewText ~= returnText
+		record.previewText = returnText
+		renderOk = true
+	elseif engineFailures < maxEngineFailures then
+		renderOk, rendered, returnText = pcall(RenderBarTextEntry, record, entryText, prefix, forceWrite)
+		if not renderOk then
+			record.engineFailures = engineFailures + 1
+		elseif engineFailures > 0 then
+			record.engineFailures = nil
+		end
+	end
+	if not renderOk then
+		barTextBuffer.text = entryText
+		barTextBuffer.color = prefix
+		returnText = GetReturnText(barTextBuffer)
+		rendered = true
+	end
+
+	if rendered then
+		if record.textFrame == nil then
+			-- Frame list is out of sync; rebuild and try once.
+			TRB.Functions.BarText:CreateBarTextFrames()
+			record.textFrame = TRB.Frames.textFrames[record.index]
+		end
+		if record.textFrame ~= nil then
+			pcall(TryUpdateText, record.textFrame, returnText)
+		end
+		record.frameCache.written = true
+	end
+	-- An entry with no compiled conditions has them walked on every pass.
+	local isCurrent = renderOk and not previewActive and record.sigFn ~= false and record.textFrame ~= nil
+	if record.isCurrent ~= isCurrent then
+		record.isCurrent = isCurrent
+		list.isWatching = false
+	end
+end
+
+---Draws every entry that shows.
+---@param list TRB.Classes.BarTextDisplayList
+---@param screenOnly boolean
+---@param visibilityRefresh boolean?
+---@param previewActive boolean
+---@param defaultColor any
+local function DrawShownEntries(list, screenOnly, visibilityRefresh, previewActive, defaultColor)
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		if anchor.state == ANCHOR_STATE_SHOWN and (not screenOnly or anchor == list.screenAnchor) then
+			local records = anchor.records
+			for r = 1, #records do
+				DrawEntry(list, records[r], visibilityRefresh, previewActive, defaultColor)
+			end
+		end
+	end
+end
+
+---Sorts the entries that show by what a pass has to look at to find out whether they changed.
+---@param list TRB.Classes.BarTextDisplayList
+---@param screenOnly boolean
+local function WatchShownEntries(list, screenOnly)
+	local pending, conditional, watched = list.pending, list.conditional, list.watched
+	wipe(pending)
+	wipe(conditional)
+	wipe(watched)
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		if anchor.state == ANCHOR_STATE_SHOWN and (not screenOnly or anchor == list.screenAnchor) then
+			for _, record in ipairs(anchor.records) do
+				if not record.isCurrent then
+					pending[#pending + 1] = record
+				elseif record.sigFn ~= 0 then
+					conditional[#conditional + 1] = record
+				else
+					for _, item in ipairs(record.binding.watched) do
+						watched[#watched + 1] = item
+					end
+				end
+			end
+		end
+	end
+	list.isWatching, list.watchesScreenOnly = true, screenOnly
+end
+
+---Draws the shown entries whose conditions or values changed since they were last drawn.
+---@param list TRB.Classes.BarTextDisplayList
+---@param screenOnly boolean
+---@param defaultColor any
+local function DrawChangedEntries(list, screenOnly, defaultColor)
+	if not list.isWatching or list.watchesScreenOnly ~= screenOnly then
+		WatchShownEntries(list, screenOnly)
+	end
+	local pending = list.pending
+	for r = 1, #pending do
+		DrawEntry(list, pending[r], false, false, defaultColor)
+	end
+
+	local issecretvalue = issecretvalue
+	local lookup, lookupLogic, class = TRB.Data.lookup, TRB.Data.lookupLogic, TRB.Functions.Class
+	local conditional = list.conditional
+	for r = 1, #conditional do
+		local record = conditional[r]
+		if record.sigFn(class, lookupLogic) ~= record.signature then
+			local rendered, text = RenderBarTextEntry(record, record.text, record.prefix, false)
+			if rendered then
+				pcall(TryUpdateText, record.textFrame, text)
+			end
+		else
+			local items = record.binding.watched
+			for i = 1, #items do
+				local item = items[i]
+				local value = lookup[item.var]
+				if issecretvalue(value) or item.drawn ~= value then
+					pcall(TryUpdateText, record.textFrame, FormatEntryText(record))
+					break
+				end
+			end
+		end
+	end
+
+	local watched = list.watched
+	local drawn = nil
+	for i = 1, #watched do
+		local item = watched[i]
+		local value = lookup[item.var]
+		if issecretvalue(value) or item.drawn ~= value then
+			local record = item.record --[[@as TRB.Classes.BarTextDisplayRecord]]
+			-- An entry's values sit together, and drawing it brings all of them up to date.
+			if record ~= drawn then
+				drawn = record
+				pcall(TryUpdateText, record.textFrame, FormatEntryText(record))
+			end
+		end
+	end
+end
+
+---Draws the text whose content changed, or all that shows after a change to the bars or the settings.
+---@param displayText TRB.Classes.Settings.DisplayText
+---@param screenOnly boolean # No bar renders, so only text bound to the screen is drawn
+---@param visibilityRefresh boolean?
+local function DrawBarText(displayText, screenOnly, visibilityRefresh)
+	local barTextList = displayText.barText
+	local frameCaches = TRB.Data.cache.values.frame
+	local list = displayList
+	if list == nil or list.source ~= barTextList or list.count ~= #barTextList or list.frameCaches ~= frameCaches then
+		list = BuildDisplayList(barTextList, frameCaches)
+		displayList = list
+	end
+
+	local previewActive = TRB.Functions.EditMode:IsShowingAllBars()
+	-- Edit Mode shows every bar too, so nothing else has to ask about it.
+	local strataLevel = previewActive and GetBarTextStrata() or TRB.Data.settings.core.strata.level
+	local drawAll = visibilityRefresh or previewActive
+	local editEpoch = TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	if list.epoch ~= editEpoch then
+		list.epoch = editEpoch
+		ForgetSettings(list)
+		drawAll = true
+	end
+
+	if not screenOnly then
+		UpdateAnchorStates(list, strataLevel)
+	elseif list.screenAnchor ~= nil then
+		SetAnchorState(list, list.screenAnchor, ANCHOR_STATE_SHOWN, strataLevel)
+	end
+	ApplyWidthLimits(list.widthLimits)
+
+	local defaultColor = displayText.default and displayText.default.color
+	-- An entry that throws is left to a walk that draws each on its own.
+	if drawAll or not pcall(DrawChangedEntries, list, screenOnly, defaultColor) then
+		DrawShownEntries(list, screenOnly, visibilityRefresh, previewActive, defaultColor)
+	end
 end
 
 ---Updates the resource bar text based on the settings
@@ -3897,8 +4325,8 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 	local classTimersEnded = classTimersWereActive and not classTimersActive
 	classTimersWereActive = classTimersActive
 	if not visibilityRefresh and not selfDrivenBarEnded and not classTimersEnded and not TRB.Data.lookupDirty and not combatNeedsTick and not selfDrivenBarInUse and not classTimersActive then
-		-- Custom threshold lines keep their every-tick cadence in combat.
-		if inCombat then
+		-- Custom threshold lines are checked on every tick in combat, and out of it while no bar text was ever shown.
+		if inCombat or TRB.Frames.textFrames[1] == nil then
 			TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, TRB.Frames.barGroups)
 		end
 		return
@@ -3921,227 +4349,13 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 
 	--Only parse bar text if we need to refresh the text (or if there are Screen-bound entries)
 	if settings ~= nil and settings.displayText ~= nil then
-		---@type TRB.Classes.BarTextFrame[]
-		local textFrames = TRB.Frames.textFrames
 		local displayText = settings.displayText --[[@as TRB.Classes.Settings.DisplayText]]
 		-- Ensure frames exist before trying to update them.
 		-- This used to be guaranteed by the legacy bar constructor; the OOP bar system must do this too.
-		if textFrames == nil or textFrames[1] == nil then
+		if TRB.Frames.textFrames[1] == nil and #displayText.barText > 0 then
 			TRB.Functions.BarText:CreateBarTextFrames()
-			textFrames = TRB.Frames.textFrames
 		end
-		local barTextList = displayText.barText
-		local frameCaches = TRB.Data.cache.values.frame
-		if not displayListValid or displayListSource ~= barTextList or displayListCount ~= #barTextList or displayListFrameCaches ~= frameCaches then
-			BuildDisplayList(barTextList, frameCaches)
-		end
-
-		-- Re-apply the width constraint against the bound bar's live width so the clamp
-		-- tracks bar resizes (the font's parent is the bound bar). Runs independent of the
-		-- refreshText gate below so it still updates when only the bar width changed; memoized,
-		-- so it's a no-op unless the width actually changed.
-		for c = 1, #displayConstrained do
-			local record = displayConstrained[c]
-			local textFrame = textFrames[record.index]
-			if textFrame ~= nil then
-				local entryFont = textFrame.font
-				if entryFont ~= nil then
-					ApplyBarTextWidthConstraint(entryFont, record.entry, textFrame:GetParent())
-				end
-			end
-		end
-
-		local strataLevel = GetBarTextStrata()
-		local previewActive = TRB.Functions.EditMode:IsShowingAllBars()
-		-- displayText.default.color uses the new table format { color = "..." }
-		local defaultColor = displayText.default and displayText.default.color
-		local defaultColorType = type(defaultColor)
-		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-		local processBarText = refreshText or visibilityRefresh
-		local character = TRB.Data.character
-		local classId, specId = character.classId, character.specId
-
-		local editEpoch = TRB.Functions.Settings:GetEditEpoch()
-		if recordColorsEpoch ~= editEpoch then
-			recordColorsEpoch = editEpoch
-			for a = 1, #displayAnchors do
-				local records = displayAnchors[a].records
-				for r = 1, #records do
-					records[r].colorCode = nil
-				end
-			end
-		end
-
-		-- A pass that draws every anchor walks only those on a group that wasn't hidden at the last sort.
-		local anchors = displayAnchors
-		local sortAnchors = false
-		if processBarText then
-			local visibilityVersion = TRB.Classes.BarGroup.visibilityVersion
-			if activeAnchorsValid and activeAnchorsVersion == visibilityVersion and activeAnchorsBarGroups == barGroups and activeAnchorsStrata == strataLevel then
-				anchors = activeAnchors
-			else
-				sortAnchors = true
-				wipe(activeAnchors)
-				activeAnchorsVersion = visibilityVersion
-				activeAnchorsBarGroups = barGroups
-				activeAnchorsStrata = strataLevel
-				-- Until the walk below finishes, the list is partial.
-				activeAnchorsValid = false
-			end
-		end
-		for a = 1, #anchors do
-			local anchor = anchors[a]
-			-- Screen-bound text is always processed; other text only when refreshText is true. Text on a
-			-- fading self-driven bar is skipped regardless, which holds its last value on screen.
-			local anchorState = nil
-			if processBarText or anchor.isScreen then
-				local groupKey = anchor.groupKey
-				local barGroup = groupKey ~= nil and barGroups ~= nil and barGroups[groupKey] or nil
-				if groupKey ~= nil and (barGroup == nil or not barGroup.isVisible) then
-					-- Every bar group kind resolves hidden while its group is missing or hidden.
-					anchorState = ANCHOR_STATE_HIDDEN
-				else
-					local plan = anchor.plan
-					-- Only cast bar and Other Bars anchors can be fading.
-					local isFading = plan.isFading
-					if isFading ~= nil and isFading() then
-						anchorState = ANCHOR_STATE_FADING
-					elseif anchor.isScreen then
-						anchorState = ANCHOR_STATE_SHOWN
-					else
-						local _, isEnabled, isVisible
-						if anchor.isClass then
-							_, isEnabled, isVisible = TRB.Functions.Class:GetBarTextFrame(anchor.name)
-						else
-							_, isEnabled, isVisible = ResolveAnchorPlan(plan, anchor.name, classId, specId)
-						end
-						anchorState = (isEnabled and isVisible) and ANCHOR_STATE_SHOWN or ANCHOR_STATE_HIDDEN
-					end
-					if sortAnchors then
-						activeAnchors[#activeAnchors + 1] = anchor
-					end
-				end
-			end
-			if anchorState ~= nil and anchorState ~= ANCHOR_STATE_FADING then
-				local records = anchor.records
-				if anchorState == ANCHOR_STATE_HIDDEN then
-					-- A hidden anchor's entries are marked once, then cost nothing until it shows again.
-					if not anchor.unwritten then
-						anchor.unwritten = true
-						for r = 1, #records do
-							records[r].frameCache.written = false
-						end
-					end
-				else
-					anchor.unwritten = false
-					for r = 1, #records do
-						local record = records[r]
-						local i = record.index
-						local e = record.entry
-						local frameCache = record.frameCache
-						local colorCode = record.colorCode
-						if colorCode == nil then
-							local color = e.color and e.color.color
-
-							if e.useDefaultFontColor then
-								if defaultColorType == "table" then
-									color = defaultColor.color
-								elseif defaultColorType == "string" then
-									color = defaultColor
-								end
-							end
-
-							color = color or "FFFFFFFF"
-
-							colorCode = colorCodes[color]
-							if colorCode == nil then
-								colorCode = "|c" .. color
-								colorCodes[color] = colorCode
-							end
-							record.colorCode = colorCode
-						end
-						local entryState = barTextEntryStates[i]
-						if entryState == nil then
-							entryState = {}
-							barTextEntryStates[i] = entryState
-						end
-						local sourceText = e.text
-						local entryText = record.text
-						if record.sourceText ~= sourceText or entryText == nil then
-							entryText = ResolveEntryText(e)
-							record.sourceText = sourceText
-							record.text = entryText
-						end
-						-- A frame hidden or never written may hold stale text, so it bypasses the unchanged-skip.
-						local forceWrite = visibilityRefresh or not frameCache.written
-						-- An entry that keeps throwing latches to legacy so it stops paying for both paths
-						-- every tick; the latch clears whenever entry state is wiped.
-						local engineFailures = entryState.engineFailures or 0
-						if engineFailures > 0 and entryState.sigText ~= entryText then
-							engineFailures = 0
-						end
-						local renderOk, rendered, returnText = false, false, nil
-						if previewActive then
-							-- Preview Mode and Edit Mode show where each Bar Text Area sits by writing its name.
-							local name = e.name
-							if name == nil or name == "" then
-								name = L["BarText"]
-							end
-							returnText = colorCode .. name
-							rendered = forceWrite or entryState.previewText ~= returnText
-							entryState.previewText = returnText
-							renderOk = true
-						elseif engineFailures < maxEngineFailures then
-							renderOk, rendered, returnText = pcall(RenderBarTextEntry, entryState, entryText, colorCode, forceWrite)
-							if not renderOk then
-								entryState.engineFailures = engineFailures + 1
-							elseif engineFailures > 0 then
-								entryState.engineFailures = nil
-							end
-						end
-						if not renderOk then
-							barTextBuffer.text = entryText
-							barTextBuffer.color = colorCode
-							returnText = GetReturnText(barTextBuffer)
-							rendered = true
-						end
-
-						if rendered then
-							if textFrames ~= nil and textFrames[i] ~= nil then
-								pcall(TryUpdateText, textFrames[i],  returnText)
-							else
-								-- Frame list is out of sync; rebuild and try once.
-								TRB.Functions.BarText:CreateBarTextFrames()
-								textFrames = TRB.Frames.textFrames
-								if textFrames ~= nil and textFrames[i] ~= nil then
-									pcall(TryUpdateText, textFrames[i],  returnText)
-								end
-							end
-							frameCache.written = true
-						end
-					end
-				end
-
-				if anchor.level ~= strataLevel then
-					anchor.level = strataLevel
-					for r = 1, #records do
-						local record = records[r]
-						local frameCache = record.frameCache
-						if frameCache.level ~= strataLevel then
-							local textFrame = textFrames ~= nil and textFrames[record.index] or nil
-							if textFrame ~= nil then
-								textFrame:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
-								textFrame:SetFrameStrata(strataLevel)
-							end
-							frameCache.level = strataLevel
-						end
-					end
-				end
-			end
-		end
-		if sortAnchors then
-			activeAnchorsValid = true
-		end
+		DrawBarText(displayText, not (refreshText or visibilityRefresh), visibilityRefresh)
 	end
 
 	TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, TRB.Frames.barGroups)
@@ -4194,7 +4408,7 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 	end
 
 	-- The entry may have moved to another anchor.
-	displayListValid = false
+	displayList = nil
 	for anchorKey, style in pairs(engineTimerStyles) do
 		if style then
 			style.source = nil
@@ -4420,9 +4634,8 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 		self:InvalidateLookupMemoization()
 	end
 
-	-- New font strings start empty; drop the unchanged-skip states so every entry rewrites.
-	wipe(barTextEntryStates)
-	displayListValid = false
+	-- New font strings start empty; drop what each entry last drew so every one rewrites.
+	displayList = nil
 	-- The engine countdown's style comes from these entries; a kept style keeps its version if nothing changed.
 	for anchorKey, style in pairs(engineTimerStyles) do
 		if style then
@@ -4706,6 +4919,9 @@ end
 ---at full opacity, independent of bar state.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:Hide(settings)
+	if displayList ~= nil then
+		displayList.framesVersion = nil
+	end
 	local textFrames = TRB.Frames.textFrames
 	if settings ~= nil and settings.displayText ~= nil then
 		local barText = settings.displayText.barText
@@ -4733,68 +4949,154 @@ function TRB.Functions.BarText:Hide(settings)
 	end
 end
 
+---Shows or hides a bar text frame and its font, which always go together.
+---@param textFrame TRB.Classes.BarTextFrame
+---@param isShown boolean
+---@return boolean # Whether it was hidden until now
+local function SetTextFrameShown(textFrame, isShown)
+	if textFrame:IsShown() then
+		if not isShown then
+			textFrame:Hide()
+			textFrame.font:Hide()
+		end
+		return false
+	end
+	if isShown then
+		textFrame:Show()
+		textFrame.font:Show()
+	end
+	return isShown
+end
+
+---Shows the text on every anchor whose bar shows and hides the rest, going through every entry.
+---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
+---@param isTransition boolean
+---@return boolean # Whether any text was hidden until now
+local function ShowEveryEntry(barTextList, isTransition)
+	local textFrames = TRB.Frames.textFrames
+	local anyBecameVisible = false
+	-- Per-call cache: entries sharing the same relativeToFrame skip redundant GetBarTextFrame calls
+	wipe(anchorsShown)
+	for i = 1, #barTextList do
+		local e = barTextList[i]
+		local key = e.position.relativeToFrame
+		-- A disabled entry hides whatever its anchor, so only enabled entries resolve one.
+		local anchorShown = false
+		if e.enabled then
+			anchorShown = anchorsShown[key]
+			if anchorShown == nil then
+				anchorShown = IsAnchorShown(anchorPlans[key] or GetAnchorPlan(key), key)
+				anchorsShown[key] = anchorShown
+			end
+		end
+
+		local textFrame = textFrames[i]
+		if textFrame ~= nil then
+			local isShown = anchorShown and not isTransition
+			if SetTextFrameShown(textFrame, isShown) then
+				anyBecameVisible = true
+			end
+			-- Screen-bound text is independent of the bar; always fully opaque
+			if isShown and key == "UIParent" then
+				textFrame:SetAlpha(1.0)
+			end
+		end
+	end
+	return anyBecameVisible
+end
+
+---@param list TRB.Classes.BarTextDisplayList
+---@param barTextList TRB.Classes.Settings.DisplayTextEntry[]
+---@return boolean # Whether a list still holds each enabled entry on its own anchor, and nothing else
+local function HoldsEnabledEntries(list, barTextList)
+	local enabled = 0
+	for i = 1, #barTextList do
+		if barTextList[i].enabled then
+			enabled = enabled + 1
+		end
+	end
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		local records = anchor.records
+		for r = 1, #records do
+			local entry = barTextList[records[r].index]
+			if not entry.enabled or entry.position.relativeToFrame ~= anchor.name then
+				return false
+			end
+		end
+		enabled = enabled - #records
+	end
+	return enabled == 0
+end
+
+---Shows and hides the text on the anchors whose bars showed or hid since the last pass over a list's frames.
+---@param list TRB.Classes.BarTextDisplayList
+---@param barsChanged boolean # The visibility version moved, so an anchor that isn't polled can have changed too
+---@return boolean # Whether any text was hidden until now
+local function ShowChangedAnchors(list, barsChanged)
+	local textFrames = TRB.Frames.textFrames
+	local anyBecameVisible = false
+	local anchors = list.anchors
+	for a = 1, #anchors do
+		local anchor = anchors[a]
+		if barsChanged or anchor.isPolled then
+			local isShown = IsAnchorShown(anchor.plan, anchor.name)
+			if anchor.framesShown ~= isShown then
+				anchor.framesShown = isShown
+				local records = anchor.records
+				for r = 1, #records do
+					local textFrame = textFrames[records[r].index]
+					if textFrame ~= nil and SetTextFrameShown(textFrame, isShown) then
+						anyBecameVisible = true
+					end
+				end
+			end
+		end
+	end
+	return anyBecameVisible
+end
+
 ---Shows all enabled bar text
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 function TRB.Functions.BarText:Show(settings)
-	local displayText = settings.displayText --[[@as TRB.Classes.Settings.DisplayText]]
-	---@type TRB.Classes.BarTextFrame[]
-	local textFrames = TRB.Frames.textFrames
-	local entries = #displayText.barText
-	if entries > 0 then
-		-- Per-call cache: entries sharing the same relativeToFrame skip redundant GetBarTextFrame calls
-		wipe(anchorsShown)
+	local barTextList = settings.displayText.barText
+	local entries = #barTextList
+	if entries == 0 then
+		return
+	end
+	local barGroups, visibilityVersion = TRB.Frames.barGroups, TRB.Classes.BarGroup.visibilityVersion
+	local isTransition = TRB.Functions.Bar:IsRenderTransitionActive()
+	local list = displayList
+	if list ~= nil and (isTransition or list.source ~= barTextList or list.count ~= entries
+		or list.epoch ~= (TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch())) then
+		list.framesVersion = nil
+		list = nil
+	end
 
-		local anyBecameVisible = false
-		local isTransition = TRB.Functions.Bar:IsRenderTransitionActive()
-		for i = 1, entries do
-			local e = displayText.barText[i]
-			local key = e.position.relativeToFrame
-			-- A disabled entry hides whatever its anchor, so only enabled entries resolve one.
-			local anchorShown = false
-			if e.enabled then
-				anchorShown = anchorsShown[key]
-				if anchorShown == nil then
-					anchorShown = IsAnchorShown(anchorPlans[key] or GetAnchorPlan(key), key)
-					anchorsShown[key] = anchorShown
-				end
-			end
-
-			if anchorShown and textFrames[i] ~= nil then
-				if isTransition then
-					textFrames[i]:Hide()
-					textFrames[i].font:Hide()
-				else
-					-- Detect bar text frame transitioning from hidden to shown.
-					-- This catches cases where the bar was already "tracking"
-					-- (isTracking=true) but individual nodes were not yet visible
-					-- — e.g., after a layout rebuild from the options panel.
-					-- When such a frame becomes visible for the first time, its
-					-- text content is empty because UpdateResourceBarText skipped
-					-- it while isVisible was false.
-					if not textFrames[i]:IsShown() then
-						anyBecameVisible = true
-					end
-					textFrames[i]:Show()
-					textFrames[i].font:Show()
-					-- Screen-bound text is independent of the bar; always fully opaque
-					if key == "UIParent" then
-						textFrames[i]:SetAlpha(1.0)
-					end
-				end
-			elseif textFrames[i] ~= nil then
-				textFrames[i]:Hide()
-				textFrames[i].font:Hide()
+	local anyBecameVisible
+	if list ~= nil and list.framesVersion ~= nil then
+		anyBecameVisible = ShowChangedAnchors(list, list.framesVersion ~= visibilityVersion or list.framesGroups ~= barGroups)
+	else
+		anyBecameVisible = ShowEveryEntry(barTextList, isTransition)
+		-- The options window turns entries on and off, and moves them, in place.
+		if list ~= nil and not HoldsEnabledEntries(list, barTextList) then
+			list = nil
+		end
+		if list ~= nil then
+			local anchors = list.anchors
+			for a = 1, #anchors do
+				anchors[a].framesShown = anchorsShown[anchors[a].name]
 			end
 		end
+	end
+	if list ~= nil then
+		list.framesVersion, list.framesGroups = visibilityVersion, barGroups
+	end
 
-		-- If any text frame just became visible (was hidden, now shown), force a
-		-- full bar text refresh so that UpdateResourceBarText populates content
-		-- into the newly-visible frames. Without this, the text stays empty
-		-- because the early-out / per-entry skip wrote frameCache.written = false when
-		-- the frame was hidden, and no flag was set to reprocess it.
-		if anyBecameVisible and not isTransition then
-			self:InvalidateLookupMemoization()
-			TRB.Data.barTextVisibilityRefreshNeeded = true
-		end
+	-- Text that was hidden can hold a stale value, so a pass that draws every entry has to follow.
+	if anyBecameVisible then
+		self:InvalidateLookupMemoization()
+		TRB.Data.barTextVisibilityRefreshNeeded = true
 	end
 end

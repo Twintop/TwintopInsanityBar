@@ -363,7 +363,6 @@ local function RefreshLookupData()
 end
 
 local function UpdateSnapshot()
-	Character:UpdateSnapshot()
 	local eclipse = GetEclipse()
 	if eclipse ~= nil and eclipse.isActive then
 		eclipse:GetRemainingTime(GetTime())
@@ -430,48 +429,46 @@ local function UpdateResourceBar()
 		wipe(conditionMap)
 		conditionMap.borderStealth = isStealthed
 		local barColors = scratch.barColors
-		wipe(barColors)
-		barColors.bar = specSettings.colors.bar.base
-		barColors.border = specSettings.colors.bar.border.color
-		barColors.background = specSettings.colors.bar.background.color
 		local barColorMap = scratch.barColorMap
-		wipe(barColorMap)
-		barColorMap.resourceBar = barColors
-		for _, formBar in ipairs(formBars) do
-			local colors = scratch.formBarColors[formBar.key]
-			wipe(colors)
-			local formColors = specSettings.colors.bars[formBar.key]
-			colors.bar = formColors.bar
-			colors.border = formColors.border.color
-			colors.background = formColors.background.color
-			barColorMap[formBar.indicator] = colors
-		end
 		local comboPointColors = scratch.comboPointColors
-		wipe(comboPointColors)
-		comboPointColors.bar = specSettings.colors.comboPoints.base
-		comboPointColors.border = specSettings.colors.comboPoints.border.color
-		comboPointColors.background = specSettings.colors.comboPoints.background.color
-		barColorMap.comboPointsBar = comboPointColors
-		local eclipseSettings = specSettings.colors.bars.eclipse
 		local eclipseColors = scratch.eclipseColors
-		wipe(eclipseColors)
-		eclipseColors.bar = eclipseSettings.nodeColors.charge1
-		eclipseColors.border = eclipseSettings.border.color
-		eclipseColors.background = eclipseSettings.background.color
-		barColorMap.eclipseBar = eclipseColors
 		local claimed = scratch.claimed
-		wipe(claimed.comboPointsBar)
-		wipe(claimed.eclipseBar)
-
-		Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, claimed)
+		local eclipseSettings = specSettings.colors.bars.eclipse
+		if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, claimed) then
+			wipe(barColors)
+			barColors.bar = specSettings.colors.bar.base
+			barColors.border = specSettings.colors.bar.border.color
+			barColors.background = specSettings.colors.bar.background.color
+			wipe(barColorMap)
+			barColorMap.resourceBar = barColors
+			for _, formBar in ipairs(formBars) do
+				local colors = scratch.formBarColors[formBar.key]
+				wipe(colors)
+				local formColors = specSettings.colors.bars[formBar.key]
+				colors.bar = formColors.bar
+				colors.border = formColors.border.color
+				colors.background = formColors.background.color
+				barColorMap[formBar.indicator] = colors
+			end
+			wipe(comboPointColors)
+			comboPointColors.bar = specSettings.colors.comboPoints.base
+			comboPointColors.border = specSettings.colors.comboPoints.border.color
+			comboPointColors.background = specSettings.colors.comboPoints.background.color
+			barColorMap.comboPointsBar = comboPointColors
+			wipe(eclipseColors)
+			eclipseColors.bar = eclipseSettings.nodeColors.charge1
+			eclipseColors.border = eclipseSettings.border.color
+			eclipseColors.background = eclipseSettings.background.color
+			barColorMap.eclipseBar = eclipseColors
+			wipe(claimed.comboPointsBar)
+			wipe(claimed.eclipseBar)
+			Color:ResolveIndicatorPass(sharedColors, barColorMap, claimed)
+		end
 
 		if not specSettings.displayBar.primary.neverShow then
 			refreshText = true
 			Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, snapshotData.attributes.resourceModified)
-			Bar:ApplyNodeIndicators(primaryNode, "resourceBar")
-			primaryNode:SetBorderColor(barColors.border)
-			Color:ApplyFillColor(primaryNode, barColors.bar)
-			primaryNode:SetBackgroundColorFromString(barColors.background)
+			Bar:PaintNode(primaryNode, "resourceBar", barColors.bar, barColors.border, barColors.background)
 			Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
 		end
 
@@ -496,11 +493,10 @@ local function UpdateResourceBar()
 					node:SetMinMax(0, barMax)
 				end
 				Bar:SetBarNodeValue(specCacheSettings, formBar.key, node, power.current, barMax)
-				Bar:ApplyNodeIndicators(node, formBar.indicator)
 				-- A secret maximum leaves no threshold to step the gradient at.
 				local gradients = not issecretvalue(maxPower) and ActiveFormBarGradients(formBar, sharedColors, isStealthed) or nil
 				local overcap = specSettings.bars[formBar.key].overcap
-				Color:ApplyNodeGradientColors(node, barColorMap[formBar.indicator], gradients, formBar.powerType, overcap, maxPower)
+				Color:ApplyNodeGradientColors(node, formBar.indicator, barColorMap[formBar.indicator], gradients, formBar.powerType, overcap, maxPower)
 				local endCapGradient = gradients and gradients.endCap
 				if endCapGradient ~= nil and node.endCapConfig ~= nil then
 					local curve = Color:BuildResourceThresholdCurve(nil, node.endCapConfig.color, endCapGradient.color, overcap, maxPower)
@@ -523,30 +519,30 @@ local function UpdateResourceBar()
 			local comboPointsColors = specSettings.colors.comboPoints
 			local current = snapshotData.attributes.resource2 or 0
 			local max = TRB.Data.character.maxResource2 or 5
-			for x = 1, max do
-				local node = barGroups.secondary:GetNode(x)
-				if node then
-					local fillColor = comboPointColors.bar
-					if current >= x then
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
-						-- An indicator on the fill keeps its color over the per-point colors.
-						if not claimed.comboPointsBar.bar then
-							local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
-							local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
-							if penultimateActive then
-								fillColor = comboPointsColors.penultimate
-							elseif finalActive then
-								fillColor = comboPointsColors.final
+			if not Bar:IsGroupHeld(barGroups.secondary, max, current) then
+				for x = 1, max do
+					local node = barGroups.secondary:GetNode(x)
+					if node then
+						local fillColor = comboPointColors.bar
+						if current >= x then
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 1, 1)
+							-- An indicator on the fill keeps its color over the per-point colors.
+							if not claimed.comboPointsBar.bar then
+								local penultimateActive = (specSettings.comboPoints.sameColor and current == max - 1) or (not specSettings.comboPoints.sameColor and x == max - 1)
+								local finalActive = (specSettings.comboPoints.sameColor and current == max) or x == max
+								if penultimateActive then
+									fillColor = comboPointsColors.penultimate
+								elseif finalActive then
+									fillColor = comboPointsColors.final
+								end
 							end
+						else
+							Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
 						end
-					else
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], node, 0, 1)
+						Bar:PaintNode(node, "comboPointsBar", fillColor, comboPointColors.border, comboPointColors.background)
 					end
-					Bar:ApplyNodeIndicators(node, "comboPointsBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(comboPointColors.border)
-					node:SetBackgroundColorFromString(comboPointColors.background)
 				end
+				Bar:HoldGroup(barGroups.secondary, max, current)
 			end
 		end
 
@@ -554,20 +550,21 @@ local function UpdateResourceBar()
 			refreshText = true
 			local eclipse = GetEclipse()
 			local stored = eclipse ~= nil and eclipse.isActive and eclipse.applications or 0
-			for x = 1, barGroups.eclipse.maxNodes do
-				local node = barGroups.eclipse:GetNode(x)
-				if node then
-					local fillColor = eclipseColors.bar
-					-- An indicator on the fill keeps its color over the per-charge colors.
-					if not claimed.eclipseBar.bar then
-						fillColor = eclipseSettings.nodeColors[nodeKeys.charge[(eclipseSettings.sameColor and stored >= x) and stored or x]]
+			local max = barGroups.eclipse.maxNodes
+			if not Bar:IsGroupHeld(barGroups.eclipse, max, stored) then
+				for x = 1, max do
+					local node = barGroups.eclipse:GetNode(x)
+					if node then
+						local fillColor = eclipseColors.bar
+						-- An indicator on the fill keeps its color over the per-charge colors.
+						if not claimed.eclipseBar.bar then
+							fillColor = eclipseSettings.nodeColors[nodeKeys.charge[(eclipseSettings.sameColor and stored >= x) and stored or x]]
+						end
+						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.eclipse[x], node, stored >= x and 1 or 0, 1)
+						Bar:PaintNode(node, "eclipseBar", fillColor, eclipseColors.border, eclipseColors.background)
 					end
-					Bar:SetBarNodeValue(specCacheSettings, nodeKeys.eclipse[x], node, stored >= x and 1 or 0, 1)
-					Bar:ApplyNodeIndicators(node, "eclipseBar")
-					Color:ApplyFillColor(node, fillColor)
-					node:SetBorderColor(eclipseColors.border)
-					node:SetBackgroundColorFromString(eclipseColors.background)
 				end
+				Bar:HoldGroup(barGroups.eclipse, max, stored)
 			end
 		end
 
@@ -587,17 +584,6 @@ local function UpdateResourceBar()
 	end
 
 	TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-end
-
-local targetsTimerFrame = TRB.Frames.targetsTimerFrame
-function targetsTimerFrame:onUpdate(sinceLastUpdate)
-	self.sinceLastUpdate = self.sinceLastUpdate + sinceLastUpdate
-	if self.sinceLastUpdate >= 1 then -- in seconds
-		local targetData = TRB.Data.snapshotData.targetData --[[@as TRB.Classes.TargetData]]
-		targetData:Cleanup(false)
-		targetData:UpdateTrackedSpells(GetTime())
-		self.sinceLastUpdate = 0
-	end
 end
 
 ---Re-reads the shapeshift form; a change re-evaluates the form hide conditions and re-parents the bar text.
