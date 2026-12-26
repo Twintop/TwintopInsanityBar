@@ -276,7 +276,6 @@ local blastBuffs = {}
 for key, name in pairs({ criticalStrike = "CriticalStrike", haste = "Haste", mastery = "Mastery" }) do
 	local blast = { spellKey = "elementalBlast" .. name, target = "elementalBlast" .. name .. "Bar", anchor = "ElementalBlast" .. name }
 	blastBuffs[key] = blast
-	elemental.pass.colors[blast.target], elemental.pass.claimed[blast.target] = {}, {}
 	elemental.anchorNodes[blast.anchor] = false
 end
 
