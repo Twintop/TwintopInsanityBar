@@ -32,6 +32,7 @@ TRB.Classes = TRB.Classes or {}
 ---@field freesSpace table<string, boolean>? # Keys of the bars that give up their room in the stack while one of their own form conditions hides them
 ---@field visibilityConditions TRB.Classes.SpecDescriptor.FormCondition[]? # The form conditions bar visibility offers, in option order
 ---@field visibilityGroupTitle string? # Localized title of those conditions' options group
+---@field conditionsStayWithBar boolean? # Each of the class's bars keeps the forms it always hides in for itself, whatever else it takes from Global Options or a preset
 
 ---@class TRB.Classes.SpecDescriptor.AnchorFrame
 ---@field label string # Localized name shown in the bar text "relative to" dropdown
@@ -130,6 +131,7 @@ end
 ---@field title string
 ---@field keys string[]
 ---@field conditions TRB.Classes.SpecDescriptor.FormCondition[]
+---@field staysWithBar boolean # From `conditionsStayWithBar`
 
 -- Built on first use, after the Classes stage has declared every descriptor.
 ---@type TRB.Classes.SpecDescriptor.FormConditionGroup[]?
@@ -148,7 +150,7 @@ function TRB.Classes.SpecDescriptor:GetFormConditionGroups()
 			for _, specEntry in ipairs(classEntry.specs) do
 				local forms = specEntry.descriptor and specEntry.descriptor.forms
 				if forms ~= nil and forms.visibilityConditions ~= nil then
-					local group = { classId = classEntry.classId, title = forms.visibilityGroupTitle, keys = {}, conditions = forms.visibilityConditions }
+					local group = { classId = classEntry.classId, title = forms.visibilityGroupTitle, keys = {}, conditions = forms.visibilityConditions, staysWithBar = forms.conditionsStayWithBar == true }
 					for _, condition in ipairs(forms.visibilityConditions) do
 						table.insert(group.keys, condition.key)
 						if not seen[condition.key] then

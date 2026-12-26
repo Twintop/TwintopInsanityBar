@@ -4147,3 +4147,5 @@ L["DisabledReasonInPlace"] = "This bar takes the place of the main resource bar.
 L["DisabledReasonInPlaceMatchWidth"] = "This bar's width matches the main resource bar."
 L["DisabledReasonInPlaceMatchHeight"] = "This bar's height matches the main resource bar."
 L["DisabledReasonInPlaceMatchSize"] = "This bar matches the main resource bar's width and height, so its border and fill direction match too."
+L["BarVisibilityOwnForms"] = "Always Hide In: %s"
+L["BarVisibilityOwnFormsTooltip"] = "The forms this bar always hides in. They belong to this bar, so they also work while it uses Global Options or a preset."

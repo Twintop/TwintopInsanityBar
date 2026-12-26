@@ -6,6 +6,13 @@ TRB.Classes = TRB.Classes or {}
 TRB.Functions = TRB.Functions or {}
 -- The flavor's shapeshift form conditions; every descriptor is declared before this file loads.
 local FORM_CONDITIONS = TRB.Classes.SpecDescriptor:GetFormConditions()
+-- Hard-hide form conditions that stay with a specialization's bar, so Global Options and presets only ever add to them.
+local OWN_FORM_KEYS = {}
+for _, group in ipairs(TRB.Classes.SpecDescriptor:GetFormConditionGroups()) do
+	for _, key in ipairs(group.staysWithBar and group.keys or {}) do
+		OWN_FORM_KEYS[key] = true
+	end
+end
 
 ---@class TRB.Classes.BarVisibilityContext
 ---@field force boolean # Whether to force-hide all bars (e.g., spec switch or render transition)
@@ -263,6 +270,22 @@ function TRB.Functions.BarVisibility:SpecFollowsGlobal(core, className, specName
 	return type(flags) == "table" and flags[flagKey] == true
 end
 
+---The displayBar key of the Global Options entry a bar follows: its bar type's `globalKey`, else its own.
+---@param key string # The bar's displayBar key
+---@return string
+function TRB.Functions.BarVisibility:GetGlobalKey(key)
+	local definition = TRB.Classes.BarTypeRegistry:GetInstance():Get(key)
+	return definition ~= nil and definition.globalKey or key
+end
+
+---The Global Options entry a bar follows, or nil when there is none.
+---@param key string # The bar's displayBar key
+---@param coreDisplayBar table? # Global Options' displayBar
+---@return table?
+function TRB.Functions.BarVisibility:GetGlobalEntry(key, coreDisplayBar)
+	return coreDisplayBar ~= nil and coreDisplayBar[self:GetGlobalKey(key)] or nil
+end
+
 ---Whether a specialization's bar follows Global Options' visibility: Global Options has an entry for the bar, and the
 ---bar's own `useGlobal` says so, or is nil and the specialization's flag says so.
 ---@param key string # The displayBar key
@@ -274,7 +297,7 @@ end
 ---@return boolean
 function TRB.Functions.BarVisibility:IsEntryGlobal(key, coreDisplayBar, specDisplayBar, specFollowsGlobal, className, specName)
 	local registry = TRB.Classes.BarTypeRegistry
-	if coreDisplayBar == nil or coreDisplayBar[key] == nil or not registry:IsGlobalScopeBar(key) then
+	if self:GetGlobalEntry(key, coreDisplayBar) == nil or not registry:IsGlobalScopeBar(key) then
 		return false
 	end
 	if registry:IsTotemBar(key) and className ~= nil and specName ~= nil then
@@ -374,11 +397,12 @@ end
 ---The true keys of a condition table as one sorted string, so a missing key and a false one compare equal.
 ---@param conditions table?
 ---@param onlyKeys table<string, boolean>? # Count only these keys
+---@param skipKeys table<string, boolean>? # Leave out these keys
 ---@return string
-local function TrueKeys(conditions, onlyKeys)
+local function TrueKeys(conditions, onlyKeys, skipKeys)
 	local keys = {}
 	for key, value in pairs(conditions or {}) do
-		if value == true and (onlyKeys == nil or onlyKeys[key]) then
+		if value == true and (onlyKeys == nil or onlyKeys[key]) and (skipKeys == nil or not skipKeys[key]) then
 			keys[#keys + 1] = key
 		end
 	end
@@ -393,8 +417,9 @@ local CASTBAR_PROFILE_KEYS = { castbar = true, targetCastbar = true, petCastbar 
 ---A string identifying the preset-covered values of an entry or preset, so equal looks compare equal.
 ---@param source table
 ---@param profileKey string? # The kind of bar, which decides which hard-hide conditions count
+---@param isSpecBar boolean? # Leave out the form conditions that stay with a specialization's bar
 ---@return string
-function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey)
+function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey, isSpecBar)
 	return table.concat({
 		tostring(source.alwaysShow == true),
 		tostring(source.smooth == true),
@@ -403,7 +428,7 @@ function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey)
 		tostring(source.fadeDuration or 0),
 		tostring(source.fadeDelay or 0),
 		TrueKeys(source.conditions),
-		TrueKeys(source.hideConditions, CASTBAR_PROFILE_KEYS[profileKey] and CASTBAR_HIDE_KEYS or nil),
+		TrueKeys(source.hideConditions, CASTBAR_PROFILE_KEYS[profileKey] and CASTBAR_HIDE_KEYS or nil, isSpecBar and OWN_FORM_KEYS or nil),
 	}, ";")
 end
 
@@ -425,7 +450,9 @@ end
 ---Copies the preset-covered fields from one entry or preset onto another, leaving everything else alone.
 ---@param source table
 ---@param destination table
-function TRB.Functions.BarVisibility:CopyPresetFields(source, destination)
+---@param isSpecBar boolean? # One of the two is a specialization's bar, so the form conditions that stay with a bar aren't copied over
+function TRB.Functions.BarVisibility:CopyPresetFields(source, destination, isSpecBar)
+	local ownConditions = destination.hideConditions or {}
 	for _, field in ipairs(PRESET_FIELDS) do
 		local value = TRB.Functions.Table:DeepCopy(source[field])
 		if value == nil and PRESET_TABLE_FIELDS[field] then
@@ -433,16 +460,22 @@ function TRB.Functions.BarVisibility:CopyPresetFields(source, destination)
 		end
 		destination[field] = value
 	end
+	if isSpecBar then
+		for key in pairs(OWN_FORM_KEYS) do
+			destination.hideConditions[key] = ownConditions[key]
+		end
+	end
 end
 
 ---Creates a preset from an entry's current values and stores it.
 ---@param source table # An entry or preset to copy the values from
 ---@param profileKey string
 ---@param name string
+---@param isSpecBar boolean? # The source is a specialization's bar, whose own form conditions stay with it
 ---@return table preset
-function TRB.Functions.BarVisibility:NewPreset(source, profileKey, name)
+function TRB.Functions.BarVisibility:NewPreset(source, profileKey, name, isSpecBar)
 	local preset = { guid = TRB.Functions.String:Guid(), name = name, profileKey = profileKey }
-	self:CopyPresetFields(source, preset)
+	self:CopyPresetFields(source, preset, isSpecBar)
 	local core = TRB.Data.settings.core
 	core.visibilityPresets = core.visibilityPresets or {}
 	core.visibilityPresets[preset.guid] = preset
@@ -451,13 +484,20 @@ end
 
 ---A copy of a visibility entry as the spec cache holds it, with its preset's values laid over it. A preset that no
 ---longer exists leaves the entry's own values standing.
----@param entry table
+---@param entry table # The saved entry the values come from
+---@param own table? # The specialization's entry for the bar, whose form conditions stay with it
 ---@return table
-function TRB.Functions.BarVisibility:ComposeEntry(entry)
+function TRB.Functions.BarVisibility:ComposeEntry(entry, own)
 	local composed = TRB.Functions.Table:DeepCopy(entry)
 	local preset = self:GetPreset(entry.presetId)
 	if preset ~= nil then
 		self:CopyPresetFields(preset, composed)
+	end
+	if own ~= nil and own.hideConditions ~= nil then
+		for key in pairs(OWN_FORM_KEYS) do
+			composed.hideConditions = composed.hideConditions or {}
+			composed.hideConditions[key] = own.hideConditions[key] or composed.hideConditions[key] or false
+		end
 	end
 	return composed
 end
@@ -466,20 +506,21 @@ end
 ---saved entry directly or finds the preset gone.
 ---@param entry table
 ---@param presetId string
-function TRB.Functions.BarVisibility:LinkEntry(entry, presetId)
+---@param isSpecBar boolean? # The entry is a specialization's, so its own form conditions stay
+function TRB.Functions.BarVisibility:LinkEntry(entry, presetId, isSpecBar)
 	entry.presetId = presetId
 	local preset = self:GetPreset(presetId)
 	if preset ~= nil then
-		self:CopyPresetFields(preset, entry)
+		self:CopyPresetFields(preset, entry, isSpecBar)
 	end
 end
 
 ---Detaches an entry from its preset, keeping the values it was showing.
 ---@param entry table
-function TRB.Functions.BarVisibility:UnlinkEntry(entry)
-	local preset = self:GetPreset(entry.presetId)
-	if preset ~= nil then
-		self:CopyPresetFields(preset, entry)
+---@param isSpecBar boolean? # The entry is a specialization's, so its own form conditions were showing too
+function TRB.Functions.BarVisibility:UnlinkEntry(entry, isSpecBar)
+	if self:GetPreset(entry.presetId) ~= nil then
+		self:CopyPresetFields(self:ComposeEntry(entry, isSpecBar and entry or nil), entry)
 	end
 	entry.presetId = nil
 end
@@ -542,9 +583,9 @@ function TRB.Functions.BarVisibility:PushPresetToEntries(presetId)
 	if preset == nil then
 		return
 	end
-	self:ForEachEntryOfAllProfiles(function(entry)
+	self:ForEachEntryOfAllProfiles(function(entry, _, _, isCore)
 		if entry.presetId == presetId then
-			self:CopyPresetFields(preset, entry)
+			self:CopyPresetFields(preset, entry, not isCore)
 		end
 	end)
 end
@@ -566,7 +607,7 @@ function TRB.Functions.BarVisibility:CountAllPresetUses()
 	self:ForEachEntryOfAllProfiles(function(entry, key, displayBar, isCore, className, specName)
 		local read = entry
 		if not isCore and self:IsEntryGlobal(key, coreDisplayBar, displayBar, self:SpecFollowsGlobal(core, className, specName, "displayBar"), className, specName) then
-			read = coreDisplayBar[key]
+			read = self:GetGlobalEntry(key, coreDisplayBar) or entry
 		end
 		if read.presetId ~= nil then
 			uses[read.presetId] = (uses[read.presetId] or 0) + 1
@@ -578,16 +619,16 @@ end
 ---Detaches every entry that names a preset, stored profiles included, each keeping the values it was showing.
 ---@param presetId string
 function TRB.Functions.BarVisibility:UnlinkPreset(presetId)
-	self:ForEachEntryOfAllProfiles(function(entry)
+	self:ForEachEntryOfAllProfiles(function(entry, _, _, isCore)
 		if entry.presetId == presetId then
-			self:UnlinkEntry(entry)
+			self:UnlinkEntry(entry, not isCore)
 		end
 	end)
 end
 
 ---Which preset an imported entry keeps: its own, only while the presets it will read hold that preset with the entry's
 ---values. Otherwise nil, so the bar shows its own values, which are what the exporter's bar showed.
----@param entry table # The entry as imported
+---@param entry table # The entry as imported, a specialization's
 ---@param key string # Its displayBar key
 ---@param presets table<string, table>? # The presets the entry will read
 ---@return string?
@@ -597,7 +638,7 @@ function TRB.Functions.BarVisibility:GetImportedPresetId(entry, key, presets)
 		return nil
 	end
 	local profileKey = self:GetProfileKeyForBar(key)
-	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey) ~= self:GetPresetSignature(entry, profileKey) then
+	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey, true) ~= self:GetPresetSignature(entry, profileKey, true) then
 		return nil
 	end
 	return entry.presetId
