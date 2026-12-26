@@ -1506,7 +1506,8 @@ function TRB.Flavor.PortForwardSettings(settings)
 						MigrateDisplayBar(specSettings.displayBar)
 					end
 
-					if specSettings.textures and not specSettings.healthBar then
+					-- A class that was never played can have textures from a later step, and no bar text.
+					if specSettings.textures and specSettings.displayText and not specSettings.healthBar then
 						specSettings.healthBar = TRB.Functions.Settings:DefaultHealthDimensions(true)
 						
 						specSettings.textures.healthBackground="Interface\\Tooltips\\UI-Tooltip-Background"
