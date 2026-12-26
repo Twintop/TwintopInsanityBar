@@ -269,7 +269,7 @@ function hooks.afterEvents(ctx)
 		and Valid("$fortifyingBrewTime") and Class:HasActiveTimers())
 
 	-- The count only keeps bar text refreshing while an entry using it has somewhere to draw.
-	local brewsVisibility = TRB.Data.settings.monk.brewmaster.displayBar.brews
+	local brewsVisibility = settings.displayBar.brews
 	local function Ticking()
 		TRB.Data.activeVariables = { ["$fortifyingBrewTime"] = true }
 		return Class:HasActiveTimers()

@@ -1215,7 +1215,7 @@ function TRB.Templates.Runtime:Install(className)
 
 	---@param active TRB.Templates.SpecRuntime
 	local function UpdateResourceBar(active)
-		local refreshText, data = false, TRB.Data
+		local data = TRB.Data
 		local snapshotData, character = data.snapshotData --[[@as TRB.Classes.SnapshotData]], data.character
 		local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
@@ -1237,7 +1237,8 @@ function TRB.Templates.Runtime:Install(className)
 
 		local spec, pass = active.spec, active.pass
 		local specSettings, settings = data.settings[className][spec.entry.specName], active.cache.settings
-		local displayBar = specSettings.displayBar
+		-- Never Show can come from Use Global, so the settings in use decide.
+		local displayBar = settings.displayBar --[[@as table<string, trbBarVisibilitySetting>]]
 		pass.currentTime, pass.barGroups = GetTime(), barGroups
 		pass.specSettings, pass.settings = specSettings, settings
 		if active.UpdateClassSnapshot ~= nil then
@@ -1256,11 +1257,9 @@ function TRB.Templates.Runtime:Install(className)
 			-- have their own visibility, so they still need coloring when the resource bar is set to Never Show.
 			UpdateIndicators(active, pass)
 			if not displayBar.primary.neverShow then
-				refreshText = true
 				UpdatePrimaryBar(active, pass, primaryNode)
 			end
 			if secondaryShown and barGroups.secondary and not displayBar.secondary.neverShow then
-				refreshText = true
 				if active.PaintSecondary ~= nil then
 					active.PaintSecondary(pass, secondaryCount)
 				else
@@ -1272,7 +1271,6 @@ function TRB.Templates.Runtime:Install(className)
 				local bar = paintedBars[i]
 				local display, group = displayBar[bar.key], barGroups[bar.key]
 				if group ~= nil and display ~= nil and not display.neverShow then
-					refreshText = true
 					bar.paint(pass, group)
 				end
 			end
@@ -1280,13 +1278,12 @@ function TRB.Templates.Runtime:Install(className)
 		-- Hidden bars only take in new values, so one that comes back doesn't start from an old one.
 		if attributes.isTracking or HasNewValues(pass) then
 			if not displayBar.health.neverShow then
-				refreshText = true
 				Bar:UpdateHealthBar(barGroups, snapshotData, settings)
 			end
 			if active.hasPet then
-				refreshText = Bar:UpdatePetBars(barGroups, snapshotData, settings) or refreshText
+				Bar:UpdatePetBars(barGroups, snapshotData, settings)
 			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, settings) or refreshText
+			Bar:UpdateTotemBars(barGroups, snapshotData, settings)
 		end
 
 		-- Threshold line sounds (independent of bar visibility)
@@ -1299,7 +1296,8 @@ function TRB.Templates.Runtime:Install(className)
 			active.UpdateClassAudio(pass)
 		end
 
-		BarText:UpdateResourceBarText(settings, refreshText and attributes.isTracking)
+		-- Any bar that shows can have text on it, also one that draws itself.
+		BarText:UpdateResourceBarText(settings, attributes.isTracking)
 	end
 
 	local function SwitchSpec()

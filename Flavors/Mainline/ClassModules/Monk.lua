@@ -291,7 +291,7 @@ local drawableTimes, drawableVars, drawableMap, drawableShown = {}, nil, nil, ni
 ---@param brew TRB.Classes.Mainline.Monk.Brew
 ---@return boolean
 local function CanDrawTime(brew)
-	local isShown = not TRB.Data.settings.monk.brewmaster.displayBar.brews.neverShow
+	local isShown = not brewmaster.cache.settings.displayBar.brews.neverShow
 	if drawableVars ~= TRB.Data.activeVariables or drawableMap ~= brewMapVersion or drawableShown ~= isShown then
 		drawableVars, drawableMap, drawableShown = TRB.Data.activeVariables, brewMapVersion, isShown
 		wipe(drawableTimes)
