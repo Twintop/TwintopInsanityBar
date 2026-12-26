@@ -48,6 +48,8 @@
 	are replaced, that speed and combat time follow each change, that the resource's strings are built once after each power
 	event, and that an idle pass refreshes only while a cast, timer, fade, totem, or Skyriding bar runs and once more as it
 	ends; it runs once per flavor.
+	buff-text checks that bar text showing a buff's time or stacks follows it while nothing else marks the text changed,
+	and that text showing something else isn't refreshed for it; it runs once per class.
 	mounted-conditions checks the Mounted visibility conditions in the Live probe's states and TBC's, and that the Steady Flight
 	split evaluates exactly as before, runs once per save, splits old imports, and keeps presets linked; it runs once per flavor.
 	spell-usable checks that spells sharing an ID share one usability read, that a threshold line reads usability only
@@ -116,7 +118,7 @@
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load, bar-text-seeds, forms). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load, bar-text-seeds, forms). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -172,6 +174,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "mounted-conditions"; EveryClass = $false },
 	[pscustomobject]@{ Name = "bartext-display-list"; EveryClass = $false },
 	[pscustomobject]@{ Name = "bartext-refresh"; EveryClass = $false },
+	[pscustomobject]@{ Name = "buff-text"; EveryClass = $true },
 	[pscustomobject]@{ Name = "spell-usable"; EveryClass = $false },
 	[pscustomobject]@{ Name = "finisher-lines"; EveryClass = $true },
 	[pscustomobject]@{ Name = "shatter-charges"; EveryClass = $true },
