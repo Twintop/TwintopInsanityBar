@@ -229,19 +229,39 @@ local holyPowerCounter = {
 	},
 }
 
----@type TRB.Templates.ArchetypeSecondary
-local holyPower = {
-	resourceType = "HolyPower",
-	name = L["ResourceHolyPower"],
-	nodeLabels = { L["HolyPower1"], L["HolyPower2"], L["HolyPower3"], L["HolyPower4"], L["HolyPower5"] },
-	maxNodes = 5,
-	powerType = Enum.PowerType.HolyPower,
-	colorTarget = "holyPowerBar",
-	variable = "holyPower",
-	aliases = { "comboPoints" },
-	labels = { value = L["PaladinHolyBarTextVariable_holyPower"], max = L["PaladinHolyBarTextVariable_holyPowerMax"] },
-	audioCueSource = holyPowerCounter,
-}
+---Declares the Holy Power bar.
+---@param ownColor TRB.Templates.BarColor? # a color only this spec has
+---@return TRB.Templates.ArchetypeSecondary
+local function HolyPower(ownColor)
+	return {
+		resourceType = "HolyPower",
+		name = L["ResourceHolyPower"],
+		colorLabels = {
+			header = L["PaladinHolyPowerColorsHeader"],
+			sameColor = L["PaladinHolyPowerCheckboxUseHighestForAll"],
+			sameColorTooltip = L["PaladinHolyPowerCheckboxUseHighestForAllTooltip"],
+			border = L["PaladinColorPickerHolyPowerBorderHeader"],
+			background = L["PaladinHolyPowerColorPickerBackground"],
+		},
+		borderColor = "FFAF9942",
+		colors = {
+			{ key = "base", color = "FFFCE58E", label = L["PaladinHolyPowerColorPickerBase"] },
+			{ key = "second", color = "FFFCE58E", label = L["PaladinHolyPowerColorPickerSecond"] },
+			{ key = "third", color = "FFFFC800", label = L["PaladinHolyPowerColorPickerThird"] },
+			{ key = "penultimate", label = L["PaladinHolyPowerColorPickerPenultimate"] },
+			{ key = "final", label = L["PaladinHolyPowerColorPickerFinal"] },
+			ownColor,
+		},
+		nodeLabels = { L["HolyPower1"], L["HolyPower2"], L["HolyPower3"], L["HolyPower4"], L["HolyPower5"] },
+		maxNodes = 5,
+		powerType = Enum.PowerType.HolyPower,
+		colorTarget = "holyPowerBar",
+		variable = "holyPower",
+		aliases = { "comboPoints" },
+		labels = { value = L["PaladinHolyBarTextVariable_holyPower"], max = L["PaladinHolyBarTextVariable_holyPowerMax"] },
+		audioCueSource = holyPowerCounter,
+	}
+end
 
 ---@type TRB.Classes.AudioCueBuiltIn
 local divinePurposeCue = {
@@ -258,6 +278,18 @@ TRB.Classes.Mainline.Paladin.AvengingWrathSourceOptions = {
 	{ value = "both", label = L["PaladinRetributionAvengingWrathSourceBoth"] },
 }
 
+---@type TRB.Templates.SpecIndicator
+local divinePurposeIndicator = {
+	key = "divinePurpose",
+	buff = "divinePurpose",
+	gate = { "divinePurpose", "divinePurposeAlt", "aurora" },
+	color = "FF44FF44",
+	targets = { holyPowerBar = { background = true, border = true } },
+	label = L["PaladinIndicatorDivinePurpose"],
+	tooltip = L["PaladinIndicatorDivinePurposeTooltip"],
+	colorLabel = L["PaladinIndicatorDivinePurposeColor"],
+}
+
 TRB.Templates.Classes:DefineClass("paladin", {
 	holy = {
 		archetype = "mana",
@@ -266,10 +298,18 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		buffs = { "divinePurpose" },
 		barTextValues = HolyBarTextValues,
 		indicators = {
-			{ key = "infusionOfLight", gate = { "infusionOfLight", "layingDownArms" } },
-			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt", "aurora" } },
+			{
+				key = "infusionOfLight",
+				gate = { "infusionOfLight", "layingDownArms" },
+				color = "FFFCE58E",
+				targets = { manaBar = { border = true } },
+				label = L["PaladinHolyInfusionOfLight"],
+				tooltip = L["PaladinHolyIndicatorInfusionOfLightTooltip"],
+				colorLabel = L["PaladinHolyIndicatorInfusionOfLightColor"],
+			},
+			divinePurposeIndicator,
 		},
-		secondary = holyPower,
+		secondary = HolyPower({ key = "casting" }),
 		audioCues = {
 			builtIns = {
 				{
@@ -288,10 +328,27 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		buffs = { "divinePurpose" },
 		barTextValues = ProtectionBarTextValues,
 		indicators = {
-			{ key = "infusionOfLight", gate = true },
-			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt" } },
+			{
+				key = "infusionOfLight",
+				gate = true,
+				color = "FFFCE58E",
+				targets = { manaBar = { border = true } },
+				label = L["PaladinProtectionCheckboxInfusionOfLight"],
+				tooltip = L["PaladinProtectionIndicatorInfusionOfLightTooltip"],
+				colorLabel = L["PaladinProtectionIndicatorInfusionOfLightColor"],
+			},
+			{
+				key = "divinePurpose",
+				buff = "divinePurpose",
+				gate = { "divinePurpose", "divinePurposeAlt" },
+				color = "FF44FF44",
+				targets = { holyPowerBar = { background = true, border = true } },
+				label = L["PaladinIndicatorDivinePurpose"],
+				tooltip = L["PaladinIndicatorDivinePurposeTooltip"],
+				colorLabel = L["PaladinIndicatorDivinePurposeColor"],
+			},
 		},
-		secondary = holyPower,
+		secondary = HolyPower(),
 		audioCues = { builtIns = { divinePurposeCue } },
 	},
 	retribution = {
@@ -305,12 +362,57 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		buffs = { "divinePurpose", "executionSentence", "judgeJuryAndExecutioner", "avengingWrath" },
 		barTextValues = RetributionBarTextValues,
 		indicators = {
-			{ key = "avengingWrathEnd", buff = "avengingWrath", endOf = { key = "avengingWrath" }, gate = { "avengingWrath", "radiantGlory" } },
-			{ key = "divinePurpose", buff = "divinePurpose", gate = { "divinePurpose", "divinePurposeAlt", "aurora" } },
-			{ key = "executionSentence", buff = "executionSentence" },
-			{ key = "avengingWrath", buff = "avengingWrath", gate = { "avengingWrath", "radiantGlory" } },
+			{
+				key = "avengingWrathEnd",
+				buff = "avengingWrath",
+				gate = { "avengingWrath", "radiantGlory" },
+				color = "FFFF0000",
+				targets = { holyPowerBar = { border = true } },
+				label = L["PaladinRetributionIndicatorAvengingWrathEnd"],
+				tooltip = L["PaladinRetributionIndicatorAvengingWrathEndTooltip"],
+				colorLabel = L["PaladinRetributionIndicatorAvengingWrathEndColor"],
+				endOf = {
+					key = "avengingWrath",
+					sectionHeader = L["PaladinRetributionHeaderEndOfAvengingWrathConfiguration"],
+					gcdRadioLabel = L["PaladinRetributionCheckboxAvengingWrathGcds"],
+					gcdSliderLabel = L["PaladinRetributionAvengingWrathGcds"],
+					timeRadioLabel = L["PaladinRetributionCheckboxAvengingWrathTime"],
+					timeSliderLabel = L["PaladinRetributionAvengingWrathTime"],
+				},
+			},
+			divinePurposeIndicator,
+			{
+				key = "executionSentence",
+				buff = "executionSentence",
+				color = "FFFFFFFF",
+				targets = { holyPowerBar = { border = true } },
+				label = L["PaladinRetributionIndicatorExecutionSentence"],
+				tooltip = L["PaladinRetributionIndicatorExecutionSentenceTooltip"],
+				colorLabel = L["PaladinRetributionIndicatorExecutionSentenceColor"],
+			},
+			{
+				key = "avengingWrath",
+				buff = "avengingWrath",
+				gate = { "avengingWrath", "radiantGlory" },
+				color = "FFFFD700",
+				targets = { holyPowerBar = { border = true } },
+				label = L["PaladinRetributionIndicatorAvengingWrath"],
+				tooltip = L["PaladinRetributionIndicatorAvengingWrathTooltip"],
+				colorLabel = L["PaladinRetributionIndicatorAvengingWrathColor"],
+			},
 		},
-		secondary = holyPower,
+		secondary = HolyPower({
+			key = "refunding",
+			color = "FF33CC33",
+			label = L["PaladinRetributionHolyPowerColorPickerRefunding"],
+			checkbox = {
+				key = "enabled",
+				inColor = true,
+				default = true,
+				label = L["PaladinRetributionHolyPowerRefundingOverlayCheckbox"],
+				tooltip = L["PaladinRetributionHolyPowerRefundingOverlayCheckboxTooltip"],
+			},
+		}),
 		audioCues = {
 			builtIns = {
 				divinePurposeCue,
