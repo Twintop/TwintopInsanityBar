@@ -172,13 +172,18 @@ local function OnEvent(_, event, arg1, ...)
 
 	if event == "ADDON_LOADED" and arg1 == addonName then
 		if not TRB.Details.addonData.loaded then
-			TRB.Details.addonData.loaded = true
 			LoadSettings(module, classEntry)
+			-- Stays off after an error in there, so that nothing runs on half-loaded settings or saves them.
+			TRB.Details.addonData.loaded = true
 		end
 	end
 
 	if event == "PLAYER_LOGOUT" then
-		TRB.Flavor.WriteSavedVariables(TRB.Data.settings)
+		-- A save that failed to load goes back as it was read, with the flavor's stamp that loading takes off.
+		local settings = TRB.Details.addonData.loaded and TRB.Data.settings or TRB.Flavor.GetSavedVariables()
+		if settings ~= nil then
+			TRB.Flavor.WriteSavedVariables(settings)
+		end
 	end
 
 	if TRB.Details.addonData.loaded and TRB.Data.character.specId > 0 then
