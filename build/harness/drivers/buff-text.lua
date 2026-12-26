@@ -98,24 +98,32 @@ function hooks.afterEvents(ctx)
 		return tonumber(string.match(text, "x=([%d.]+)$"))
 	end
 
+	---Draws what an event changed.
+	local function Changed()
+		TRB.Data.lookupDirty = true
+		TRB.Functions.Class:TriggerResourceBarUpdates()
+	end
 	---Starts a buff as its event would, which marks the text changed.
 	---@param entry TRB.Templates.BuffVariable
 	---@param stacks integer
 	local function Start(entry, stacks)
+		-- An overlay turns a buff like this on; the Cooldown Manager only has its time.
+		if entry.buff.alwaysSimple then
+			entry.buff:InitializeCustomSimple(true)
+			entry.buff.applications = stacks
+		end
 		if entry.isTracked then
 			world.tracked = { stacks = stacks, endTime = world.now + 10 }
-		else
+		elseif not entry.buff.alwaysSimple then
 			entry.buff:InitializeCustom(10, world.now, true, stacks)
 		end
-		TRB.Data.lookupDirty = true
-		TRB.Functions.Class:TriggerResourceBarUpdates()
+		Changed()
 	end
 	---@param entry TRB.Templates.BuffVariable
 	local function End(entry)
 		world.tracked = nil
 		entry.buff:Reset()
-		TRB.Data.lookupDirty = true
-		TRB.Functions.Class:TriggerResourceBarUpdates()
+		Changed()
 		Update()
 	end
 	---@param entry TRB.Templates.BuffVariable
@@ -125,6 +133,10 @@ function hooks.afterEvents(ctx)
 			world.tracked.stacks = stacks
 		else
 			entry.buff.applications = stacks
+			-- Without a time of its own, only an event can change it.
+			if entry.buff.alwaysSimple then
+				Changed()
+			end
 		end
 	end
 
@@ -168,6 +180,10 @@ function hooks.afterEvents(ctx)
 					check(place .. " keeps up with it", Shown() == (entry.isStacks and 2 or 8), Shown())
 					if entry.isTracked then
 						world.tracked = nil
+					end
+					if entry.buff.alwaysSimple then
+						entry.buff:Reset()
+						Changed()
 					end
 					Update(20)
 					check(place .. " reads zero once it has run out", Shown() == 0, Shown())

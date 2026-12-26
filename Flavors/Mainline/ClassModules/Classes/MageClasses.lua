@@ -51,7 +51,8 @@ local function FillArcaneSpells(spells)
             [1277420] = 1,
             [1277421] = 2,
             [1277422] = 3
-        }
+        },
+        simpleBuff = "always"
     })
     spells.improvedClearcasting = TRB.Classes.SpellBase:New({
         id = 321420,
@@ -77,7 +78,8 @@ local function FillArcaneSpells(spells)
     })
     spells.overpoweredMissiles = TRB.Classes.SpellBase:New({
         id = 1277009,
-        talentId = 1244329
+        talentId = 1244329,
+        simpleBuff = "always"
     })
 end
 
@@ -87,16 +89,16 @@ local function ArcaneBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
 		-- Duration is read from the spell description at cast time, so this stays a plain number.
-		{ variable = "$arcaneSurgeTime", description = L["MageArcaneBarTextVariable_arcaneSurgeTime"], printInSettings = true, color = false },
+		{ variable = "$arcaneSurgeTime", description = L["MageArcaneBarTextVariable_arcaneSurgeTime"], printInSettings = true, color = false, timer = "arcaneSurge" },
 		-- Stack count comes from Arcane Barrage's cast count, which is secret in combat.
 		{ variable = "$arcaneSalvoStacks", description = L["MageArcaneBarTextVariable_arcaneSalvoStacks"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
 		{ variable = "$arcaneSalvoStacksMax", description = L["MageArcaneBarTextVariable_arcaneSalvoStacksMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		-- Stacks come from the activation overlays, so they stay plain numbers; the time only exists in the Cooldown Manager.
-		{ variable = "$clearcastingStacks", description = L["MageArcaneBarTextVariable_clearcastingStacks"], printInSettings = true, color = false },
+		{ variable = "$clearcastingStacks", description = L["MageArcaneBarTextVariable_clearcastingStacks"], printInSettings = true, color = false, stacks = "clearcasting" },
 		{ variable = "$clearcastingStacksMax", description = L["MageArcaneBarTextVariable_clearcastingStacksMax"], printInSettings = true, color = false },
-		{ variable = "$clearcastingTime", description = L["MageArcaneBarTextVariable_clearcastingTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$prismaticBoltTime", description = L["MageArcaneBarTextVariable_prismaticBoltTime"], printInSettings = true, color = false },
-		{ variable = "$overpoweredMissilesTime", description = L["MageArcaneBarTextVariable_overpoweredMissilesTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$clearcastingTime", description = L["MageArcaneBarTextVariable_clearcastingTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, timer = "clearcasting" },
+		{ variable = "$prismaticBoltTime", description = L["MageArcaneBarTextVariable_prismaticBoltTime"], printInSettings = true, color = false, timer = "prismaticBolt" },
+		{ variable = "$overpoweredMissilesTime", description = L["MageArcaneBarTextVariable_overpoweredMissilesTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, timer = "overpoweredMissiles" },
 	}
 end
 
@@ -187,11 +189,13 @@ local function FillFireSpells(spells)
         id = 48107,
         duration = 10,
         isHasted = true,
-        baseGcd = 1.5
+        baseGcd = 1.5,
+        simpleBuff = "always"
     })
     spells.hotStreak = TRB.Classes.SpellBase:New({
         id = 48108,
-        duration = 15
+        duration = 15,
+        simpleBuff = "always"
     })
     -- Frostfire Empowerment glows on the Frostfire Bolt button.
     spells.frostfireBolt = TRB.Classes.SpellBase:New({
@@ -201,7 +205,8 @@ local function FillFireSpells(spells)
     spells.frostfireEmpowerment = TRB.Classes.SpellBase:New({
         id = 431177,
         talentId = 431176,
-        duration = 20
+        duration = 20,
+        simpleBuff = "always"
     })
 end
 
@@ -217,7 +222,7 @@ local function FireBarTextValues()
 		{ variable = "$fireBlastTime", description = L["MageFireBarTextVariable_fireBlastTime"], printInSettings = true, color = false, secret = true },
 		{ variable = "$fbTime", description = "", printInSettings = false, color = false, secret = true },
 		-- Timed in Lua from the cast and the activation overlays, so these stay plain numbers.
-		{ variable = "$combustionTime", description = L["MageFireBarTextVariable_combustionTime"], printInSettings = true, color = false },
+		{ variable = "$combustionTime", description = L["MageFireBarTextVariable_combustionTime"], printInSettings = true, color = false, timer = "combustion" },
 		{ variable = "$heatingUpTime", description = L["MageFireBarTextVariable_heatingUpTime"], printInSettings = true, color = false },
 		{ variable = "$hotStreakTime", description = L["MageFireBarTextVariable_hotStreakTime"], printInSettings = true, color = false },
 		{ variable = "$frostfireEmpowermentTime", description = L["MageBarTextVariable_frostfireEmpowermentTime"], printInSettings = true, color = false },
@@ -248,7 +253,8 @@ local function FillFrostSpells(spells)
         id = 205473,
         talentId = 1246832,
         isTalent = true,
-        maxStacks = 5
+        maxStacks = 5,
+        simpleBuff = "always"
     })
     spells.shatter = TRB.Classes.SpellBase:New({
         id = 1246769,
@@ -289,7 +295,8 @@ local function FillFrostSpells(spells)
     })
     spells.brainFreeze = TRB.Classes.SpellBase:New({
         id = 190446,
-        talentId = 190447
+        talentId = 190447,
+        simpleBuff = "always"
     })
     spells.polishedFocus = TRB.Classes.SpellBase:New({
         id = 1261082,
@@ -314,7 +321,8 @@ local function FillFrostSpells(spells)
     spells.frostfireEmpowerment = TRB.Classes.SpellBase:New({
         id = 431177,
         talentId = 431176,
-        duration = 20
+        duration = 20,
+        simpleBuff = "always"
     })
 end
 
@@ -326,10 +334,10 @@ local function FrostBarTextValues()
 		{ variable = "$shatterStacks", description = L["MageFrostBarTextVariable_shatterStacks"], printInSettings = true, color = false, secret = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$shatterStacksMax", description = L["MageFrostBarTextVariable_shatterStacksMax"], printInSettings = true, color = false },
 		-- Tracked in Lua off SPELL_UPDATE_USES, so these stay plain numbers rather than secrets.
-		{ variable = "$fingersOfFrostStacks", description = L["MageFrostBarTextVariable_fingersOfFrostStacks"], printInSettings = true, color = false },
+		{ variable = "$fingersOfFrostStacks", description = L["MageFrostBarTextVariable_fingersOfFrostStacks"], printInSettings = true, color = false, stacks = "fingersOfFrost" },
 		{ variable = "$fingersOfFrostStacksMax", description = L["MageFrostBarTextVariable_fingersOfFrostStacksMax"], printInSettings = true, color = false },
-		{ variable = "$fingersOfFrostTime", description = L["MageFrostBarTextVariable_fingersOfFrostTime"], printInSettings = true, color = false },
-		{ variable = "$brainFreezeTime", description = L["MageFrostBarTextVariable_brainFreezeTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+		{ variable = "$fingersOfFrostTime", description = L["MageFrostBarTextVariable_fingersOfFrostTime"], printInSettings = true, color = false, timer = "fingersOfFrost" },
+		{ variable = "$brainFreezeTime", description = L["MageFrostBarTextVariable_brainFreezeTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, timer = "brainFreeze" },
 		-- Timed in Lua from the glow, so it stays a plain number.
 		{ variable = "$frostfireEmpowermentTime", description = L["MageBarTextVariable_frostfireEmpowermentTime"], printInSettings = true, color = false },
 	}
@@ -440,17 +448,31 @@ local frostfireEmpowermentCue = {
 	tooltip = L["MageAudioCheckboxFrostfireEmpowermentTooltip"],
 }
 
+-- Flash Freeze, Everlasting Frost, and Crystalline Refraction grant charges of their own.
+local fingersOfFrostGate = { "fingersOfFrost", "flashFreeze", "everlastingFrost", "crystallineRefraction" }
+
 TRB.Templates.Classes:DefineClass("mage", {
 	arcane = {
 		archetype = "mana",
 		spells = FillArcaneSpells,
 		icons = { "arcaneSurge", "arcaneSalvo", "clearcasting", "prismaticBolt", "overpoweredMissiles" },
+		buffs = { "arcaneSurge", "clearcasting", "overpoweredMissiles", "prismaticBolt" },
 		barTextValues = ArcaneBarTextValues,
+		indicators = {
+			{ key = "arcaneSurgeEnd", buff = "arcaneSurge", endOf = { key = "arcaneSurge" } },
+			{ key = "arcaneSurge", buff = "arcaneSurge" },
+			{ key = "overpoweredMissiles", buff = "overpoweredMissiles" },
+			{ key = "prismaticBolt", buff = "prismaticBolt", gate = { "prismaticBolt", "prismaticBolt2", "prismaticBolt3" } },
+			{ key = "clearcasting3", buff = "clearcasting", stacks = 3, gate = "improvedClearcasting" },
+			{ key = "clearcasting2", buff = "clearcasting", stacks = 2, gate = "improvedClearcasting" },
+			{ key = "clearcasting", buff = "clearcasting", stacks = 1, gate = true },
+		},
 		tickProfiles = ArcaneTickProfiles,
 		tickModifiers = ArcaneTickModifiers,
 		secondary = {
 			resourceType = "ArcaneCharges",
 			name = L["ResourceArcaneCharges"],
+			colorTarget = "arcaneChargesBar",
 			nodeLabels = { L["ArcaneCharge1"], L["ArcaneCharge2"], L["ArcaneCharge3"], L["ArcaneCharge4"] },
 			maxNodes = 4,
 			powerType = Enum.PowerType.ArcaneCharges,
@@ -465,6 +487,7 @@ TRB.Templates.Classes:DefineClass("mage", {
 				frameName = "TwintopResourceBarFrame_ArcaneSalvo",
 				maxNodes = 1,
 				resourceType = "ArcaneSalvo",
+				colorTarget = "arcaneSalvo",
 				anchors = { { label = L["ArcaneSalvoBar"], frame = "ArcaneSalvoBar" } },
 			},
 		},
@@ -509,9 +532,18 @@ TRB.Templates.Classes:DefineClass("mage", {
 		archetype = "mana",
 		spells = FillFireSpells,
 		icons = { "combustion", "heatingUp", "hotStreak", "frostfireEmpowerment" },
+		buffs = { "combustion", "fireBlast", "frostfireEmpowerment", "heatingUp", "hotStreak" },
 		barTextValues = FireBarTextValues,
+		indicators = {
+			{ key = "combustionEnd", buff = "combustion", endOf = { key = "combustion" } },
+			{ key = "hotStreak", buff = "hotStreak", gate = true },
+			{ key = "frostfireEmpowerment", buff = "frostfireEmpowerment" },
+			{ key = "heatingUp", buff = "heatingUp", gate = true },
+			{ key = "combustion", buff = "combustion" },
+		},
 		secondary = {
 			resourceType = "FireBlastCharges",
+			colorTarget = "fireBlastChargesBar",
 			name = L["MageFireBlastCharges"],
 			maxNodes = 3,
 			anchors = {
@@ -547,11 +579,21 @@ TRB.Templates.Classes:DefineClass("mage", {
 		archetype = "mana",
 		spells = FillFrostSpells,
 		icons = { "shatter", "fingersOfFrost", "brainFreeze", "frostfireEmpowerment" },
+		buffs = { "icicles", "fingersOfFrost", "brainFreeze", "frostfireEmpowerment" },
 		barTextValues = FrostBarTextValues,
+		indicators = {
+			{ key = "brainFreeze", buff = "brainFreeze", gate = { "brainFreeze", "wintertide" } },
+			{ key = "fingersOfFrost2", buff = "fingersOfFrost", stacks = 2, gate = fingersOfFrostGate },
+			{ key = "fingersOfFrost", buff = "fingersOfFrost", stacks = 1, gate = fingersOfFrostGate },
+			{ key = "frostfireEmpowerment", buff = "frostfireEmpowerment" },
+		},
 		tickProfiles = FrostTickProfiles,
 		secondary = {
 			resourceType = "Icicles",
 			name = L["ResourceIcicles"],
+			colorTarget = "iciclesBar",
+			sameColorInColors = true,
+			buff = "icicles",
 			nodeLabels = { L["Icicle1"], L["Icicle2"], L["Icicle3"], L["Icicle4"], L["Icicle5"] },
 			maxNodes = 5,
 			variable = "icicles",
@@ -565,6 +607,7 @@ TRB.Templates.Classes:DefineClass("mage", {
 				frameName = "TwintopResourceBarFrame_Shatter",
 				maxNodes = 20,
 				resourceType = "Shatter",
+				colorTarget = "shatterBar",
 				nodeLabels = {
 					L["Shatter1"], L["Shatter2"], L["Shatter3"], L["Shatter4"], L["Shatter5"], L["Shatter6"], L["Shatter7"], L["Shatter8"], L["Shatter9"], L["Shatter10"],
 					L["Shatter11"], L["Shatter12"], L["Shatter13"], L["Shatter14"], L["Shatter15"], L["Shatter16"], L["Shatter17"], L["Shatter18"], L["Shatter19"], L["Shatter20"],
