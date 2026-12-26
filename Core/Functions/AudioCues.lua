@@ -17,6 +17,7 @@ TRB.Data = TRB.Data or {}
 ---@field public tooltip string # Localized description, shown on row hover and in the detail pane
 ---@field public sound string? # Default sound file; nil is the Boxing Arena Gong
 ---@field public soundName string? # Localized name of that sound
+---@field public requiresCombat boolean? # Default for its Play out of combat setting: true means combat only
 ---@field public config TRB.Classes.AudioCueConfigControl[]? # Extra controls rendered in the detail pane
 ---@field public cdm TRB.CdmDependency? # Badges the trigger when the cue can only fire with Cooldown Manager data
 

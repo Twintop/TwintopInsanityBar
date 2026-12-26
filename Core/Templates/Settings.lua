@@ -242,7 +242,7 @@ end
 ---@param spec TRB.Templates.SpecDefinition
 local function AddAudioCues(settings, spec)
 	for _, cue in ipairs(TRB.Functions.AudioCues:GetDefinition(spec.entry.compositeKey).builtIns) do
-		local configuration = nil
+		local configuration = cue.requiresCombat and { playOutOfCombat = false } or nil
 		for _, control in ipairs(cue.config or {}) do
 			configuration = configuration or {}
 			configuration[control.key] = control.default
