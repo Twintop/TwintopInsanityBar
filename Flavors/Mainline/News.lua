@@ -14,6 +14,10 @@ TRB.Flavor.newsContent = [====[
 
 - [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
 
+## Druid
+
+- Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
+
 ## Rogue
 ### Outlaw
 
