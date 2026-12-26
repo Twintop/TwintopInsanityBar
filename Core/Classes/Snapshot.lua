@@ -1750,6 +1750,8 @@ end
 ---@param maxCharges integer # Maximum charges for this spell
 ---@param currentCharges integer? # Starting charge count. If nil, attempts to read from API; defaults to maxCharges if secret.
 function TRB.Classes.SnapshotCooldown:InitializeManualCharges(maxCharges, currentCharges)
+	-- A recharge that has run out, such as in another specialization, would add its charge to the new count.
+	self:SettleExpiredCharges()
 	self.useManualCharges = true
 	self.manualMaxCharges = maxCharges
 	-- A hasted spell's recharge is rescaled when haste changes; see RescaleManualRecharge.

@@ -3,216 +3,473 @@ if TRB.Data.character.classId ~= 5 then --Only do this if we're on a Priest!
 	return
 end
 
-local L = TRB.Localization
-TRB.Functions.Class = TRB.Functions.Class or {}
-local lookupChanged = TRB.Functions.BarText.LookupChanged
-local Threshold = TRB.Functions.Threshold
+local AudioCues = TRB.Functions.AudioCues
 local Bar = TRB.Functions.Bar
-local nodeKeys = Bar.nodeKeys
-local Color = TRB.Functions.Color
+local BarText = TRB.Functions.BarText
 local Character = TRB.Functions.Character
--- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
-local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
+local Color = TRB.Functions.Color
+local nodeKeys = Bar.nodeKeys
+local lookupChanged = BarText.LookupChanged
 
--- Voidbinding detection state: tooltip-based healing comparison
-local previousDescriptionHealing = nil  ---@type number|nil # Prayer of Mending healing from last frame's tooltip
-local lastKnownVersOffensive = nil      ---@type number|nil # Last non-secret GetCombatRatingBonus(29) reading
+-- Priest runtime. The runtime template builds the bars, bar text, and spec switching declared in Classes\PriestClasses.lua;
+-- charges, procs, and the buffs casts start are secret in combat, so they are counted here from casts and glow events.
+local runtime = TRB.Templates.Runtime:Install("priest")
+local discipline, holy, shadow = runtime.specs.discipline, runtime.specs.holy, runtime.specs.shadow
 
--- Pre-allocated Holy Word definitions table, populated once by FillSpellData_Holy().
--- Only the mutable fields (color, enabled) are refreshed per-tick in UpdateResourceBar.
--- This avoids creating 4 tables (1 array + 3 elements) every 50ms tick.
-local holyWordDefsCache = {
-	{ spell = nil --[[@as TRB.Classes.SpellBase]], key = "holyWordSerenity", color = "" --[[@as string]], enabled = false },
-	{ spell = nil --[[@as TRB.Classes.SpellBase]], key = "holyWordSanctify", color = "" --[[@as string]], enabled = false },
-	{ spell = nil --[[@as TRB.Classes.SpellBase]], key = "holyWordChastise", color = "" --[[@as string]], enabled = false },
-}
+---An ability whose charges are counted here.
+---@class TRB.Classes.Mainline.Priest.Recharge
+---@field public cooldown TRB.Classes.SnapshotCooldown
+---@field public isHastened boolean # whether Voidbinding speeds its recharge up
+---@field public voidbinding TRB.Classes.SnapshotBuff? # set while isHastened is
+---@field public GetBonusCharges (fun(): integer)? # charges bar text adds to the counted ones
 
+---A bar text variable that shows a counted ability.
+---@class TRB.Classes.Mainline.Priest.RechargeText
+---@field public variable string
+---@field public recharge TRB.Classes.Mainline.Priest.Recharge
+---@field public Read fun(recharge: TRB.Classes.Mainline.Priest.Recharge): number
+---@field public isTime boolean
 
--- Reverse lookup: nodeColor key → holyWordDefsCache entry (populated once, stable)
-local holyWordKeyToDef = {
-	holyWordSerenity = holyWordDefsCache[1],
-	holyWordSanctify = holyWordDefsCache[2],
-	holyWordChastise = holyWordDefsCache[3],
-}
+---What is tracked for one specialization.
+---@class TRB.Classes.Mainline.Priest.Tracker
+---@field public spec TRB.Templates.SpecRuntime
+---@field public buffs table<string, TRB.Classes.SnapshotBuff> # keyed by spell
+---@field public recharges table<string, TRB.Classes.Mainline.Priest.Recharge> # keyed by spell
+---@field public texts TRB.Classes.Mainline.Priest.RechargeText[]
 
--- Holy Word -> the Holy Words bar target element for its End Cap.
-local holyWordEndCapElements = {
-	holyWordSerenity = "endCapSerenity",
-	holyWordSanctify = "endCapSanctify",
-	holyWordChastise = "endCapChastise",
-}
-local isHolyWordEndCapElement = {
-	endCapSerenity = true,
-	endCapSanctify = true,
-	endCapChastise = true,
-}
+---@type table<integer, TRB.Classes.Mainline.Priest.Tracker>
+local trackers = {}
 
--- The previous Holy Word mapping, compared against the rebuilt one; reused so the tick allocates nothing.
-local holyWordMappingSnapshot = {}
+---@param spec TRB.Templates.SpecRuntime
+---@return TRB.Classes.Mainline.Priest.Tracker
+local function NewTracker(spec)
+	local tracker = { spec = spec, buffs = {}, recharges = {}, texts = {} }
+	trackers[spec.spec.entry.specId] = tracker
+	return tracker
+end
+local disciplineTracker, holyTracker, shadowTracker = NewTracker(discipline), NewTracker(holy), NewTracker(shadow)
+local holyBuffs, shadowBuffs = holyTracker.buffs, shadowTracker.buffs
 
---- Builds the Holy Word node mapping, e.g. "holyWordSerenity1" → physical node index, which GetBarTextFrame anchors by.
---- Safe to call any time after SwitchSpec has filled talents and spells; drawing the bar rebuilds it too.
-local function BuildHolyWordNodeMapping()
-	local specCache = TRB.Data.specCache
-	local holyTalents = specCache and specCache.priest_holy and specCache.priest_holy.talents
-	if not holyTalents then return end
+---@return TRB.Classes.Mainline.Priest.Tracker
+local function ActiveTracker()
+	return trackers[TRB.Data.character.specId]
+end
 
-	local holySpells = specCache.priest_holy.spellsData and specCache.priest_holy.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	if not holySpells then return end
-
-	local settings = TRB.Data.settings and TRB.Data.settings.priest and TRB.Data.settings.priest.holy
-	if not settings then return end
-
-	local hwColors = settings.colors and settings.colors.bars and settings.colors.bars.holyWords
-	if not hwColors then return end
-
-	local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-	if not holyWordsBarTypeDef then return end
-
-	local orderedKeys = holyWordsBarTypeDef:GetOrderedNodeKeys(hwColors)
-
-	TRB.Data.holyWordNodeMapping = TRB.Data.holyWordNodeMapping or {}
-	local nodeMapping = TRB.Data.holyWordNodeMapping
-	-- Snapshot old mapping to detect changes (for re-anchoring bar text)
-	local oldSnapshot = holyWordMappingSnapshot
-	wipe(oldSnapshot)
-	for k, v in pairs(nodeMapping) do
-		oldSnapshot[k] = v
+---@param cache TRB.Classes.SpecCache
+---@param spells TRB.Classes.SpecializationSpellsBase
+function runtime.InitializeCache(cache, spells)
+	local tracker, snapshots = trackers[cache.character.specId], cache.snapshotData.snapshots
+	for _, key in ipairs(tracker.spec.spec.buffs) do
+		tracker.buffs[key] = snapshots[spells[key].id].buff
 	end
-	-- Clear existing entries
-	for k in pairs(nodeMapping) do
-		nodeMapping[k] = nil
+	for key, recharge in pairs(tracker.recharges) do
+		recharge.cooldown = snapshots[spells[key].id].cooldown
+		recharge.voidbinding = recharge.isHastened and tracker.buffs.voidbinding or nil
 	end
-
-	local holyWordsGroup = TRB.Frames.barGroups and TRB.Frames.barGroups.holyWords
-	local segmentEnds = holyWordsGroup ~= nil and holyWordsGroup.endCapSegmentEnds or nil
-	if holyWordsGroup ~= nil and segmentEnds == nil then
-		segmentEnds = {}
-		holyWordsGroup.endCapSegmentEnds = segmentEnds
-	end
-	if segmentEnds ~= nil then
-		wipe(segmentEnds)
-	end
-
-	local currentNode = 1
-	for _, nodeKey in ipairs(orderedKeys) do
-		local nodeColorEntry = hwColors.nodeColors[nodeKey]
-		if nodeColorEntry and nodeColorEntry.enabled then
-			local hwDef = holyWordKeyToDef[nodeKey]
-			if hwDef and hwDef.spell and holyTalents:IsTalentActive(hwDef.spell) then
-				if nodeKey ~= "holyWordSanctify" or not holyTalents:IsTalentActive(holySpells.ultimateSerenity) then
-					local maxCharges = 1
-					if (nodeKey == "holyWordSerenity" or nodeKey == "holyWordSanctify") and holyTalents:IsTalentActive(holySpells.miracleWorker) then
-						maxCharges = 2
-					end
-					for chargeIndex = 1, maxCharges do
-						nodeMapping[nodeKeys[nodeKey][chargeIndex]] = currentNode
-						currentNode = currentNode + 1
-					end
-					if segmentEnds ~= nil then
-						segmentEnds[#segmentEnds + 1] = currentNode - 1
-					end
-				end
-			end
-		end
-	end
-
-	-- If the mapping changed (node order swap, enable/disable toggle, talent change),
-	-- re-anchor bar text frames so they point to the correct physical nodes.
-	local mappingChanged = false
-	for k, v in pairs(nodeMapping) do
-		if oldSnapshot[k] ~= v then
-			mappingChanged = true
-			break
-		end
-	end
-	if not mappingChanged then
-		for k in pairs(oldSnapshot) do
-			if nodeMapping[k] == nil then
-				mappingChanged = true
-				break
-			end
-		end
-	end
-	if mappingChanged then
-		TRB.Functions.BarText:CreateBarTextFrames()
+	if tracker.buffs.surgeOfLight ~= nil then
+		tracker.buffs.surgeOfLight:InitializeProcCharges()
 	end
 end
 
--- Frame for handling Sustained Potency pause events (PLAYER_CONTROL_LOST/GAINED, PLAYER_REGEN_ENABLED/DISABLED)
-local sustainedPotencyFrame = CreateFrame("Frame")
 
----Handles Sustained Potency pause events for Voidform
----@param self any
+---Advances a buff whose end comes with no event, and has the bar text redrawn once it has run out.
+---@param buff TRB.Classes.SnapshotBuff
+---@param currentTime number
+---@return boolean # whether it ran out just now
+local function HasRunOut(buff, currentTime)
+	if not buff.isActive then
+		return false
+	end
+	buff:GetRemainingTime(currentTime)
+	if buff.isActive then
+		return false
+	end
+	TRB.Data.lookupDirty = true
+	return true
+end
+
+
+-- Voidbinding, which speeds cooldowns up and shows only as Versatility in a spell's description
+
+-- A key's level never changes mid-key, so the keystone is re-read once a second.
+local KEYSTONE_CHECK_INTERVAL = 1
+local nextKeystoneCheckAt, isInKeyRange = 0, false
+
+-- Prayer of Mending's healing in its description, and the last Versatility that wasn't secret.
+---@type number?, number?
+local lastHealing, lastVersatility = nil, nil
+
+---Whether the player is in a Mythic+ dungeon of the levels that have Voidbinding.
+---@return boolean
+local function IsInVoidbindingKeyRange()
+	if C_ChallengeMode.GetActiveChallengeMapID() == nil then
+		return false
+	end
+	local level = C_ChallengeMode.GetActiveKeystoneInfo()
+	return level ~= nil and level >= 2 and level <= 11
+end
+
+---How much faster cooldowns run under Voidbinding.
+---@return number
+local function GetVoidbindingRate()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]]
+	return 1 + spells.voidbinding.attributes.cdrPercent
+end
+
+---A cooldown's duration if it started now.
+---@param duration number
+---@return number
+local function HastenDuration(duration)
+	return ActiveTracker().buffs.voidbinding.isActive and duration / GetVoidbindingRate() or duration
+end
+
+---Rescales the recharges under way as Voidbinding comes or goes. Their durations feed bar progress and every later charge.
+---@param isGained boolean
+local function RescaleRecharges(isGained)
+	local currentTime, rate = GetTime(), GetVoidbindingRate()
+	local factor = isGained and 1 / rate or rate
+	for _, recharge in pairs(ActiveTracker().recharges) do
+		local cooldown = recharge.cooldown
+		local expires = cooldown.manualCooldownExpires
+		if recharge.isHastened and cooldown.onCooldown and expires ~= nil and expires > currentTime then
+			cooldown.manualCooldownExpires = currentTime + (expires - currentTime) * factor
+			cooldown.manualCooldownDuration = cooldown.manualCooldownDuration * factor
+			if cooldown.manualRechargeDuration ~= nil then
+				cooldown.manualRechargeDuration = cooldown.manualRechargeDuration * factor
+			end
+		end
+	end
+end
+
+---Starts Voidbinding when Prayer of Mending's healing goes up by as much as its Versatility would raise it.
+---@param currentTime number
+local function DetectVoidbinding(currentTime)
+	if currentTime >= nextKeystoneCheckAt then
+		nextKeystoneCheckAt = currentTime + KEYSTONE_CHECK_INTERVAL
+		isInKeyRange = IsInVoidbindingKeyRange()
+	end
+	if not isInKeyRange then
+		return
+	end
+	local versatility = GetCombatRatingBonus(29)
+	if not issecretvalue(versatility) and versatility > 0 then
+		lastVersatility = versatility
+	end
+
+	local spells, buff = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]], ActiveTracker().buffs.voidbinding
+	local healing = TRB.Functions.String:ParseFirstNumber(C_Spell.GetSpellDescription(spells.prayerOfMending.id))
+	if healing == nil then
+		return
+	end
+	if lastHealing ~= nil and healing ~= lastHealing and lastVersatility ~= nil and not buff.isActive then
+		-- The known Versatility divided out leaves what Voidbinding alone adds. Its end is left to its timer.
+		local divisor = 1 + lastVersatility / 100
+		local before, after = lastHealing / divisor, healing / divisor
+		local gain = (after - before) / before * 100
+		if math.abs(gain - spells.voidbinding.attributes.versPercent * 100) <= 1 then
+			buff:InitializeCustom(spells.voidbinding.duration, currentTime)
+			RescaleRecharges(true)
+		end
+	end
+	lastHealing = healing
+end
+
+---@param buff TRB.Classes.SnapshotBuff
+---@param currentTime number
+local function RefreshVoidbinding(buff, currentTime)
+	if HasRunOut(buff, currentTime) then
+		RescaleRecharges(false)
+	end
+end
+
+
+-- Bar text of the counted charges
+
+---The time a recharge takes from now: what is left once Voidbinding runs out goes at normal speed again.
+---@param recharge TRB.Classes.Mainline.Priest.Recharge
+---@param remaining number
+---@return number
+local function PredictRemaining(recharge, remaining)
+	local buff = recharge.voidbinding
+	if buff == nil or not buff.isActive or buff.remaining <= 0 or buff.remaining >= remaining then
+		return remaining
+	end
+	return buff.remaining + (remaining - buff.remaining) * GetVoidbindingRate()
+end
+
+---What a bar text variable shows of a counted ability, by what its name ends with.
+---@type table<string, fun(recharge: TRB.Classes.Mainline.Priest.Recharge): number>
+local rechargeReaders = {
+	Time = function(recharge) return PredictRemaining(recharge, recharge.cooldown.remaining) end,
+	FullTime = function(recharge) return PredictRemaining(recharge, recharge.cooldown.remainingTotal) end,
+	Charges = function(recharge) return recharge.cooldown.charges + (recharge.GetBonusCharges and recharge.GetBonusCharges() or 0) end,
+	MaxCharges = function(recharge) return recharge.cooldown.maxCharges + (recharge.GetBonusCharges and recharge.GetBonusCharges() or 0) end,
+}
+
+---Counts an ability's charges for a specialization, and shows them in its bar text.
+---@param tracker TRB.Classes.Mainline.Priest.Tracker
+---@param key string # its spell field
+---@param isHastened boolean
+---@param names string[] # what its bar text variables start with
+---@param parts string[] # and what they end with
+---@return TRB.Classes.Mainline.Priest.Recharge
+local function AddRecharge(tracker, key, isHastened, names, parts)
+	local recharge = { isHastened = isHastened }
+	tracker.recharges[key] = recharge
+	for _, part in ipairs(parts) do
+		local Read = rechargeReaders[part]
+		-- The full time keeps its last value once every charge is back.
+		local Check = part == "FullTime" and rechargeReaders.Time or Read
+		local function IsAboveZero()
+			return Check(recharge) > 0
+		end
+		for _, name in ipairs(names) do
+			local variable = "$" .. name .. part
+			tracker.texts[#tracker.texts + 1] = { variable = variable, recharge = recharge, Read = Read, isTime = part == "Time" or part == "FullTime" }
+			tracker.spec.validVariables[variable] = part == "MaxCharges" or IsAboveZero
+		end
+	end
+	return recharge
+end
+
+for _, tracker in pairs(trackers) do
+	AddRecharge(tracker, "angelicFeather", false, { "af", "angelicFeather" }, { "Time", "Charges", "MaxCharges" })
+end
+local radiance = AddRecharge(disciplineTracker, "powerWordRadiance", true, { "pwRadiance", "radiance", "powerWordRadiance" }, { "Time", "Charges" })
+local mending = AddRecharge(holyTracker, "prayerOfMending", true, { "pom", "prayerOfMending" }, { "Time", "FullTime", "Charges", "MaxCharges" })
+
+-- The active specialization's texts that are in use, and what they were worked out from.
+---@type TRB.Classes.Mainline.Priest.RechargeText[]
+local shownTexts = {}
+local shownVars, shownSpecId = nil, nil
+
+---@return TRB.Classes.Mainline.Priest.RechargeText[]
+local function GetShownTexts()
+	local activeVars, specId = TRB.Data.activeVariables, TRB.Data.character.specId
+	-- Core makes a new set whenever the bar text in use changes.
+	if shownVars ~= activeVars or shownSpecId ~= specId then
+		shownVars, shownSpecId = activeVars, specId
+		wipe(shownTexts)
+		for _, text in ipairs(trackers[specId].texts) do
+			if not activeVars or activeVars[text.variable] then
+				shownTexts[#shownTexts + 1] = text
+			end
+		end
+	end
+	return shownTexts
+end
+
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+function runtime.RefreshClassLookupData(lookup, lookupLogic, prevState)
+	local texts = GetShownTexts()
+	for i = 1, #texts do
+		local text = texts[i]
+		local variable, value = text.variable, text.Read(text.recharge)
+		lookupLogic[variable] = value
+		if lookupChanged(prevState, variable, value) then
+			lookup[variable] = text.isTime and BarText:TimerPrecision(value) or string.format("%.0f", value)
+		end
+	end
+end
+
+---@return boolean
+function runtime.HasClassTimers()
+	local compositeKey, tracker = TRB.Data.character.compositeKey, trackers[TRB.Data.character.specId]
+	-- Out of combat, the player's own threshold lines are drawn with the text, and they follow every recharge.
+	if next(TRB.Data.specCache[compositeKey].settings.thresholds.customThresholds) ~= nil then
+		for _, recharge in pairs(tracker.recharges) do
+			if recharge.cooldown.remaining > 0 then
+				return true
+			end
+		end
+	end
+	local texts = GetShownTexts()
+	for i = 1, #texts do
+		if texts[i].recharge.cooldown.remaining > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+
+-- Bars that fill up with charges
+
+---Draws a bar with a node per charge: full when it is ready, and the next one filling up as it comes back.
+---@param pass TRB.Templates.BarPass
+---@param group TRB.Classes.BarGroup
+---@param cooldown TRB.Classes.SnapshotCooldown
+---@param keys string[] # what the nodes' values are cached under
+---@param PaintCharge fun(pass: TRB.Templates.BarPass, node: TRB.Classes.BarNode, place: integer, charges: integer)
+local function PaintCharges(pass, group, cooldown, keys, PaintCharge)
+	local charges, maxCharges = cooldown.manualCharges, cooldown.manualMaxCharges
+	local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
+	if Bar:IsGroupHeld(group, maxCharges, charges, isRecharging) then
+		if isRecharging then
+			Bar:SetHeldNodeValue(pass.settings, keys[charges + 1], group:GetNode(charges + 1), cooldown:GetManualCooldownProgress(pass.currentTime), 1)
+		end
+		return
+	end
+	for place = 1, maxCharges do
+		local node = group:GetNode(place)
+		if node then
+			local value = place <= charges and 1 or 0
+			if place == charges + 1 and isRecharging then
+				value = cooldown:GetManualCooldownProgress(pass.currentTime)
+			end
+			Bar:SetBarNodeValue(pass.settings, keys[place], node, value, 1)
+			PaintCharge(pass, node, place, charges)
+		end
+	end
+	Bar:HoldGroup(group, maxCharges, charges, isRecharging)
+end
+
+---@param pass TRB.Templates.BarPass
+---@param node TRB.Classes.BarNode
+---@param place integer
+---@param charges integer
+local function PaintFeather(pass, node, place, charges)
+	local colors = pass.specSettings.colors.bars.utility
+	-- One color for all goes by the last feather that is ready.
+	local colorPlace = colors.sameColor and place <= charges and charges or place
+	Bar:PaintNode(node, nil, colors.nodeColors[nodeKeys.angelicFeather[colorPlace]], colors.border.color, colors.background.color)
+end
+
+for _, tracker in pairs(trackers) do
+	tracker.spec.barPainters.utility = function(pass, group)
+		local cooldown = tracker.recharges.angelicFeather.cooldown
+		if runtime.talents:IsTalentActive(cooldown:GetSpell()) then
+			PaintCharges(pass, group, cooldown, nodeKeys.utility, PaintFeather)
+		end
+	end
+end
+
+
+-- Surge of Light. Its stacks are secret in combat, so they are counted from the events that say Flash Heal's cost changed.
+
+-- The screen overlays that are up, one per stack. They only tell a full loss from a spent stack.
+---@type table<integer, boolean>
+local visibleOverlays = {}
+
+-- Whether Surge of Light was up when the cast under way began; nil for an instant, which has no start.
+---@type boolean?
+local hadSurgeAtCastStart = nil
+
+local function ResetSurgeOfLightCues()
+	AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight")
+	AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight2")
+end
+
+---Forgets Surge of Light, whose events are only heard while a healer specialization is played.
+local function ResetSurgeOfLight()
+	local buff = ActiveTracker().buffs.surgeOfLight
+	wipe(visibleOverlays)
+	buff:Reset()
+	buff:ResetProcCharges()
+	TRB.Data.snapshotData.attributes.surgeOfLightActiveGrace = false
+	hadSurgeAtCastStart = nil
+	ResetSurgeOfLightCues()
+end
+
+---Whether Surge of Light is up, or was until the event just before this one.
+---@return boolean
+local function IsSurgeOfLightUsable()
+	return holyBuffs.surgeOfLight.isActive == true or TRB.Data.snapshotData.attributes.surgeOfLightActiveGrace == true
+end
+
+---Whether the cast that just landed used Surge of Light. One with a cast time needs it at both ends.
+---@return boolean
+local function WasCastWithSurgeOfLight()
+	return hadSurgeAtCastStart ~= false and IsSurgeOfLightUsable()
+end
+
+---Keeps Surge of Light usable for the rest of the frame that spent it, since the cast can land after its event.
+local function StartSurgeOfLightGrace()
+	local attributes = TRB.Data.snapshotData.attributes
+	attributes.surgeOfLightActiveGrace = true
+	C_Timer.After(0.05, function()
+		attributes.surgeOfLightActiveGrace = false
+	end)
+end
+
+local healerEvents = { "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE", "SPELL_UPDATE_USES", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" }
+
 ---@param event string
-local function SustainedPotencyEventHandler(self, event)
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	if snapshotData == nil then
-		return
-	end
-
-	local spellsData = TRB.Data.spellsData
-	if spellsData == nil or spellsData.spells == nil then
-		return
-	end
-
-	local buff = nil
-
-	if TRB.Data.character.specId == 2 then
-		---@type TRB.Classes.Mainline.Priest.HolySpells
-		local spells = spellsData.spells
-		
-		local apotheosisSnapshot = snapshotData.snapshots[spells.apotheosis.id]
-		if apotheosisSnapshot == nil then
+---@param spellId integer?
+local function OnSurgeOfLightEvent(event, spellId)
+	local spells, buff = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]], ActiveTracker().buffs.surgeOfLight
+	if event == "SPELL_UPDATE_USES" then
+		if spellId ~= spells.flashHeal.id then
 			return
 		end
-
-		buff = apotheosisSnapshot.buff
-	elseif TRB.Data.character.specId == 3 then
-		---@type TRB.Classes.Mainline.Priest.ShadowSpells
-		local spells = spellsData.spells
-
-		local voidformSnapshot = snapshotData.snapshots[spells.voidform.id]
-		if voidformSnapshot == nil then
-			return
+		local outcome = buff:HandleProcChargeEvent()
+		if outcome == "spend" or outcome == "expire" then
+			StartSurgeOfLightGrace()
+			if not buff.isActive then
+				ResetSurgeOfLightCues()
+			end
 		end
-
-		buff = voidformSnapshot.buff
-	end
-
-	if buff == nil or not buff.isActive then
-		return
-	end
-
-	if event == "PLAYER_CONTROL_LOST" or event == "PLAYER_REGEN_ENABLED" then
-		-- Enter pause mode when losing control or exiting combat
-		buff:EnterPauseMode()
-	elseif event == "PLAYER_CONTROL_GAINED" or event == "PLAYER_REGEN_DISABLED" then
-		-- Exit pause mode when regaining control or entering combat
-		buff:ExitPauseMode()
+		TRB.Data.lookupDirty = true
+		TRB.Functions.Class:TriggerResourceBarUpdates()
+	-- A hide of every overlay names none, and whatever is still up shows again right after it.
+	elseif spellId ~= nil and spells.surgeOfLight.attributes.overlayIds[spellId] then
+		visibleOverlays[spellId] = event == "SPELL_ACTIVATION_OVERLAY_SHOW" or nil
+		buff:SetProcOverlay(next(visibleOverlays) ~= nil)
 	end
 end
 
-sustainedPotencyFrame:SetScript("OnEvent", SustainedPotencyEventHandler)
-
----Registers Sustained Potency events for Voidform pause tracking
-local function RegisterSustainedPotencyEvents()
-	sustainedPotencyFrame:RegisterEvent("PLAYER_CONTROL_LOST")
-	sustainedPotencyFrame:RegisterEvent("PLAYER_CONTROL_GAINED")
-	sustainedPotencyFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-	sustainedPotencyFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
+---@param buff TRB.Classes.SnapshotBuff
+local function RefreshSurgeOfLight(buff)
+	local outcome = buff:RefreshProcCharges()
+	if outcome ~= nil then
+		TRB.Data.lookupDirty = true
+		if outcome == "expire" then
+			ResetSurgeOfLightCues()
+		end
+	end
 end
 
----Unregisters Sustained Potency events
-local function UnregisterSustainedPotencyEvents()
-	sustainedPotencyFrame:UnregisterEvent("PLAYER_CONTROL_LOST")
-	sustainedPotencyFrame:UnregisterEvent("PLAYER_CONTROL_GAINED")
-	sustainedPotencyFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
-	sustainedPotencyFrame:UnregisterEvent("PLAYER_REGEN_DISABLED")
+local surgeOfLightCues = {
+	{ id = "surgeOfLight", threshold = 1, canPlay = true },
+	{ id = "surgeOfLight2", threshold = 2, canPlay = true },
+}
+
+---@param pass TRB.Templates.BarPass
+local function FireSurgeOfLightCues(pass)
+	local spells, buff = pass.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], ActiveTracker().buffs.surgeOfLight
+	-- Only Holy has Spiritwell, and the choice that a cue needs it.
+	local hasSpiritwell = spells.spiritwell ~= nil and runtime.talents:IsTalentActive(spells.spiritwell)
+	for i = 1, #surgeOfLightCues do
+		local cue = surgeOfLightCues[i]
+		local configuration = pass.specSettings.audio[cue.id].configuration
+		cue.canPlay = hasSpiritwell or configuration == nil or not configuration.requireSpiritwellTalent
+	end
+	AudioCues:FireValueGroup(pass.specSettings, pass.snapshotData, "surgeOfLightStacks", buff.isActive and buff.applications or 0, surgeOfLightCues)
 end
 
----Starts the buff paused when it was cast out of combat. The pause events only fire on a combat
----transition, so a cast that never crosses one would otherwise tick from the moment it lands.
+---Shows whether a buff is up. The variable itself draws nothing.
+---@param variable string
+---@param buff TRB.Classes.SnapshotBuff
+---@param lookup table
+---@param lookupLogic table
+---@param activeVars table?
+local function RefreshBuffFlag(variable, buff, lookup, lookupLogic, activeVars)
+	if not activeVars or activeVars[variable] then
+		lookup[variable], lookupLogic[variable] = "", buff.isActive == true
+	end
+end
+
+for _, spec in ipairs({ discipline, holy }) do
+	spec.validVariables["$surgeOfLight"] = function() return ActiveTracker().buffs.surgeOfLight.isActive end
+	spec.validVariables["$surgeOfLightStacksMax"] = true
+end
+
+
+-- Buffs of the class's own that several specializations share
+
+---Starts a buff paused if it was cast out of combat. The events that pause it only come with a change of combat.
 ---@param buff TRB.Classes.SnapshotBuff
 local function StartPausedIfOutOfCombat(buff)
 	if not TRB.Data.character.inCombat then
@@ -220,8 +477,39 @@ local function StartPausedIfOutOfCombat(buff)
 	end
 end
 
----@type TRB.Classes.Talents
-local talents
+---Sustained Potency holds Apotheosis and Voidform while the player is out of combat or not in control.
+---@param buff TRB.Classes.SnapshotBuff
+---@param event string
+---@return boolean wasHandled
+local function OnPauseEvent(buff, event)
+	if event == "PLAYER_CONTROL_LOST" or event == "PLAYER_REGEN_ENABLED" then
+		buff:EnterPauseMode()
+	elseif event == "PLAYER_CONTROL_GAINED" or event == "PLAYER_REGEN_DISABLED" then
+		buff:ExitPauseMode()
+	else
+		return false
+	end
+	return true
+end
+
+---@param buff TRB.Classes.SnapshotBuff
+---@param sustainedPotency TRB.Classes.SpellBase
+local function SetPauseLimit(buff, sustainedPotency)
+	buff:SetPauseMaxDuration(runtime.talents:IsTalentActive(sustainedPotency) and sustainedPotency.attributes.pauseDuration or nil)
+end
+
+---Starts Apotheosis or Voidform, which use up Sustained Potency's stacks for more time.
+---@param buffs table<string, TRB.Classes.SnapshotBuff>
+---@param key string
+---@param duration number
+---@param sustainedPotency TRB.Classes.SpellBase
+---@param currentTime number
+local function StartEmpowerment(buffs, key, duration, sustainedPotency, currentTime)
+	duration = duration + buffs.sustainedPotency.applications * sustainedPotency.attributes.durationMod
+	buffs.sustainedPotency:Reset()
+	buffs[key]:InitializeCustom(duration, currentTime)
+	StartPausedIfOutOfCombat(buffs[key])
+end
 
 ---Schedules the pulses Power Surge adds to a Halo. One pending across a death or a specialization change must not re-arm the tracked buffs.
 ---@param spells TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells
@@ -229,7 +517,7 @@ local talents
 local function SchedulePowerSurge(spells, pulse)
 	local deathCount, specId = Character:GetDeathCount(), TRB.Data.character.specId
 	C_Timer.After(0, function()
-		for i = 1, talents:IsTalentActive(spells.energyConservation) and 3 or 2 do
+		for i = 1, runtime.talents:IsTalentActive(spells.energyConservation) and 3 or 2 do
 			local delay = spells.powerSurge.tickRate * i
 			C_Timer.After(delay, function()
 				if TRB.Data.character.specId == specId and Character:GetDeathCount() == deathCount then
@@ -240,700 +528,945 @@ local function SchedulePowerSurge(spells, pulse)
 	end)
 end
 
-local thresholdBar = TRB.Classes.ThresholdBar:New()
-local thresholdState = TRB.Classes.ThresholdState:New()
-local thresholdData = TRB.Classes.ThresholdData:New()
-
-Global_TwintopResourceBar = {}
-
----@type table<string, TRB.Classes.SpecCache>
-local specCache = {
-	priest_discipline = TRB.Classes.SpecCache:New(),
-	priest_holy = TRB.Classes.SpecCache:New(),
-	priest_shadow = TRB.Classes.SpecCache:New()
-}
-TRB.Data.specCache = specCache
-
-local function FillSpecializationCache()
-	-- Discipline
-	specCache.priest_discipline.Global_TwintopResourceBar = {
-		resource = {
-			resource = 0,
-			casting = 0,
-		},
-		isPvp = false
-	}
-
-	specCache.priest_discipline.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 1,
-		maxResource = 100,
-		effects = {
-		},
-		items = {
-		}
-	}
-	
-	specCache.priest_discipline.spellsData.spells = TRB.Classes.Mainline.Priest.DisciplineSpells:New()
-	local spells = specCache.priest_discipline.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-
-	specCache.priest_discipline.snapshotData.attributes.manaRegen = 0
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.powerWordRadiance.id] = TRB.Classes.Snapshot:New(spells.powerWordRadiance)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.angelicFeather.id] = TRB.Classes.Snapshot:New(spells.angelicFeather)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.masterTheDarkness.id] = TRB.Classes.Snapshot:New(spells.masterTheDarkness)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.voidbinding.id] = TRB.Classes.Snapshot:New(spells.voidbinding)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.surgeOfLight.id] = TRB.Classes.Snapshot:New(spells.surgeOfLight)
-	-- The stack count is a secret in combat, so it is counted in Lua from SPELL_UPDATE_USES instead.
-	specCache.priest_discipline.snapshotData.snapshots[spells.surgeOfLight.id].buff:InitializeProcCharges()
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.harshDiscipline.id] = TRB.Classes.Snapshot:New(spells.harshDiscipline)
-	--[[---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.shadowCovenant.id] = TRB.Classes.Snapshot:New(spells.shadowCovenant)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_discipline.snapshotData.snapshots[spells.entropicRift.id] = TRB.Classes.Snapshot:New(spells.entropicRift, {
-		guid = nil,
-		totemId = nil
-	}, false, true)]]
-
-	specCache.priest_discipline.barTextVariables = {
-		icons = {},
-		values = {}
-	}
-
-	-- Holy
-	specCache.priest_holy.Global_TwintopResourceBar = {
-		resource = {
-			resource = 0,
-			casting = 0,
-		},
-		isPvp = false
-	}
-
-	specCache.priest_holy.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 2,
-		maxResource = 100,
-		effects = {
-		},
-		items = {
-		}
-	}
-
-	---@type TRB.Classes.Mainline.Priest.HolySpells
-	specCache.priest_holy.spellsData.spells = TRB.Classes.Mainline.Priest.HolySpells:New()
-	local spells = specCache.priest_holy.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-
-	specCache.priest_holy.snapshotData.attributes.manaRegen = 0
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.apotheosis.id] = TRB.Classes.Snapshot:New(spells.apotheosis, nil, "sometimes")
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.sustainedPotency.id] = TRB.Classes.Snapshot:New(spells.sustainedPotency)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.lightweaver.id] = TRB.Classes.Snapshot:New(spells.lightweaver)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.holyWordSerenity.id] = TRB.Classes.Snapshot:New(spells.holyWordSerenity)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.holyWordSanctify.id] = TRB.Classes.Snapshot:New(spells.holyWordSanctify)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.holyWordChastise.id] = TRB.Classes.Snapshot:New(spells.holyWordChastise)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.angelicFeather.id] = TRB.Classes.Snapshot:New(spells.angelicFeather)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.voidbinding.id] = TRB.Classes.Snapshot:New(spells.voidbinding)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.benediction.id] = TRB.Classes.Snapshot:New(spells.benediction)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.prayerOfMending.id] = TRB.Classes.Snapshot:New(spells.prayerOfMending)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.epiphany.id] = TRB.Classes.Snapshot:New(spells.epiphany)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_holy.snapshotData.snapshots[spells.surgeOfLight.id] = TRB.Classes.Snapshot:New(spells.surgeOfLight)
-	-- The stack count is a secret in combat, so it is counted in Lua from SPELL_UPDATE_USES instead.
-	specCache.priest_holy.snapshotData.snapshots[spells.surgeOfLight.id].buff:InitializeProcCharges()
-
-	-- Shadow
-	specCache.priest_shadow.Global_TwintopResourceBar = {
-		voidform = {
-		},
-		resource = {
-			resource = 0,
-			casting = 0,
-		},
-	}
-
-	specCache.priest_shadow.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 3,
-		maxResource = 100,
-		shadowWordMadnessThreshold = 50,
-		effects = {
-		},
-		items = {
-		}
-	}
-
-	---@type TRB.Classes.Mainline.Priest.ShadowSpells
-	specCache.priest_shadow.spellsData.spells = TRB.Classes.Mainline.Priest.ShadowSpells:New()
-	local spells = specCache.priest_shadow.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.voidform.id] = TRB.Classes.Snapshot:New(spells.voidform, nil, "sometimes")
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.mindDevourer.id] = TRB.Classes.Snapshot:New(spells.mindDevourer)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.mindFlayInsanity.id] = TRB.Classes.Snapshot:New(spells.mindFlayInsanity)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.screamsOfTheVoid.id] = TRB.Classes.Snapshot:New(spells.screamsOfTheVoid)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.entropicRift.id] = TRB.Classes.Snapshot:New(spells.entropicRift)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.sustainedPotency.id] = TRB.Classes.Snapshot:New(spells.sustainedPotency)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.resonantEnergy.id] = TRB.Classes.Snapshot:New(spells.resonantEnergy)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.voidVolley.id] = TRB.Classes.Snapshot:New(spells.voidVolley)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.angelicFeather.id] = TRB.Classes.Snapshot:New(spells.angelicFeather)
-	--[[
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.shatteredPsyche.id] = TRB.Classes.Snapshot:New(spells.shatteredPsyche)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.mindBlast.id] = TRB.Classes.Snapshot:New(spells.mindBlast)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.idolOfYoggSaron.id] = TRB.Classes.Snapshot:New(spells.idolOfYoggSaron)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.thingFromBeyond.id] = TRB.Classes.Snapshot:New(spells.thingFromBeyond)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.horrificVisions.id] = TRB.Classes.Snapshot:New(spells.horrificVisions)
-	---@type TRB.Classes.Snapshot
-	specCache.priest_shadow.snapshotData.snapshots[spells.powerSurge.id] = TRB.Classes.Snapshot:New(spells.powerSurge)]]
+---Ends a buff that an event says is gone.
+---@param buff TRB.Classes.SnapshotBuff
+local function EndBuff(buff)
+	buff:Reset()
+	-- Keeps the aura refresh from finding it again.
+	buff.isCustom = true
+	TRB.Data.lookupDirty = true
 end
 
-local function Setup_Discipline()
-	Character:FillSpecializationCacheSettings("priest", "discipline")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "priest_discipline" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Priest.BarGroupsFactory:CreateForSpec(1, UIParent)
+---Starts the charge counts over. A new recharge then starts with the next cast.
+---@param spells TRB.Classes.Mainline.Priest.HealerSpells|TRB.Classes.Mainline.Priest.ShadowSpells
+function runtime.OnSpecLoaded(spells)
+	local feather = ActiveTracker().recharges.angelicFeather
+	feather.cooldown:InitializeManualCharges(spells.angelicFeather.attributes.maxCharges)
+end
+
+---@param spellId integer?
+function runtime.OnSpellCastSucceeded(spellId)
+	local spells, tracker = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]], ActiveTracker()
+	if spellId == spells.angelicFeather.id then
+		tracker.recharges.angelicFeather.cooldown:SpendCharge(spells.angelicFeather.duration)
+	elseif spells.flashHeal ~= nil and spellId == spells.flashHeal.id then
+		tracker.buffs.surgeOfLight:ArmProcSpend(GetTime())
 	end
 end
 
-local function FillSpellData_Discipline()
-	Setup_Discipline()
-	---@type TRB.Classes.SpellsData
-	specCache.priest_discipline.spellsData:FillSpellData()
-	local spells = specCache.priest_discipline.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-
-	TRB.Classes.Mainline.Priest.DisciplineSpells.FillBarTextVariables(specCache.priest_discipline)
-end
-
-local function Setup_Holy()
-	Character:FillSpecializationCacheSettings("priest", "holy")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "priest_holy" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Priest.BarGroupsFactory:CreateForSpec(2, UIParent)
-	end
-end
-
-local function FillSpellData_Holy()
-	Setup_Holy()
-	specCache.priest_holy.spellsData:FillSpellData()
-	local spells = specCache.priest_holy.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-
-	-- Populate static spell references in the pre-allocated holyWordDefs table
-	holyWordDefsCache[1].spell = spells.holyWordSerenity
-	holyWordDefsCache[2].spell = spells.holyWordSanctify
-	holyWordDefsCache[3].spell = spells.holyWordChastise
-
-	TRB.Classes.Mainline.Priest.HolySpells.FillBarTextVariables(specCache.priest_holy)
-end
-
-local function Setup_Shadow()
-	Character:FillSpecializationCacheSettings("priest", "shadow")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "priest_shadow" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Priest.BarGroupsFactory:CreateForSpec(3, UIParent)
-	end
-end
-
-local function FillSpellData_Shadow()
-	Setup_Shadow()
-	specCache.priest_shadow.spellsData:FillSpellData()
-	local spells = specCache.priest_shadow.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-
-	TRB.Classes.Mainline.Priest.ShadowSpells.FillBarTextVariables(specCache.priest_shadow)
-end
-
-local function ConstructResourceBar(settings)
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-
-	-- Don't construct bars for disabled specs
-	if not TRB.Data.specSupported then
+function TRB.Functions.Class:ResetProcsOnDeath()
+	local tracker = ActiveTracker()
+	if tracker == nil then
 		return
 	end
-
-	-- Create thresholds on the BarNode (new system)
-	if barGroups and barGroups.primary then
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode then
-			primaryNode:ClearThresholds()
-			for _ = 1, #TRB.Data.cache.thresholdSpells do
-				local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
-				Threshold:ResetThresholdLine(thresholdFrame, settings, true)
-				primaryNode:RegisterThreshold(thresholdFrame)
-			end
-		end
-
-		Bar:ConstructBarGroups(settings, barGroups)
+	if tracker.buffs.surgeOfLight ~= nil then
+		ResetSurgeOfLight()
 	end
-
-	-- Power Words secondary bar (Discipline only)
-	if TRB.Data.character.specId == 1 and barGroups and barGroups.secondary then
-		local maxPowerWordNodes = TRB.Data.character.maxResource2 or 0
-
-		if maxPowerWordNodes == 0 then
-			barGroups.secondary:Hide()
-		else
-			barGroups.secondary:SetMaxNodes(maxPowerWordNodes)
-			Bar:ApplySecondaryBarGroupLayout(settings, barGroups, maxPowerWordNodes)
-			barGroups.secondary:Show()
-
-			for i = 1, maxPowerWordNodes do
-				local node = barGroups.secondary:GetNode(i)
-				if node then
-					node:SetTextures(
-						settings.textures.comboPointsBar,
-						settings.textures.comboPointsBorder,
-						settings.textures.comboPointsBackground
-					)
-					node:SetMinMax(0, 1)
-					node:SetBorderColor(settings.colors.comboPoints.border.color)
-					node:SetBackgroundColorFromString(settings.colors.comboPoints.background.color)
-					TRB.Functions.Color:ApplyFillColor(node, settings.colors.comboPoints.powerWordRadiance)
-					node:SetFrameLevel(TRB.Functions.Bar:GetBarFrameLevel("secondary"))
-				end
-			end
-		end
+	TRB.Data.snapshotData.attributes.shadowyInsightActive = false
+	if tracker == holyTracker then
+		holyBuffs.benediction:Reset()
+		holyBuffs.epiphany:Reset()
+		AudioCues:ResetLatch(TRB.Data.snapshotData, "benediction")
+		AudioCues:ResetLatch(TRB.Data.snapshotData, "epiphany")
 	end
-
-	-- Holy Words bar (Holy only)
-	if TRB.Data.character.specId == 2 and barGroups and barGroups.holyWords then
-		local maxHolyWordNodes = TRB.Data.character.maxResource2 or 0
-
-		if maxHolyWordNodes == 0 then
-			-- All Holy Word enables are unchecked — treat as visibility="never"
-			barGroups.holyWords:Hide()
-		else
-			barGroups.holyWords:SetMaxNodes(maxHolyWordNodes)
-			Bar:ApplyMultiNodeBarGroupLayout(settings, barGroups, "holyWords", barGroups.holyWords, settings.bars.holyWords, maxHolyWordNodes)
-			barGroups.holyWords:Show()
-
-			-- Build an ordered list of enabled node colors so each physical node gets its correct fill color
-			local hwColors = settings.colors.bars.holyWords
-			local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-			local orderedNodeColors = {}
-			if holyWordsBarTypeDef and hwColors then
-				local orderedKeys = holyWordsBarTypeDef:GetOrderedNodeKeys(hwColors)
-				for _, nodeKey in ipairs(orderedKeys) do
-					local nodeColorEntry = hwColors.nodeColors[nodeKey]
-					if nodeColorEntry and nodeColorEntry.enabled then
-						local hwDef = holyWordKeyToDef[nodeKey]
-						if hwDef and hwDef.spell and talents and talents:IsTalentActive(hwDef.spell) then
-							if nodeKey ~= "holyWordSanctify" or not talents:IsTalentActive(specCache.priest_holy.spellsData.spells--[[@as TRB.Classes.Mainline.Priest.HolySpells]].ultimateSerenity) then
-								local maxCharges = 1
-								if (nodeKey == "holyWordSerenity" or nodeKey == "holyWordSanctify") and talents:IsTalentActive(specCache.priest_holy.spellsData.spells--[[@as TRB.Classes.Mainline.Priest.HolySpells]].miracleWorker) then
-									maxCharges = 2
-								end
-								for _ = 1, maxCharges do
-									orderedNodeColors[#orderedNodeColors + 1] = nodeColorEntry.color
-								end
-							end
-						end
-					end
-				end
-			end
-
-			for i = 1, maxHolyWordNodes do
-				local node = barGroups.holyWords:GetNode(i)
-				if node then
-					node:SetTextures(
-						settings.textures.holyWordsBar,
-						settings.textures.holyWordsBorder,
-						settings.textures.holyWordsBackground
-					)
-					node:SetMinMax(0, 1)
-					node:SetBorderColor(hwColors.border.color)
-					node:SetBackgroundColorFromString(hwColors.background.color)
-					node:SetColor(orderedNodeColors[i] or hwColors.border.color)
-					node:SetFrameLevel(TRB.Functions.Bar:GetBarFrameLevel("holyWords"))
-				end
-			end
-
-			-- Eagerly build the node mapping so bar text anchors resolve before the first UpdateResourceBar tick
-			BuildHolyWordNodeMapping()
-		end
-	end
-
-	-- Lightweaver bar (Holy only)
-	if TRB.Data.character.specId == 2 and barGroups and barGroups.lightweaver then
-		local lightweaverColors = settings.colors and settings.colors.bars and settings.colors.bars.lightweaver
-		local maxLightweaverNodes = 4
-
-		for i = 1, maxLightweaverNodes do
-			local node = barGroups.lightweaver:GetNode(i)
-			if node then
-				node:SetMinMax(0, 1)
-				-- Per-node charge color (sameColor uses highest filled charge's color)
-				local chargeKey = nodeKeys.charge[i]
-				local nodeColor = lightweaverColors and lightweaverColors.nodeColors and lightweaverColors.nodeColors[chargeKey]
-				TRB.Functions.Color:ApplyFillColor(node, nodeColor)
-				node:SetFrameLevel(TRB.Functions.Bar:GetBarFrameLevel("lightweaver"))
-			end
-		end
-	end
-
-	TRB.Functions.Class:CheckCharacter()
-	-- Make sure bar visibility and bar text are updated immediately.
-	-- Bar:HideResourceBar()
-	TRB.Functions.Class:TriggerResourceBarUpdates()
 end
 
----Calculates the effective cooldown duration for a Holy Word spell, factoring in talent mods.
----@param holyWordSpell TRB.Classes.SpellBase # The Holy Word spell (holyWordSerenity, holyWordSanctify, or holyWordChastise)
----@return number # The effective cooldown duration in seconds
-local function CalculateHolyWordDuration(holyWordSpell)
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+
+-- Discipline: Power Word: Radiance, Harsh Discipline, and Void Shield
+
+-- The charge behind each of the bar's own bar text anchors.
+local radianceAnchors = { PowerWordRadiance1 = 1, PowerWordRadiance2 = 2 }
+
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells
+function discipline.OnSpecLoaded(spells)
+	ResetSurgeOfLight()
+	runtime.OnSpecLoaded(spells)
+	radiance.cooldown:InitializeManualCharges(runtime.talents:IsTalentActive(spells.lightsPromise) and 2 or 1)
+end
+
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells
+---@return integer
+function discipline.GetSecondaryMax(spells)
+	local talents = discipline.cache.talents
+	if not talents:IsTalentActive(spells.powerWordRadiance) or not TRB.Data.settings.priest.discipline.colors.comboPoints.powerWordRadiance.enabled then
+		return 0
+	end
+	return talents:IsTalentActive(spells.lightsPromise) and 2 or 1
+end
+
+---The bar's fill is Power Word: Radiance's color, so the shared build has no base color to work with.
+---@param settings table
+---@param group TRB.Classes.BarGroup
+function discipline.BuildSecondary(settings, group)
+	local maxCharges = TRB.Data.character.maxResource2 or 0
+	if maxCharges == 0 then
+		group:Hide()
+		return
+	end
+	group:SetMaxNodes(maxCharges)
+	Bar:ApplySecondaryBarGroupLayout(settings, TRB.Frames.barGroups, maxCharges)
+	group:Show()
+end
+
+---@param anchor string
+---@return Frame?, boolean?, boolean?
+function discipline.GetClassTextFrame(anchor)
+	local place = radianceAnchors[anchor]
+	if place ~= nil and place > discipline.GetSecondaryMax(discipline.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]) then
+		return nil, false, false
+	end
+end
+
+---@param pass TRB.Templates.BarPass
+function discipline.SeedClassColors(pass)
+	pass.colors.powerWordsBar.bar = pass.specSettings.colors.comboPoints.powerWordRadiance
+end
+
+---@param pass TRB.Templates.BarPass
+---@param node TRB.Classes.BarNode
+local function PaintRadiance(pass, node)
+	local colors = pass.colors.powerWordsBar
+	Bar:PaintNode(node, "powerWordsBar", colors.bar, colors.border, colors.background)
+end
+
+---@param pass TRB.Templates.BarPass
+function discipline.PaintSecondary(pass)
+	PaintCharges(pass, pass.barGroups.secondary, radiance.cooldown, nodeKeys.comboPoint, PaintRadiance)
+end
+
+---@param event trbSpellCastType
+---@param spellId integer?
+function discipline.OnSpellCast(event, spellId)
+	if event ~= "UNIT_SPELLCAST_SUCCEEDED" then
+		return
+	end
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	local attributes, castTime = TRB.Data.snapshotData.attributes, GetTime()
+	if spellId == spells.evangelism.id then
+		attributes.evangelismCastTime = castTime
+	elseif spellId == spells.powerWordRadiance.id then
+		if talents:IsTalentActive(spells.harshDiscipline) then
+			disciplineTracker.buffs.harshDiscipline:AddStackOrInitializeCustom(spells.harshDiscipline.duration, castTime, true)
+		end
+		-- Evangelism casts a Radiance of its own that costs no charge, and either cast can be reported first.
+		C_Timer.After(0, function()
+			-- After a specialization change nothing is spent: the count starts over when this one is loaded again.
+			if ActiveTracker() ~= disciplineTracker or (attributes.evangelismCastTime ~= nil and castTime - attributes.evangelismCastTime <= 0.5) then
+				return
+			end
+			local duration = spells.powerWordRadiance.duration
+			if talents:IsTalentActive(spells.brightPupil) then
+				duration = duration + spells.brightPupil.attributes.durationMod
+			end
+			radiance.cooldown:SpendCharge(HastenDuration(duration))
+		end)
+	end
+end
+
+discipline.events = healerEvents
+
+---Void Shield replaces Power Word: Shield while it is up. Its other events are Surge of Light's.
+---@param event string
+---@param spellId integer?
+---@param overrideSpellId integer?
+function discipline.OnEvent(event, spellId, overrideSpellId)
+	if event ~= "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
+		OnSurgeOfLightEvent(event, spellId)
+		return
+	end
+	local spells, buff = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]], disciplineTracker.buffs.masterTheDarkness
+	if spellId ~= spells.powerWordShield.id then
+		return
+	end
+	if overrideSpellId == spells.masterTheDarkness.id then
+		buff:AddTimeOrInitializeCustom(spells.masterTheDarkness.duration, GetTime())
+	else
+		EndBuff(buff)
+	end
+end
+
+---@param currentTime number
+function discipline.UpdateClassSnapshot(currentTime)
+	disciplineTracker.recharges.angelicFeather.cooldown:Refresh(true)
+	RefreshSurgeOfLight(disciplineTracker.buffs.surgeOfLight)
+	DetectVoidbinding(currentTime)
+	disciplineTracker.buffs.harshDiscipline:GetRemainingTime(currentTime)
+	disciplineTracker.buffs.masterTheDarkness:GetRemainingTime(currentTime)
+	radiance.cooldown:Refresh(true)
+	RefreshVoidbinding(disciplineTracker.buffs.voidbinding, currentTime)
+end
+
+discipline.UpdateClassAudio = FireSurgeOfLightCues
+
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function discipline.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
+	runtime.RefreshClassLookupData(lookup, lookupLogic, prevState)
+	RefreshBuffFlag("$surgeOfLight", disciplineTracker.buffs.surgeOfLight, lookup, lookupLogic, activeVars)
+	BarText:RefreshNumber("$surgeOfLightStacksMax", spells.surgeOfLight.maxStacks, lookup, lookupLogic, prevState, activeVars)
+	BarText:RefreshNumber("$harshDisciplineMaxStacks", spells.harshDiscipline.maxStacks, lookup, lookupLogic, prevState, activeVars)
+end
+discipline.validVariables["$harshDisciplineMaxStacks"] = true
+
+
+-- The Holy Words
+
+---@class TRB.Classes.Mainline.Priest.HolyWord
+---@field public key string # its spell field, and its node color's key
+---@field public recharge TRB.Classes.Mainline.Priest.Recharge
+---@field public endCapElement string # what Color Indicators call its End Cap
+---@field public anchors string[] # its bar text anchor per charge, normalized
+---@field public colors table # its own Color Indicator's colors, for the charge that is coming back
+---@field public maxCharges integer # with the current talents; 0 when it isn't talented
+---@field public firstNode integer? # nil while it isn't on the bar
+
+-- In the order of the bar's nodes until the user changes it.
+---@type TRB.Classes.Mainline.Priest.HolyWord[]
+local holyWords = {}
+
+---@type table<string, TRB.Classes.Mainline.Priest.HolyWord>
+local holyWordsByKey = {}
+
+-- The bar text anchors of charges the bar has no node for.
+---@type table<string, boolean>
+local hiddenAnchors = {}
+
+-- The last node of each Holy Word, which has an End Cap of its own.
+---@type integer[]
+local lastNodes = {}
+local holyWordNodeCount = 0
+
+-- Goes up whenever the Holy Words get other nodes.
+local holyWordMapVersion = 0
+
+-- Colors that indicators give the Holy Words bar, and the Lightweaver bar with its next empty node's background.
+local holyWordsColors, lightweaverColors = {}, {}
+
+for _, name in ipairs({ "Serenity", "Sanctify", "Chastise" }) do
+	local key = "holyWord" .. name
+	local word = {
+		key = key,
+		recharge = AddRecharge(holyTracker, key, true, { "hw" .. name, string.lower(name), key }, { "Time", "Charges" }),
+		endCapElement = "endCap" .. name,
+		anchors = { "HolyWord" .. name .. "1", "HolyWord" .. name .. "2" },
+		colors = {},
+		maxCharges = 0,
+	}
+	holyWords[#holyWords + 1], holyWordsByKey[key] = word, word
+	for _, anchor in ipairs(word.anchors) do
+		hiddenAnchors[anchor] = true
+	end
+end
+
+---How many charges a Holy Word has with the current talents; 0 when it isn't talented.
+---@param key string
+---@return integer
+local function GetHolyWordMaxCharges(key)
+	local spells, talents = holy.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], holy.cache.talents
+	if not talents:IsTalentActive(spells[key]) or (key == "holyWordSanctify" and talents:IsTalentActive(spells.ultimateSerenity)) then
+		return 0
+	end
+	return key ~= "holyWordChastise" and talents:IsTalentActive(spells.miracleWorker) and 2 or 1
+end
+
+local holyWordsBarType = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
+
+---Gives each Holy Word that is turned on and talented its nodes, in the user's order.
+---@return boolean isChanged
+local function MapHolyWords()
+	local colorSettings = TRB.Data.settings.priest.holy.colors.bars.holyWords
+	local nodeCount, isChanged = 0, false
+	for _, key in ipairs(holyWordsBarType:GetOrderedNodeKeys(colorSettings)) do
+		local word, maxCharges, firstNode = holyWordsByKey[key], GetHolyWordMaxCharges(key), nil
+		if maxCharges > 0 and colorSettings.nodeColors[key].enabled then
+			firstNode = nodeCount + 1
+			nodeCount = nodeCount + maxCharges
+		end
+		if word.maxCharges ~= maxCharges or word.firstNode ~= firstNode then
+			word.maxCharges, word.firstNode = maxCharges, firstNode
+			isChanged = true
+		end
+	end
+	if not isChanged then
+		return false
+	end
+	holyWordNodeCount, holyWordMapVersion = nodeCount, holyWordMapVersion + 1
+	wipe(lastNodes)
+	for _, word in ipairs(holyWords) do
+		for i, anchor in ipairs(word.anchors) do
+			hiddenAnchors[anchor] = word.firstNode == nil or i > word.maxCharges
+			if not hiddenAnchors[anchor] then
+				holy.anchorNodes[anchor].node = word.firstNode + i - 1
+			end
+		end
+		if word.firstNode ~= nil then
+			lastNodes[#lastNodes + 1] = word.firstNode + word.maxCharges - 1
+		end
+	end
+	table.sort(lastNodes)
+	return true
+end
+
+---Bar text is anchored to the Holy Words' nodes before the first bar update.
+function holy.OnBarsBuilding()
+	MapHolyWords()
+end
+
+function holy.CheckClassCharacter()
+	-- A specialization that is turned on after login has its bars already, so nothing is built then.
+	TRB.Frames.barGroups.holyWords.endCapSegmentEnds = lastNodes
+	if not MapHolyWords() then
+		return
+	end
+	-- A talent change lays nothing out by itself.
+	if holyWordNodeCount > 0 and holyWordNodeCount ~= TRB.Frames.barGroups.holyWords:GetNodeCount() then
+		runtime.LayOutBars()
+	end
+	BarText:CreateBarTextFrames()
+	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Data.lookupDirty = true
+end
+
+---@param barKey string
+---@return integer?
+function holy.GetBarNodeCount(barKey)
+	return barKey == "holyWords" and holyWordNodeCount or nil
+end
+
+---@param anchor string
+---@return Frame?, boolean?, boolean?
+function holy.GetClassTextFrame(anchor)
+	if hiddenAnchors[anchor] then
+		return nil, false, false
+	end
+end
+
+---How long a Holy Word takes to come back if it started now.
+---@param key string
+---@return number
+local function GetHolyWordDuration(key)
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], runtime.talents --[[@as TRB.Classes.Talents]]
 	-- Chastise declares a cooldown; the Holy Words with charges declare their recharge as a duration.
-	local duration = holyWordSpell.cooldown or holyWordSpell.duration
+	local duration = spells[key].cooldown or spells[key].duration
 	if talents:IsTalentActive(spells.holyCelerity) then
 		duration = duration + spells.holyCelerity.attributes.durationMod
 	end
 	if talents:IsTalentActive(spells.prophetsInsight) then
 		duration = duration + spells.prophetsInsight.attributes.durationMod
 	end
-
-	-- Voidbinding CDR: cooldowns recover cdrPercent faster (rate model, not flat reduction)
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	if snapshots[spells.voidbinding.id].buff.isActive then
-		duration = duration / (1 + spells.voidbinding.attributes.cdrPercent)
-	end
-
-	return duration
+	return HastenDuration(duration)
 end
 
----A Holy Word's custom threshold position: the recharging node's index within its run (nil with every charge
----up, which means the last node), seconds into the recharge, and the talent-adjusted cooldown.
----@param spellKey string # The Holy Word's spell key, which is also its node key
----@return integer?, number?, number?
-local function GetHolyWordRechargeState(spellKey)
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local spell = spells[spellKey]
-	local snapshot = spell and TRB.Data.snapshotData.snapshots[spell.id]
-	if snapshot == nil or talents == nil then
-		return nil, nil, nil
+---How much a cast takes off a Holy Word's recharge, with Apotheosis and Light of the Naaru.
+---@param reduction number
+---@return number
+local function GetHolyWordReduction(reduction)
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	local modifier = holyBuffs.apotheosis.isActive and spells.apotheosis.holyWordModifier or 1
+	if talents:IsTalentActive(spells.lightOfTheNaaru) then
+		modifier = modifier * (1 + spells.lightOfTheNaaru.holyWordModifier * talents.talents[spells.lightOfTheNaaru.id].currentRank)
 	end
-	local duration = CalculateHolyWordDuration(spell)
-	local cooldown = snapshot.cooldown
+	return modifier * reduction
+end
+
+---The Holy Word that a cast brings back sooner. Ultimate Serenity turns Sanctify's reductions into Serenity's.
+---@param spell TRB.Classes.Mainline.Priest.HolyWordSpell
+---@return TRB.Classes.Mainline.Priest.HolyWord? # nil when it isn't talented
+local function GetReducedHolyWord(spell)
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	local key = spell.holyWordKey
+	if key == "holyWordSanctify" and talents:IsTalentActive(spells.ultimateSerenity) then
+		key = "holyWordSerenity"
+	end
+	return talents:IsTalentActive(spells[key]) and holyWordsByKey[key] or nil
+end
+
+---@param spell TRB.Classes.Mainline.Priest.HolyWordSpell # the cast or talent that reduces it
+---@param factor number?
+local function ReduceHolyWord(spell, factor)
+	local word = GetReducedHolyWord(spell)
+	if word ~= nil then
+		word.recharge.cooldown:ReduceCooldown(GetHolyWordReduction(spell.holyWordReduction * (factor or 1)))
+	end
+end
+
+---Where a custom threshold line of a Holy Word goes: the node that recharges within its run, the seconds into the
+---recharge, and its length. Without a node it is the last one.
+---@param word TRB.Classes.Mainline.Priest.HolyWord
+---@return integer?, number?, number?
+local function GetHolyWordRecharge(word)
+	local cooldown, duration = word.recharge.cooldown, GetHolyWordDuration(word.key)
 	if cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
 		local remaining = cooldown.manualCooldownExpires - GetTime()
-		return (cooldown.manualCharges or 0) + 1, math.max(0, math.min(duration, duration - remaining)), duration
+		return cooldown.manualCharges + 1, math.max(0, math.min(duration, duration - remaining)), duration
 	end
 	return nil, duration, duration
 end
 
----Calculates the amount of CDR based on modifiers
----@param base number
----@return number
-local function CalculateHolyWordCooldown(base)
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local mod = 1
-
-	if snapshots[spells.apotheosis.id].buff.isActive then
-		mod = mod * spells.apotheosis--[[@as TRB.Classes.Mainline.Priest.HolyWordSpell]].holyWordModifier
-	end
-
-	if talents:IsTalentActive(spells.lightOfTheNaaru) then
-		mod = mod * (1 + (spells.lightOfTheNaaru--[[@as TRB.Classes.Mainline.Priest.HolyWordSpell]].holyWordModifier * talents.talents[spells.lightOfTheNaaru.id].currentRank))
-	end
-
-	return mod * (base)
-end
-
-local function CalculateResourceGain(resource)
-	local modifier = 1.0
-
-	return resource * modifier
-end
-
-
----Is Surge of Light usable for a Holy Word cooldown reduction right now? The grace covers the frame
----batch where the spend event lands ahead of the cast that consumed it.
----@param snapshotData TRB.Classes.SnapshotData
----@param spells TRB.Classes.Mainline.Priest.HolySpells
----@return boolean
-local function SurgeOfLightUsable(snapshotData, spells)
-	return snapshotData.snapshots[spells.surgeOfLight.id].buff.isActive == true
-		or snapshotData.attributes.surgeOfLightActiveGrace == true
-end
-
----Did the cast that just landed actually have Surge of Light behind it? A hard cast needs it at both
----ends; an instant fires no START, leaving the reading nil, and there the live value is the whole story.
----@param snapshotData TRB.Classes.SnapshotData
----@param spells TRB.Classes.Mainline.Priest.HolySpells
----@return boolean
-local function SurgeOfLightEmpoweredCast(snapshotData, spells)
-	if snapshotData.attributes.surgeOfLightAtCastStart == false then
-		return false
-	end
-	return SurgeOfLightUsable(snapshotData, spells)
-end
-
----Returns true if the player is currently inside an active M+ dungeon in the Voidbinding key range (2-11).
----@return boolean
-local function IsInVoidbindingKeyRange()
-	if C_ChallengeMode.GetActiveChallengeMapID() == nil then
-		return false
-	end
-	local activeKeystoneLevel = C_ChallengeMode.GetActiveKeystoneInfo()
-	return activeKeystoneLevel ~= nil and activeKeystoneLevel >= 2 and activeKeystoneLevel <= 11
-end
-
--- A key's level never changes mid-key, so the keystone is re-read once a second.
-local VOIDBINDING_KEY_CHECK_INTERVAL = 1
-local inVoidbindingKeyRange = false
-local nextVoidbindingKeyCheckAt = 0
-
----Applies or reverses Voidbinding CDR on a single manual-tracked cooldown.
----@param cooldown TRB.Classes.SnapshotCooldown
----@param cdrPercent number # e.g. 0.3 for 30% CDR
----@param apply boolean # true = apply CDR (gain), false = reverse CDR (loss)
-local function AdjustCooldownForVoidbinding(cooldown, cdrPercent, apply)
-	if not cooldown.onCooldown or cooldown.manualCooldownExpires == nil then
-		return
-	end
-	local now = GetTime()
-	local remaining = cooldown.manualCooldownExpires - now
-	if remaining <= 0 then
-		return
-	end
-	-- CDR recovery rate: cooldowns tick (1+cdr) times faster while it holds, normal speed once it drops.
-	local factor = apply and (1 / (1 + cdrPercent)) or (1 + cdrPercent)
-	cooldown.manualCooldownExpires = now + remaining * factor
-	-- The duration fields feed bar progress and every later charge, so they scale with the expiry.
-	if cooldown.manualCooldownDuration ~= nil then
-		cooldown.manualCooldownDuration = cooldown.manualCooldownDuration * factor
-	end
-	if cooldown.manualRechargeDuration ~= nil then
-		cooldown.manualRechargeDuration = cooldown.manualRechargeDuration * factor
-	end
-end
-
----Applies or reverses Voidbinding CDR on all affected cooldowns for the current spec.
----@param apply boolean # true = gained Voidbinding, false = lost Voidbinding
-local function ApplyVoidbindingCDR(apply)
-	local spells = TRB.Data.spellsData.spells
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local cdrPercent = spells.voidbinding.attributes.cdrPercent
-	local specId = TRB.Data.character.specId
-
-	if specId == 1 then
-		---@cast spells TRB.Classes.Mainline.Priest.DisciplineSpells
-		AdjustCooldownForVoidbinding(snapshots[spells.powerWordRadiance.id].cooldown, cdrPercent, apply)
-	elseif specId == 2 then
-		---@cast spells TRB.Classes.Mainline.Priest.HolySpells
-		AdjustCooldownForVoidbinding(snapshots[spells.holyWordSerenity.id].cooldown, cdrPercent, apply)
-		AdjustCooldownForVoidbinding(snapshots[spells.holyWordSanctify.id].cooldown, cdrPercent, apply)
-		AdjustCooldownForVoidbinding(snapshots[spells.holyWordChastise.id].cooldown, cdrPercent, apply)
-		AdjustCooldownForVoidbinding(snapshots[spells.prayerOfMending.id].cooldown, cdrPercent, apply)
-	end
-end
-
----Calculates the predicted actual remaining time for a cooldown, accounting for
----Voidbinding CDR expiring mid-cooldown.
----@param cooldownRemaining number # Current remaining time (already CDR'd if VB active)
----@param voidbindingRemaining number # Remaining Voidbinding buff time (0 if inactive)
----@param cdrPercent number # e.g. 0.3 for 30% CDR
----@return number # Predicted wall-clock remaining time
-local function CalculatePredictedCooldownRemaining(cooldownRemaining, voidbindingRemaining, cdrPercent)
-	if voidbindingRemaining <= 0 or cooldownRemaining <= 0 then
-		return cooldownRemaining
-	end
-
-	if voidbindingRemaining >= cooldownRemaining then
-		-- Entire cooldown benefits from CDR, already reflected in remaining
-		return cooldownRemaining
-	end
-
-	-- CDR expires mid-cooldown: portion after VB drops runs at normal speed
-	-- cooldownRemaining is the CDR'd total, VB covers the first voidbindingRemaining seconds (real time)
-	-- After VB drops, the leftover CDR'd time must be stretched back to normal rate
-	local afterVoidbinding = cooldownRemaining - voidbindingRemaining
-	return voidbindingRemaining + afterVoidbinding * (1 + cdrPercent)
-end
-
----Dumps the manual charge tracker's live state for each Holy Word. Nothing can verify these values
----against the game in combat, so the comparison has to be made by eye against the action bars.
-function TRB.Functions.Class:PrintHolyWordDiagnostics()
-	if TRB.Data.character.specId ~= 2 then
-		print("|cFFFF8800TRB Holy Words:|r Holy specialization only.")
-		return
-	end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local currentTime = GetTime()
-
-	local function Seconds(value)
-		return value and string.format("%.2fs", value) or "none"
-	end
-
-	print("|cFF00FF00TRB Holy Words:|r manual charge tracker state")
-	for _, key in ipairs({ "holyWordSerenity", "holyWordSanctify", "holyWordChastise" }) do
-		local spell = spells[key]
-		local cooldown = snapshots[spell.id].cooldown
-		local remaining = cooldown.manualCooldownExpires and (cooldown.manualCooldownExpires - currentTime)
-		print(string.format("  %s: %d/%d charges | remaining %s | timer %s | recharge %s | expected %s",
-			spell.name or key,
-			cooldown.manualCharges or 0,
-			cooldown.manualMaxCharges or 0,
-			Seconds(remaining),
-			Seconds(cooldown.manualCooldownDuration),
-			Seconds(cooldown.manualRechargeDuration),
-			Seconds(CalculateHolyWordDuration(spell))))
-	end
-
-	print(string.format("  Apotheosis %s | Voidbinding %s | Surge of Light %d",
-		snapshots[spells.apotheosis.id].buff.isActive and "up" or "down",
-		snapshots[spells.voidbinding.id].buff.isActive and "up" or "down",
-		snapshots[spells.surgeOfLight.id].buff.applications or 0))
-end
-
----Prayer of Mending's charges before Epiphany's extra one.
+---Packs the charges of the Holy Words drawn into one number, so any node changing state changes it.
 ---@return integer
-local function GetPrayerOfMendingMaxCharges()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local maxCharges = spells.prayerOfMending.attributes.maxCharges
-	if specCache.priest_holy.talents:IsTalentActive(spells.guidingLight) then
-		maxCharges = maxCharges + spells.guidingLight.attributes.maxChargesMod
+local function GetHolyWordsState()
+	local state = 0
+	for i = 1, #holyWords do
+		local word = holyWords[i]
+		if word.firstNode ~= nil then
+			local cooldown = word.recharge.cooldown
+			local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
+			state = state * 128 + cooldown.manualCharges * 16 + cooldown.manualMaxCharges * 2 + (isRecharging and 1 or 0)
+		end
 	end
-	return maxCharges
+	return state
+end
+
+---@param pass TRB.Templates.BarPass
+---@param group TRB.Classes.BarGroup
+function holy.barPainters.holyWords(pass, group)
+	local isHeld = Bar:IsGroupHeld(group, holyWordNodeCount, GetHolyWordsState(), holyWordMapVersion)
+	local ownColors = pass.specSettings.colors.bars.holyWords
+	for i = 1, #holyWords do
+		local word = holyWords[i]
+		local cooldown, firstNode = word.recharge.cooldown, word.firstNode
+		if firstNode ~= nil then
+			local charges = cooldown.manualCharges
+			local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
+			if isHeld then
+				if isRecharging then
+					local index = firstNode + charges
+					Bar:SetHeldNodeValue(pass.settings, nodeKeys.comboPoint[index], group:GetNode(index), cooldown:GetManualCooldownProgress(pass.currentTime), 1)
+				end
+			else
+				for place = 1, word.maxCharges do
+					local index = firstNode + place - 1
+					local node = group:GetNode(index) --[[@as TRB.Classes.BarNode]]
+					local value = place <= charges and 1 or 0
+					local fill = holyWordsColors.bar or ownColors.nodeColors[word.key].color
+					local border = holyWordsColors.border or ownColors.border.color
+					local background = holyWordsColors.background or ownColors.background.color
+					if place == charges + 1 then
+						if isRecharging then
+							value = cooldown:GetManualCooldownProgress(pass.currentTime)
+						end
+						fill, border, background = word.colors.bar or fill, word.colors.border or border, word.colors.background or background
+					end
+					Bar:SetBarNodeValue(pass.settings, nodeKeys.comboPoint[index], node, value, 1)
+					Bar:PaintNode(node, "holyWordsBar", fill, border, background, word.endCapElement, holyWordsColors[word.endCapElement])
+				end
+			end
+		end
+	end
+	if not isHeld then
+		Bar:HoldGroup(group, holyWordNodeCount, GetHolyWordsState(), holyWordMapVersion)
+	end
+end
+
+---@param pass TRB.Templates.BarPass
+---@param group TRB.Classes.BarGroup
+function holy.barPainters.lightweaver(pass, group)
+	local spells = pass.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	local stacks, max = holyBuffs.lightweaver.applications, group.maxNodes
+	if Bar:IsGroupHeld(group, max, stacks) or not runtime.talents:IsTalentActive(spells.lightweaver) then
+		return
+	end
+	local ownColors = pass.specSettings.colors.bars.lightweaver
+	for place = 1, max do
+		local node = group:GetNode(place) --[[@as TRB.Classes.BarNode]]
+		-- One color for all goes by the stacks.
+		local colorPlace = ownColors.sameColor and place <= stacks and stacks or place
+		local background = lightweaverColors.background or ownColors.background.color
+		if place == stacks + 1 and lightweaverColors.nextNodeBackground ~= nil then
+			background = lightweaverColors.nextNodeBackground
+		end
+		Bar:SetBarNodeValue(pass.settings, nodeKeys.lightweaver[place], node, place <= stacks and 1 or 0, 1)
+		Bar:PaintNode(node, "lightweaverBar", lightweaverColors.bar or ownColors.nodeColors[nodeKeys.charge[colorPlace]],
+			lightweaverColors.border or ownColors.border.color, background)
+	end
+	Bar:HoldGroup(group, max, stacks)
+end
+
+---Works out what indicators color on the Holy Words and Lightweaver bars. Some color a single node, which the shared
+---resolver can't, so both bars are left out of the pass's color targets.
+---@param pass TRB.Templates.BarPass
+function holy.SeedClassColors(pass)
+	wipe(holyWordsColors)
+	wipe(lightweaverColors)
+	for _, word in ipairs(holyWords) do
+		wipe(word.colors)
+	end
+	local shared = pass.specSettings.colors.shared
+	-- The highest priority writes last.
+	for i = #shared.nodeOrder, 1, -1 do
+		local key = shared.nodeOrder[i]
+		local indicator = shared.indicatorColors[key]
+		if indicator and indicator.enabled and indicator.targets and Color:IsIndicatorMet(pass.conditions, key, indicator, pass.gateState.unavailable) then
+			local builtInKey = indicator.copyOf or key
+			local word = holyWordsByKey[builtInKey]
+			for element, isTargeted in pairs(indicator.targets.holyWordsBar or {}) do
+				if isTargeted then
+					-- A Holy Word's own indicator colors the charge that is coming back, except for End Caps.
+					local colors = word ~= nil and string.sub(element, 1, 6) ~= "endCap" and word.colors or holyWordsColors
+					colors[element] = element == "bar" and indicator or indicator.color
+				end
+			end
+			for element, isTargeted in pairs(indicator.targets.lightweaverBar or {}) do
+				if isTargeted then
+					-- Benediction's background shows where the next stack goes.
+					local place = builtInKey == "benediction" and element == "background" and "nextNodeBackground" or element
+					lightweaverColors[place] = element == "bar" and indicator or indicator.color
+				end
+			end
+		end
+	end
+	Color:SetResolvedEndCap("lightweaverBar", lightweaverColors.endCap)
+end
+
+-- The casts whose end the Holy Word indicators look ahead to.
+local reducingCasts = { "flashHeal", "benediction", "prayerOfHealing", "smite", "holyFire" }
+
+---The Holy Word that the cast under way will bring back by the time it ends.
+---@param pass TRB.Templates.BarPass
+---@return TRB.Classes.Mainline.Priest.HolyWord?
+local function GetCompletedHolyWord(pass)
+	local casting = pass.snapshotData.casting
+	if casting.spellKey == nil then
+		return nil
+	end
+	local spells, talents = pass.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	local spell = spells[casting.spellKey]
+	local word, reduction = GetReducedHolyWord(spell), spell.holyWordReduction
+	if word == nil then
+		return nil
+	end
+	-- NOTE: This is to handle the bug of always getting Energy Cycle CDR.
+	if spell == spells.benediction and talents:IsTalentActive(spells.energyCycle) and talents:IsTalentActive(spells.ultimateSerenity) then
+		reduction = reduction + spells.energyCycle.holyWordReduction
+	end
+	local remaining = word.recharge.cooldown:GetRemainingTime(pass.currentTime)
+	return remaining - GetHolyWordReduction(reduction) - (casting.endTime - pass.currentTime) <= 0 and word or nil
+end
+
+---@param pass TRB.Templates.BarPass
+function holy.UpdateClassConditions(pass)
+	local completed = GetCompletedHolyWord(pass)
+	for i = 1, #holyWords do
+		pass.conditions[holyWords[i].key] = holyWords[i] == completed
+	end
+end
+
+
+-- Prayer of Mending. The game's count is secret in combat, but the flag that it is recharging isn't.
+
+-- When the game's count is next read; a read in the same moment as a cast can still show the charge it spent.
+---@type number?
+local mendingSettleAt = nil
+
+---Prayer of Mending's charges without Epiphany's extra one.
+---@return integer
+local function GetMendingMaxCharges()
+	local spells = holy.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	return spells.prayerOfMending.attributes.maxCharges
+		+ (holy.cache.talents:IsTalentActive(spells.guidingLight) and spells.guidingLight.attributes.maxChargesMod or 0)
 end
 
 ---Prayer of Mending's recharge. Haste is secret, so the GCD's share of its unhasted 1.5 seconds stands in for it.
 ---@return number
-local function CalculatePrayerOfMendingRecharge()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+local function GetMendingDuration()
+	local spells = holy.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
 	local duration = spells.prayerOfMending.duration
-	if specCache.priest_holy.talents:IsTalentActive(spells.wasteNoTime) then
+	if holy.cache.talents:IsTalentActive(spells.wasteNoTime) then
 		duration = duration + spells.wasteNoTime.attributes.durationMod
 	end
-	duration = duration * (Character:GetCurrentGCDTime(true) / 1.5)
-
-	-- Voidbinding CDR: cooldowns recover cdrPercent faster (rate model, not flat reduction)
-	if TRB.Data.snapshotData.snapshots[spells.voidbinding.id].buff.isActive then
-		duration = duration / (1 + spells.voidbinding.attributes.cdrPercent)
-	end
-
-	return duration
+	return HastenDuration(duration * (Character:GetCurrentGCDTime(true) / 1.5))
 end
 
----Prayer of Mending's charges as the game reports them, without Epiphany's extra one. A secret count leaves
----only the never-secret recharging flag, which the game reports above one charge.
----@param maxCharges integer # Without Epiphany's
----@return integer? # nil when the game can't say
-local function ReadPrayerOfMendingCharges(maxCharges)
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+---Prayer of Mending's charges as the game reports them, without Epiphany's extra one. A secret count leaves only the
+---recharging flag, which the game reports above one charge.
+---@param maxCharges integer # without Epiphany's
+---@return integer? charges # nil when the game can't say
+---@return boolean isRecharging
+local function ReadMendingCharges(maxCharges)
+	local spells = holy.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
 	local info = C_Spell.GetSpellCharges(spells.prayerOfMending.id)
 	if info == nil then
-		return nil
+		return nil, false
 	end
 	if not issecretvalue(info.currentCharges) then
 		-- Epiphany raises the count and the maximum together.
 		local charges = info.currentCharges - math.max(0, info.maxCharges - maxCharges)
-		return math.max(0, math.min(maxCharges, charges))
+		return math.max(0, math.min(maxCharges, charges)), info["isActive"] == true
 	end
-	if maxCharges > 1 and info["isActive"] == false then
-		return maxCharges
-	end
-	return nil
+	return maxCharges > 1 and info["isActive"] == false and maxCharges or nil, info["isActive"] == true
 end
 
----The count to start Prayer of Mending's hand count from. A secret count that reads as recharging above one
----charge is at least one short of full, so it starts there.
----@param maxCharges integer # Without Epiphany's
----@return integer? # nil to let the count start full
-local function SeedPrayerOfMendingCharges(maxCharges)
-	local charges = ReadPrayerOfMendingCharges(maxCharges)
-	if charges ~= nil or maxCharges <= 1 then
-		return charges
+---Starts Prayer of Mending's count over.
+local function StartMendingCount()
+	local maxCharges = GetMendingMaxCharges()
+	local charges, isRecharging = ReadMendingCharges(maxCharges)
+	if charges == nil and maxCharges > 1 and isRecharging then
+		-- At least one charge is missing.
+		charges = maxCharges - 1
 	end
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local info = C_Spell.GetSpellCharges(spells.prayerOfMending.id)
-	if info ~= nil and info["isActive"] == true then
-		return maxCharges - 1
-	end
-	return nil
+	mending.cooldown:InitializeManualCharges(maxCharges, charges)
 end
 
--- When the game's count is next read; a read in the same moment as a cast can still show the charge it spent.
-local prayerOfMendingSettleAt = nil
-
----Raises Prayer of Mending's hand count to the game's when a charge event shows more.
-local function SyncPrayerOfMendingCharges()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local cooldown = TRB.Data.snapshotData.snapshots[spells.prayerOfMending.id].cooldown
+---Raises Prayer of Mending's count to the game's when a charge event shows more. It is never lowered: a charge the
+---count returned early is right again once the game's own lands.
+local function SyncMendingCharges()
+	local cooldown = mending.cooldown
 	cooldown:SettleExpiredCharges()
-	local charges = ReadPrayerOfMendingCharges(cooldown.manualMaxCharges)
-	-- Only ever raised: a charge the tracker returned early is right again once the game's own lands.
+	local charges = ReadMendingCharges(cooldown.manualMaxCharges)
 	if charges == nil or charges <= cooldown.manualCharges then
 		return
 	end
-
-	local recharge = CalculatePrayerOfMendingRecharge()
+	local duration = GetMendingDuration()
 	while cooldown.manualCharges < charges do
-		cooldown:GainCharge(recharge)
+		cooldown:GainCharge(duration)
 	end
 	TRB.Data.lookupDirty = true
 end
 
----Dumps the Prayer of Mending tracker's state beside the game's own charge read, whose count is plain out of combat.
+---Reads the game's count once it has settled after a cast or a charge event.
+local function ScheduleMendingSync()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	mendingSettleAt = GetTime() + spells.prayerOfMending.attributes.chargeSettleDelay
+end
+
+-- The action button counts Epiphany's extra charge in both numbers, so bar text does too.
+function mending.GetBonusCharges()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	return holyBuffs.epiphany.isActive and spells.epiphany.attributes.maxChargesMod or 0
+end
+
+
+-- Holy's casts and procs
+
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+function holy.OnSpecLoaded(spells)
+	ResetSurgeOfLight()
+	runtime.OnSpecLoaded(spells)
+	for _, word in ipairs(holyWords) do
+		local hasTwoCharges = word.key ~= "holyWordChastise" and runtime.talents:IsTalentActive(spells.miracleWorker)
+		word.recharge.cooldown:InitializeManualCharges(hasTwoCharges and 2 or 1)
+	end
+	StartMendingCount()
+	SetPauseLimit(holyBuffs.apotheosis, spells.sustainedPotency)
+
+	holyWordsBarType.getNodeCountForKey = GetHolyWordMaxCharges
+	-- Custom threshold lines measure seconds into the recharging Holy Word.
+	for _, nodeConfig in ipairs(holyWordsBarType.nodeColors) do
+		nodeConfig.thresholdRechargeFunc = function()
+			return GetHolyWordRecharge(holyWordsByKey[nodeConfig.key])
+		end
+	end
+end
+
+---What Halo and each pulse Power Surge adds to it give: Sustained Potency, or a longer Apotheosis, and a sooner Holy Word.
+---@param castTime number
+local function ApplyHalo(castTime)
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	if talents:IsTalentActive(spells.sustainedPotency) then
+		if holyBuffs.apotheosis.isActive then
+			holyBuffs.apotheosis:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
+		else
+			holyBuffs.sustainedPotency:AddStackOrInitializeCustom(spells.sustainedPotency.duration, castTime, true)
+		end
+	end
+	if talents:IsTalentActive(spells.voiceOfHarmony) then
+		ReduceHolyWord(spells.halo)
+	end
+end
+
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param currentTime number
+local function CastApotheosis(spells, currentTime)
+	local duration = spells.apotheosis.duration
+	if runtime.talents:IsTalentActive(spells.eternalSanctity) then
+		duration = duration + spells.eternalSanctity.attributes.durationMod
+	end
+	StartEmpowerment(holyBuffs, "apotheosis", duration, spells.sustainedPotency, currentTime)
+	for _, word in ipairs(holyWords) do
+		local cooldown = word.recharge.cooldown
+		-- The free charge keeps the running timer's progress. Settling first keeps a charge that was already due.
+		cooldown:SettleExpiredCharges()
+		cooldown:GainCharge(cooldown:GetRemainingTime(currentTime), GetHolyWordDuration(word.key))
+	end
+end
+
+---Brings Holy Words back sooner, and counts Lightweaver, for a spell that heals or deals damage.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param spellId integer?
+---@param currentTime number
+local function CastSupportSpell(spells, spellId, currentTime)
+	local talents = runtime.talents --[[@as TRB.Classes.Talents]]
+	local hasEnergyCycle, hasVoiceOfHarmony = talents:IsTalentActive(spells.energyCycle), talents:IsTalentActive(spells.voiceOfHarmony)
+	local hasUltimateSerenity, hasLightweaver = talents:IsTalentActive(spells.ultimateSerenity), talents:IsTalentActive(spells.lightweaver)
+	if spellId == spells.flashHeal.id or spellId == spells.benediction.id then
+		local isFlashHeal = spellId == spells.flashHeal.id
+		-- NOTE: This is a bug. Benediction gets Energy Cycle's reduction without Surge of Light, but only with Ultimate Serenity.
+		if hasEnergyCycle and ((isFlashHeal and WasCastWithSurgeOfLight()) or (not isFlashHeal and hasUltimateSerenity)) then
+			ReduceHolyWord(spells.energyCycle)
+		end
+		if hasLightweaver then
+			holyBuffs.lightweaver:AddStackOrInitializeCustom(spells.lightweaver.duration, currentTime, true, 1)
+		end
+		ReduceHolyWord(isFlashHeal and spells.flashHeal or spells.benediction)
+	elseif spellId == spells.prayerOfHealing.id then
+		if hasEnergyCycle and talents:IsTalentActive(spells.spiritwell) and WasCastWithSurgeOfLight() then
+			-- NOTE: This is a bug. We gain 6sec CDR from Spiritwell + Ultimate Serenity, but it should only be 4sec.
+			ReduceHolyWord(spells.energyCycle, hasUltimateSerenity and 1.5 or 1)
+		end
+		if hasLightweaver then
+			holyBuffs.lightweaver:RemoveStack()
+		end
+		ReduceHolyWord(spells.prayerOfHealing)
+	elseif spellId == spells.smite.id then
+		ReduceHolyWord(spells.smite)
+	elseif spellId == spells.holyNova.id then
+		ReduceHolyWord(spells.holyNova)
+	elseif spellId == spells.holyFire.id and hasVoiceOfHarmony then
+		ReduceHolyWord(spells.holyFire)
+	elseif spellId == spells.prayerOfMending.id and hasVoiceOfHarmony then
+		ReduceHolyWord(spells.prayerOfMending)
+	elseif spellId == spells.halo.id and hasVoiceOfHarmony and not talents:IsTalentActive(spells.powerSurge) then
+		-- With Power Surge, each of Halo's pulses does this instead.
+		ReduceHolyWord(spells.halo)
+	end
+end
+
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param spellId integer?
+local function OnHolyCastSucceeded(spells, spellId)
+	local currentTime, talents = GetTime(), runtime.talents --[[@as TRB.Classes.Talents]]
+	if spellId == spells.halo.id then
+		if talents:IsTalentActive(spells.manifestedPower) and talents:IsTalentActive(spells.powerSurge) then
+			ApplyHalo(currentTime)
+			SchedulePowerSurge(spells, function()
+				ApplyHalo(currentTime)
+			end)
+		end
+	elseif spellId == spells.apotheosis.id then
+		CastApotheosis(spells, currentTime)
+	elseif spellId == spells.prayerOfMending.id then
+		-- A cast under Epiphany costs no charge, and its glow hides only after this event.
+		if not holyBuffs.epiphany.isActive then
+			mending.cooldown:SpendCharge(GetMendingDuration())
+		end
+		ScheduleMendingSync()
+	else
+		for _, word in ipairs(holyWords) do
+			if spellId == spells[word.key].id then
+				word.recharge.cooldown:SpendCharge(GetHolyWordDuration(word.key))
+			end
+		end
+	end
+	CastSupportSpell(spells, spellId, currentTime)
+end
+
+---@param event trbSpellCastType
+---@param spellId integer?
+function holy.OnSpellCast(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
+		if event == "UNIT_SPELLCAST_START" then
+			hadSurgeAtCastStart = IsSurgeOfLightUsable()
+		end
+		for _, key in ipairs(reducingCasts) do
+			if spellId == spells[key].id and (key ~= "holyFire" or runtime.talents:IsTalentActive(spells.voiceOfHarmony)) then
+				TRB.Data.snapshotData.casting.spellKey = key
+			end
+		end
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+		OnHolyCastSucceeded(spells, spellId)
+		hadSurgeAtCastStart = nil
+	elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+		-- The next instant has no start that would overwrite a no.
+		hadSurgeAtCastStart = nil
+	end
+end
+
+---Starts Epiphany again. Its time runs from its last proc.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+local function StartEpiphany(spells)
+	holyBuffs.epiphany:InitializeCustom(spells.epiphany.duration, GetTime())
+	TRB.Data.lookupDirty = true
+end
+
+---Epiphany follows Prayer of Mending's glow, the only sign of it in combat.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param isShown boolean
+local function OnMendingGlow(spells, isShown)
+	if not isShown then
+		EndBuff(holyBuffs.epiphany)
+		AudioCues:ResetLatch(TRB.Data.snapshotData, "epiphany")
+	elseif runtime.talents:IsTalentActive(spells.epiphany) then
+		StartEpiphany(spells)
+		AudioCues:FireOnEvent(TRB.Data.settings.priest.holy, TRB.Data.snapshotData, "epiphany")
+	end
+	TRB.Data.lookupDirty = true
+	TRB.Functions.Class:TriggerResourceBarUpdates()
+end
+
+---Benediction replaces Flash Heal while it is up.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+---@param overrideSpellId integer?
+local function OnFlashHealReplaced(spells, overrideSpellId)
+	if overrideSpellId == spells.benediction.id then
+		holyBuffs.benediction:AddTimeOrInitializeCustom(spells.benediction.duration, GetTime())
+		AudioCues:FireOnEvent(TRB.Data.settings.priest.holy, TRB.Data.snapshotData, "benediction")
+	else
+		EndBuff(holyBuffs.benediction)
+		AudioCues:ResetLatch(TRB.Data.snapshotData, "benediction")
+	end
+end
+
+holy.events = {
+	"SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE", "SPELL_UPDATE_USES", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED",
+	"SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE",
+	"PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+}
+
+---@param event string
+---@param spellId integer?
+---@param overrideSpellId integer?
+function holy.OnEvent(event, spellId, overrideSpellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	-- First because it comes far more often than the rest.
+	if event == "SPELL_UPDATE_COOLDOWN" then
+		-- A second Epiphany shows no new glow but names the buff here. So does its end, just as its glow hides.
+		if spellId == spells.epiphany.id and holyBuffs.epiphany.isActive then
+			StartEpiphany(spells)
+		end
+	elseif event == "SPELL_UPDATE_CHARGES" then
+		ScheduleMendingSync()
+	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+		if spellId == spells.prayerOfMending.id then
+			OnMendingGlow(spells, event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+		end
+	elseif event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
+		if spellId == spells.flashHeal.id then
+			OnFlashHealReplaced(spells, overrideSpellId)
+		end
+	elseif not OnPauseEvent(holyBuffs.apotheosis, event) then
+		OnSurgeOfLightEvent(event, spellId)
+	end
+end
+
+---Advances a proc that an event started, and lets its cue play again once it has run out.
+---@param key string # its spell field, and its cue
+---@param currentTime number
+local function RefreshProc(key, currentTime)
+	if HasRunOut(holyBuffs[key], currentTime) then
+		AudioCues:ResetLatch(TRB.Data.snapshotData, key)
+	end
+end
+
+---@param currentTime number
+function holy.UpdateClassSnapshot(currentTime)
+	holyTracker.recharges.angelicFeather.cooldown:Refresh(true)
+	RefreshSurgeOfLight(holyBuffs.surgeOfLight)
+	DetectVoidbinding(currentTime)
+	holyBuffs.apotheosis:GetRemainingTime(currentTime)
+	holyBuffs.sustainedPotency:GetRemainingTime(currentTime)
+	-- The player's own threshold lines on its bar are drawn with the text.
+	HasRunOut(holyBuffs.lightweaver, currentTime)
+	for i = 1, #holyWords do
+		holyWords[i].recharge.cooldown:Refresh(true)
+	end
+	if mendingSettleAt ~= nil and currentTime >= mendingSettleAt then
+		mendingSettleAt = nil
+		SyncMendingCharges()
+	end
+	mending.cooldown:Refresh(true)
+	RefreshVoidbinding(holyBuffs.voidbinding, currentTime)
+	RefreshProc("epiphany", currentTime)
+	RefreshProc("benediction", currentTime)
+end
+
+local serenityCues = { { id = "holyWordSerenityCharge1", condition = false }, { id = "holyWordSerenityCharge2", condition = false } }
+local sanctifyCues = { { id = "holyWordSanctifyCharge1", condition = false }, { id = "holyWordSanctifyCharge2", condition = false } }
+
+---Fires a Holy Word's charge cues. The second charge's wins when both come back in one update.
+---@param pass TRB.Templates.BarPass
+---@param word TRB.Classes.Mainline.Priest.HolyWord
+---@param cues { id: string, condition: boolean }[]
+local function FireChargeCues(pass, word, cues)
+	local charges = word.recharge.cooldown.charges
+	cues[1].condition, cues[2].condition = charges >= 1, charges >= 2
+	AudioCues:FireGroup(pass.specSettings, pass.snapshotData, cues)
+end
+
+---@param pass TRB.Templates.BarPass
+function holy.UpdateClassAudio(pass)
+	local specSettings, snapshotData, lightweaver = pass.specSettings, pass.snapshotData, holyBuffs.lightweaver
+	FireSurgeOfLightCues(pass)
+	AudioCues:UpdateCounter(specSettings, snapshotData, "lightweaverStacks", lightweaver.applications)
+	local remaining = lightweaver.remaining
+	AudioCues:Fire(specSettings, snapshotData, "lightweaverExpiring",
+		lightweaver.applications > 0 and remaining > 0 and remaining < specSettings.audio.lightweaverExpiring.configuration.thresholdValue)
+	AudioCues:Fire(specSettings, snapshotData, "holyWordChastiseReady", holyWordsByKey.holyWordChastise.recharge.cooldown.charges >= 1)
+	FireChargeCues(pass, holyWordsByKey.holyWordSerenity, serenityCues)
+	FireChargeCues(pass, holyWordsByKey.holyWordSanctify, sanctifyCues)
+end
+
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function holy.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+	runtime.RefreshClassLookupData(lookup, lookupLogic, prevState)
+	RefreshBuffFlag("$surgeOfLight", holyBuffs.surgeOfLight, lookup, lookupLogic, activeVars)
+	RefreshBuffFlag("$benediction", holyBuffs.benediction, lookup, lookupLogic, activeVars)
+	RefreshBuffFlag("$epiphany", holyBuffs.epiphany, lookup, lookupLogic, activeVars)
+	BarText:RefreshNumber("$surgeOfLightStacksMax", spells.surgeOfLight.maxStacks, lookup, lookupLogic, prevState, activeVars)
+end
+holy.validVariables["$benediction"] = function() return holyBuffs.benediction.isActive end
+holy.validVariables["$epiphany"] = function() return holyBuffs.epiphany.isActive end
+
+
+-- Holy's diagnostics, for the /trb holywords and /trb mending commands
+
+---@param value number?
+---@return string
+local function FormatSeconds(value)
+	return value and string.format("%.2fs", value) or "none"
+end
+
+---Prints what is counted for each Holy Word. Nothing can verify it in combat, so it is compared with the action bars by eye.
+function TRB.Functions.Class:PrintHolyWordDiagnostics()
+	if ActiveTracker() ~= holyTracker then
+		print("|cFFFF8800TRB Holy Words:|r Holy specialization only.")
+		return
+	end
+	local spells, currentTime = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], GetTime()
+	print("|cFF00FF00TRB Holy Words:|r manual charge tracker state")
+	for _, word in ipairs(holyWords) do
+		local cooldown = word.recharge.cooldown
+		print(string.format("  %s: %d/%d charges | remaining %s | timer %s | recharge %s | expected %s",
+			spells[word.key].name or word.key,
+			cooldown.manualCharges,
+			cooldown.manualMaxCharges,
+			FormatSeconds(cooldown.manualCooldownExpires and (cooldown.manualCooldownExpires - currentTime)),
+			FormatSeconds(cooldown.manualCooldownDuration),
+			FormatSeconds(cooldown.manualRechargeDuration),
+			FormatSeconds(GetHolyWordDuration(word.key))))
+	end
+	print(string.format("  Apotheosis %s | Voidbinding %s | Surge of Light %d",
+		holyBuffs.apotheosis.isActive and "up" or "down",
+		holyBuffs.voidbinding.isActive and "up" or "down",
+		holyBuffs.surgeOfLight.applications))
+end
+
+---Prints what is counted for Prayer of Mending beside the game's own count, which is plain out of combat.
 function TRB.Functions.Class:PrintMendingDiagnostics()
-	if TRB.Data.character.specId ~= 2 then
+	if ActiveTracker() ~= holyTracker then
 		print("|cFFFF8800TRB Mending:|r Holy specialization only.")
 		return
 	end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local cooldown = snapshots[spells.prayerOfMending.id].cooldown
-	local epiphanyBuff = snapshots[spells.epiphany.id].buff
-	local currentTime = GetTime()
-
-	local function Seconds(value)
-		return value and string.format("%.2fs", value) or "none"
-	end
-
+	local spells, talents, currentTime = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]], holy.cache.talents, GetTime()
+	local cooldown, epiphany = mending.cooldown, holyBuffs.epiphany
 	local game = "no charge info"
 	local info = C_Spell.GetSpellCharges(spells.prayerOfMending.id)
 	if info ~= nil then
@@ -942,2647 +1475,292 @@ function TRB.Functions.Class:PrintMendingDiagnostics()
 			info.maxCharges,
 			info["isActive"] == true and " recharging" or "")
 	end
-
 	print("|cFF00FF00TRB Mending:|r Prayer of Mending tracker state")
 	print(string.format("  tracked %d/%d charges | remaining %s | recharge %s | expected %s | game reads %s",
 		cooldown.manualCharges,
 		cooldown.manualMaxCharges,
-		Seconds(cooldown.manualCooldownExpires and (cooldown.manualCooldownExpires - currentTime)),
-		Seconds(cooldown.manualRechargeDuration),
-		Seconds(CalculatePrayerOfMendingRecharge()),
+		FormatSeconds(cooldown.manualCooldownExpires and (cooldown.manualCooldownExpires - currentTime)),
+		FormatSeconds(cooldown.manualRechargeDuration),
+		FormatSeconds(GetMendingDuration()),
 		game))
 	print(string.format("  Epiphany %s | Guiding Light %s | Waste No Time %s | Voidbinding %s",
-		epiphanyBuff.isActive and string.format("up, %.2fs left", epiphanyBuff:GetRemainingTime(currentTime)) or "down",
+		epiphany.isActive and string.format("up, %.2fs left", epiphany:GetRemainingTime(currentTime)) or "down",
 		talents:IsTalentActive(spells.guidingLight) and "yes" or "no",
 		talents:IsTalentActive(spells.wasteNoTime) and "yes" or "no",
-		snapshots[spells.voidbinding.id].buff.isActive and "up" or "down"))
+		holyBuffs.voidbinding.isActive and "up" or "down"))
 end
 
-local function RefreshLookupData_Discipline()
-	local sharedSettings = TRB.Data.specCache["priest_discipline"].settings
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
 
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
+-- Shadow: Voidform, Void Volley, Entropic Rift, and Halo's buffs
 
-	-- Block A: Core mana ($mana, $resource, $manaMax, $resourceMax, $manaPercent, $resourcePercent, $casting)
-	if not activeVars or activeVars["$mana"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$manaMax"] or activeVars["$resourceMax"]
-		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
-		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
-		local _castingMana = snapshotData.casting.resourceFinal
-		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
-
-		lookupLogic["$manaMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$mana"] = normalizedMana
-		lookupLogic["$resource"] = normalizedMana
-		lookupLogic["$manaPercent"] = _manaPercent
-		lookupLogic["$resourcePercent"] = _manaPercent
-		lookupLogic["$casting"] = _castingMana
-
-		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
-		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, manaFormatted)
-			lookup["$mana"] = f
-			lookup["$resource"] = f
-		end
-		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
-		end
-		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
-			lookup["$manaMax"] = f
-			lookup["$resourceMax"] = f
-		end
-		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
-		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
-			lookup["$manaPercent"] = f
-			lookup["$resourcePercent"] = f
-		end
-	end
-
-	-- Block B: PW Radiance ($pwRadianceTime, $radianceTime, $powerWordRadianceTime, $pwRadianceCharges, $radianceCharges, $powerWordRadianceCharges)
-	if not activeVars or activeVars["$pwRadianceTime"] or activeVars["$radianceTime"] or activeVars["$powerWordRadianceTime"]
-		or activeVars["$pwRadianceCharges"] or activeVars["$radianceCharges"] or activeVars["$powerWordRadianceCharges"] then
-		local vbBuff = snapshots[spells.voidbinding.id].buff
-		local vbRemaining = vbBuff.isActive and vbBuff.remaining or 0
-		local cdrPercent = spells.voidbinding.attributes.cdrPercent
-		local _pwRadianceTime = CalculatePredictedCooldownRemaining(
-			snapshots[spells.powerWordRadiance.id].cooldown.remaining, vbRemaining, cdrPercent)
-		local _pwRadianceCharges = snapshots[spells.powerWordRadiance.id].cooldown.charges
-
-		lookupLogic["$pwRadianceTime"] = _pwRadianceTime
-		lookupLogic["$radianceTime"] = _pwRadianceTime
-		lookupLogic["$powerWordRadianceTime"] = _pwRadianceTime
-		lookupLogic["$pwRadianceCharges"] = _pwRadianceCharges
-		lookupLogic["$radianceCharges"] = _pwRadianceCharges
-		lookupLogic["$powerWordRadianceCharges"] = _pwRadianceCharges
-
-		if lookupChanged(prevState, "$pwRadianceTime", _pwRadianceTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_pwRadianceTime)
-			lookup["$pwRadianceTime"] = f
-			lookup["$radianceTime"] = f
-			lookup["$powerWordRadianceTime"] = f
-		end
-		if lookupChanged(prevState, "$pwRadianceCharges", _pwRadianceCharges) then
-			local f = string.format("%.0f", _pwRadianceCharges)
-			lookup["$pwRadianceCharges"] = f
-			lookup["$radianceCharges"] = f
-			lookup["$powerWordRadianceCharges"] = f
-		end
-	end
-
-	-- Block C: Angelic Feather ($afTime, $angelicFeatherTime, $afCharges, $angelicFeatherCharges, $afMaxCharges, $angelicFeatherMaxCharges)
-	if not activeVars or activeVars["$afTime"] or activeVars["$angelicFeatherTime"]
-		or activeVars["$afCharges"] or activeVars["$angelicFeatherCharges"]
-		or activeVars["$afMaxCharges"] or activeVars["$angelicFeatherMaxCharges"] then
-		local _afTime = snapshots[spells.angelicFeather.id].cooldown.remaining
-		local _afCharges = snapshots[spells.angelicFeather.id].cooldown.charges
-		local _afMaxCharges = spells.angelicFeather.attributes.maxCharges
-
-		lookupLogic["$afTime"] = _afTime
-		lookupLogic["$angelicFeatherTime"] = _afTime
-		lookupLogic["$afCharges"] = _afCharges
-		lookupLogic["$angelicFeatherCharges"] = _afCharges
-		lookupLogic["$afMaxCharges"] = _afMaxCharges
-		lookupLogic["$angelicFeatherMaxCharges"] = _afMaxCharges
-
-		if lookupChanged(prevState, "$afTime", _afTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_afTime)
-			lookup["$afTime"] = f
-			lookup["$angelicFeatherTime"] = f
-		end
-		if lookupChanged(prevState, "$afCharges", _afCharges) then
-			local f = string.format("%.0f", _afCharges)
-			lookup["$afCharges"] = f
-			lookup["$angelicFeatherCharges"] = f
-		end
-		if lookupChanged(prevState, "$afMaxCharges", _afMaxCharges) then
-			local f = string.format("%.0f", _afMaxCharges)
-			lookup["$afMaxCharges"] = f
-			lookup["$angelicFeatherMaxCharges"] = f
-		end
-	end
-
-	-- Block D: Buff state ($surgeOfLight, $surgeOfLightStacks, $surgeOfLightStacksMax, $surgeOfLightTime)
-	if not activeVars or activeVars["$surgeOfLight"] or activeVars["$surgeOfLightStacks"]
-		or activeVars["$surgeOfLightStacksMax"] or activeVars["$surgeOfLightTime"] then
-		local surgeOfLightBuff = snapshotData.snapshots[spells.surgeOfLight.id]
-		local _surgeOfLightActive = (surgeOfLightBuff ~= nil and surgeOfLightBuff.buff.isActive) or false
-		local _surgeOfLightStacks = (_surgeOfLightActive and (surgeOfLightBuff.buff.applications or 0)) or 0
-		local _surgeOfLightStacksMax = spells.surgeOfLight.maxStacks
-		local _surgeOfLightTime = (_surgeOfLightActive and surgeOfLightBuff.buff.remaining) or 0
-		lookupLogic["$surgeOfLight"] = _surgeOfLightActive
-		lookupLogic["$surgeOfLightStacks"] = _surgeOfLightStacks
-		lookupLogic["$surgeOfLightStacksMax"] = _surgeOfLightStacksMax
-		lookupLogic["$surgeOfLightTime"] = _surgeOfLightTime
-		lookup["$surgeOfLight"] = ""
-		if lookupChanged(prevState, "$surgeOfLightStacks", _surgeOfLightStacks) then
-			lookup["$surgeOfLightStacks"] = string.format("%.0f", _surgeOfLightStacks)
-		end
-		if lookupChanged(prevState, "$surgeOfLightStacksMax", _surgeOfLightStacksMax) then
-			lookup["$surgeOfLightStacksMax"] = string.format("%.0f", _surgeOfLightStacksMax)
-		end
-		if lookupChanged(prevState, "$surgeOfLightTime", _surgeOfLightTime) then
-			lookup["$surgeOfLightTime"] = TRB.Functions.BarText:TimerPrecision(_surgeOfLightTime)
-		end
-	end
-
-	-- Block E: Void Shield duration ($voidShieldTime)
-	if not activeVars or activeVars["$voidShieldTime"] or activeVars["$masterTheDarknessTime"] then
-		local _voidShieldTime = snapshots[spells.masterTheDarkness.id].buff.remaining
-
-		lookupLogic["$voidShieldTime"] = _voidShieldTime
-		lookupLogic["$masterTheDarknessTime"] = _voidShieldTime
-
-		if lookupChanged(prevState, "$voidShieldTime", _voidShieldTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_voidShieldTime)
-			lookup["$voidShieldTime"] = f
-			lookup["$masterTheDarknessTime"] = f
-		end
-	end
-
-	-- Block F: Harsh Discipline ($harshDisciplineTime, $harshDisciplineStacks, $harshDisciplineMaxStacks)
-	if not activeVars or activeVars["$harshDisciplineTime"] or activeVars["$harshDisciplineStacks"] or activeVars["$harshDisciplineMaxStacks"] then
-		local currentTime = GetTime()
-		local harshDisciplineBuff = snapshots[spells.harshDiscipline.id]
-		local _harshDisciplineActive = (harshDisciplineBuff ~= nil and harshDisciplineBuff.buff.isActive) or false
-		local _harshDisciplineStacks = (_harshDisciplineActive and (harshDisciplineBuff.buff.applications or 0)) or 0
-		local _harshDisciplineTime = (harshDisciplineBuff ~= nil and harshDisciplineBuff.buff:GetRemainingTime(currentTime)) or 0
-		local _harshDisciplineMaxStacks = spells.harshDiscipline.maxStacks or 0
-		lookupLogic["$harshDisciplineTime"] = _harshDisciplineTime
-		lookupLogic["$harshDisciplineStacks"] = _harshDisciplineStacks
-		lookupLogic["$harshDisciplineMaxStacks"] = _harshDisciplineMaxStacks
-		if lookupChanged(prevState, "$harshDisciplineTime", _harshDisciplineTime) then
-			lookup["$harshDisciplineTime"] = TRB.Functions.BarText:TimerPrecision(_harshDisciplineTime)
-		end
-		if lookupChanged(prevState, "$harshDisciplineStacks", _harshDisciplineStacks) then
-			lookup["$harshDisciplineStacks"] = string.format("%.0f", _harshDisciplineStacks)
-		end
-		if lookupChanged(prevState, "$harshDisciplineMaxStacks", _harshDisciplineMaxStacks) then
-			lookup["$harshDisciplineMaxStacks"] = string.format("%.0f", _harshDisciplineMaxStacks)
-		end
-	end
-
-	--[[lookup["$scTime"] = scTime
-	lookup["$shadowCovenantTime"] = scTime
-	lookup["$entropicRiftTime"] = entropicRiftTime]]
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
-local function RefreshLookupData_Holy()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local sharedSettings = TRB.Data.specCache["priest_holy"].settings
-
-	local currentTime = GetTime()
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
-
-	-- Block A: Core mana ($mana, $resource, $manaMax, $resourceMax, $manaPercent, $resourcePercent, $casting)
-	if not activeVars or activeVars["$mana"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$manaMax"] or activeVars["$resourceMax"]
-		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
-		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
-		local _castingMana = snapshotData.casting.resourceFinal
-		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
-
-		lookupLogic["$manaMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$mana"] = normalizedMana
-		lookupLogic["$resource"] = normalizedMana
-		lookupLogic["$manaPercent"] = _manaPercent
-		lookupLogic["$resourcePercent"] = _manaPercent
-		lookupLogic["$casting"] = _castingMana
-
-		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
-		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, manaFormatted)
-			lookup["$mana"] = f
-			lookup["$resource"] = f
-		end
-		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
-		end
-		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
-			lookup["$manaMax"] = f
-			lookup["$resourceMax"] = f
-		end
-		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
-		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local f = Color:WrapText(currentManaColor, manaPercentFormatted)
-			lookup["$manaPercent"] = f
-			lookup["$resourcePercent"] = f
-		end
-	end
-
-	-- Block B: Holy Words ($hwChastiseTime, $hwSanctifyTime, $hwSerenityTime + charges)
-	if not activeVars or activeVars["$hwChastiseTime"] or activeVars["$chastiseTime"] or activeVars["$holyWordChastiseTime"]
-		or activeVars["$hwSanctifyTime"] or activeVars["$sanctifyTime"] or activeVars["$holyWordSanctifyTime"]
-		or activeVars["$hwSerenityTime"] or activeVars["$serenityTime"] or activeVars["$holyWordSerenityTime"]
-		or activeVars["$hwSanctifyCharges"] or activeVars["$sanctifyCharges"] or activeVars["$holyWordSanctifyCharges"]
-		or activeVars["$hwSerenityCharges"] or activeVars["$serenityCharges"] or activeVars["$holyWordSerenityCharges"] then
-		local vbBuff = snapshots[spells.voidbinding.id].buff
-		local vbRemaining = vbBuff.isActive and vbBuff.remaining or 0
-		local cdrPercent = spells.voidbinding.attributes.cdrPercent
-		local _hwChastiseTime = CalculatePredictedCooldownRemaining(
-			snapshots[spells.holyWordChastise.id].cooldown.remaining, vbRemaining, cdrPercent)
-		local _hwSanctifyTime = CalculatePredictedCooldownRemaining(
-			snapshots[spells.holyWordSanctify.id].cooldown.remaining, vbRemaining, cdrPercent)
-		local _hwSerenityTime = CalculatePredictedCooldownRemaining(
-			snapshots[spells.holyWordSerenity.id].cooldown.remaining, vbRemaining, cdrPercent)
-		local _hwSanctifyCharges = snapshots[spells.holyWordSanctify.id].cooldown.charges
-		local _hwSerenityCharges = snapshots[spells.holyWordSerenity.id].cooldown.charges
-
-		lookupLogic["$hwChastiseTime"] = _hwChastiseTime
-		lookupLogic["$chastiseTime"] = _hwChastiseTime
-		lookupLogic["$holyWordChastiseTime"] = _hwChastiseTime
-		lookupLogic["$hwSanctifyTime"] = _hwSanctifyTime
-		lookupLogic["$sanctifyTime"] = _hwSanctifyTime
-		lookupLogic["$holyWordSanctifyTime"] = _hwSanctifyTime
-		lookupLogic["$hwSerenityTime"] = _hwSerenityTime
-		lookupLogic["$serenityTime"] = _hwSerenityTime
-		lookupLogic["$holyWordSerenityTime"] = _hwSerenityTime
-		lookupLogic["$hwSanctifyCharges"] = _hwSanctifyCharges
-		lookupLogic["$sanctifyCharges"] = _hwSanctifyCharges
-		lookupLogic["$holyWordSanctifyCharges"] = _hwSanctifyCharges
-		lookupLogic["$hwSerenityCharges"] = _hwSerenityCharges
-		lookupLogic["$serenityCharges"] = _hwSerenityCharges
-		lookupLogic["$holyWordSerenityCharges"] = _hwSerenityCharges
-
-		if lookupChanged(prevState, "$hwChastiseTime", _hwChastiseTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_hwChastiseTime)
-			lookup["$hwChastiseTime"] = f
-			lookup["$chastiseTime"] = f
-			lookup["$holyWordChastiseTime"] = f
-		end
-		if lookupChanged(prevState, "$hwSanctifyTime", _hwSanctifyTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_hwSanctifyTime)
-			lookup["$hwSanctifyTime"] = f
-			lookup["$sanctifyTime"] = f
-			lookup["$holyWordSanctifyTime"] = f
-		end
-		if lookupChanged(prevState, "$hwSerenityTime", _hwSerenityTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_hwSerenityTime)
-			lookup["$hwSerenityTime"] = f
-			lookup["$serenityTime"] = f
-			lookup["$holyWordSerenityTime"] = f
-		end
-		if lookupChanged(prevState, "$hwSanctifyCharges", _hwSanctifyCharges) then
-			local f = string.format("%.0f", _hwSanctifyCharges)
-			lookup["$hwSanctifyCharges"] = f
-			lookup["$sanctifyCharges"] = f
-			lookup["$holyWordSanctifyCharges"] = f
-		end
-		if lookupChanged(prevState, "$hwSerenityCharges", _hwSerenityCharges) then
-			local f = string.format("%.0f", _hwSerenityCharges)
-			lookup["$hwSerenityCharges"] = f
-			lookup["$serenityCharges"] = f
-			lookup["$holyWordSerenityCharges"] = f
-		end
-	end
-
-	-- Block C: Apotheosis ($apotheosisTime)
-	if not activeVars or activeVars["$apotheosisTime"] then
-		local _apotheosisTime = snapshots[spells.apotheosis.id].buff:GetRemainingTime(currentTime)
-
-		lookupLogic["$apotheosisTime"] = _apotheosisTime
-
-		if lookupChanged(prevState, "$apotheosisTime", _apotheosisTime) then
-			lookup["$apotheosisTime"] = TRB.Functions.BarText:TimerPrecision(_apotheosisTime)
-		end
-	end
-
-	-- Block D: Lightweaver ($lightweaverStacks, $lightweaverTime)
-	if not activeVars or activeVars["$lightweaverStacks"] or activeVars["$lightweaverTime"] then
-		local _lightweaverStacks = snapshots[spells.lightweaver.id].buff.applications or 0
-		local _lightweaverTime = snapshots[spells.lightweaver.id].buff:GetRemainingTime(currentTime) or 0
-
-		lookupLogic["$lightweaverStacks"] = _lightweaverStacks
-		lookupLogic["$lightweaverTime"] = _lightweaverTime
-
-		if lookupChanged(prevState, "$lightweaverStacks", _lightweaverStacks) then
-			lookup["$lightweaverStacks"] = string.format("%.0f", _lightweaverStacks)
-		end
-		if lookupChanged(prevState, "$lightweaverTime", _lightweaverTime) then
-			lookup["$lightweaverTime"] = TRB.Functions.BarText:TimerPrecision(_lightweaverTime)
-		end
-	end
-
-	-- Block E: Angelic Feather ($afTime, $angelicFeatherTime, $afCharges, $angelicFeatherCharges, $afMaxCharges, $angelicFeatherMaxCharges)
-	if not activeVars or activeVars["$afTime"] or activeVars["$angelicFeatherTime"]
-		or activeVars["$afCharges"] or activeVars["$angelicFeatherCharges"]
-		or activeVars["$afMaxCharges"] or activeVars["$angelicFeatherMaxCharges"] then
-		local _afTime = snapshots[spells.angelicFeather.id].cooldown.remaining
-		local _afCharges = snapshots[spells.angelicFeather.id].cooldown.charges
-		local _afMaxCharges = spells.angelicFeather.attributes.maxCharges
-
-		lookupLogic["$afTime"] = _afTime
-		lookupLogic["$angelicFeatherTime"] = _afTime
-		lookupLogic["$afCharges"] = _afCharges
-		lookupLogic["$angelicFeatherCharges"] = _afCharges
-		lookupLogic["$afMaxCharges"] = _afMaxCharges
-		lookupLogic["$angelicFeatherMaxCharges"] = _afMaxCharges
-
-		if lookupChanged(prevState, "$afTime", _afTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_afTime)
-			lookup["$afTime"] = f
-			lookup["$angelicFeatherTime"] = f
-		end
-		if lookupChanged(prevState, "$afCharges", _afCharges) then
-			local f = string.format("%.0f", _afCharges)
-			lookup["$afCharges"] = f
-			lookup["$angelicFeatherCharges"] = f
-		end
-		if lookupChanged(prevState, "$afMaxCharges", _afMaxCharges) then
-			local f = string.format("%.0f", _afMaxCharges)
-			lookup["$afMaxCharges"] = f
-			lookup["$angelicFeatherMaxCharges"] = f
-		end
-	end
-
-	-- Block F: Buff state ($surgeOfLight, $surgeOfLightStacks, $surgeOfLightStacksMax, $surgeOfLightTime, $benediction)
-	if not activeVars or activeVars["$surgeOfLight"] or activeVars["$surgeOfLightStacks"]
-		or activeVars["$surgeOfLightStacksMax"] or activeVars["$surgeOfLightTime"] or activeVars["$benediction"] then
-		local surgeOfLightBuff = snapshotData.snapshots[spells.surgeOfLight.id]
-		local _surgeOfLightActive = (surgeOfLightBuff ~= nil and surgeOfLightBuff.buff.isActive) or false
-		local _surgeOfLightStacks = (_surgeOfLightActive and (surgeOfLightBuff.buff.applications or 0)) or 0
-		local _surgeOfLightStacksMax = spells.surgeOfLight.maxStacks
-		local _surgeOfLightTime = (_surgeOfLightActive and surgeOfLightBuff.buff.remaining) or 0
-		lookupLogic["$surgeOfLight"] = _surgeOfLightActive
-		lookupLogic["$surgeOfLightStacks"] = _surgeOfLightStacks
-		lookupLogic["$surgeOfLightStacksMax"] = _surgeOfLightStacksMax
-		lookupLogic["$surgeOfLightTime"] = _surgeOfLightTime
-		lookup["$surgeOfLight"] = ""
-		if lookupChanged(prevState, "$surgeOfLightStacks", _surgeOfLightStacks) then
-			lookup["$surgeOfLightStacks"] = string.format("%.0f", _surgeOfLightStacks)
-		end
-		if lookupChanged(prevState, "$surgeOfLightStacksMax", _surgeOfLightStacksMax) then
-			lookup["$surgeOfLightStacksMax"] = string.format("%.0f", _surgeOfLightStacksMax)
-		end
-		if lookupChanged(prevState, "$surgeOfLightTime", _surgeOfLightTime) then
-			lookup["$surgeOfLightTime"] = TRB.Functions.BarText:TimerPrecision(_surgeOfLightTime)
-		end
-		lookupLogic["$benediction"] = snapshots[spells.benediction.id].buff.isActive or false
-		lookup["$benediction"] = ""
-	end
-
-	-- Block G: Prayer of Mending and Epiphany ($pomCharges, $pomMaxCharges, $pomTime, $pomFullTime, $epiphany, $epiphanyTime)
-	if not activeVars or activeVars["$pomCharges"] or activeVars["$prayerOfMendingCharges"]
-		or activeVars["$pomMaxCharges"] or activeVars["$prayerOfMendingMaxCharges"]
-		or activeVars["$pomTime"] or activeVars["$prayerOfMendingTime"]
-		or activeVars["$pomFullTime"] or activeVars["$prayerOfMendingFullTime"]
-		or activeVars["$epiphany"] or activeVars["$epiphanyTime"] then
-		local pomCooldown = snapshots[spells.prayerOfMending.id].cooldown
-		local epiphanyBuff = snapshots[spells.epiphany.id].buff
-		local vbBuff = snapshots[spells.voidbinding.id].buff
-		local vbRemaining = vbBuff.isActive and vbBuff.remaining or 0
-		local cdrPercent = spells.voidbinding.attributes.cdrPercent
-		local _epiphanyActive = epiphanyBuff.isActive or false
-		-- The action button counts Epiphany's extra charge in both numbers, so these do too.
-		local epiphanyCharges = _epiphanyActive and spells.epiphany.attributes.maxChargesMod or 0
-		local _pomCharges = pomCooldown.charges + epiphanyCharges
-		local _pomMaxCharges = pomCooldown.maxCharges + epiphanyCharges
-		local _pomTime = CalculatePredictedCooldownRemaining(pomCooldown.remaining, vbRemaining, cdrPercent)
-		local _pomFullTime = CalculatePredictedCooldownRemaining(pomCooldown.remainingTotal, vbRemaining, cdrPercent)
-		local _epiphanyTime = _epiphanyActive and epiphanyBuff.remaining or 0
-
-		lookupLogic["$pomCharges"] = _pomCharges
-		lookupLogic["$prayerOfMendingCharges"] = _pomCharges
-		lookupLogic["$pomMaxCharges"] = _pomMaxCharges
-		lookupLogic["$prayerOfMendingMaxCharges"] = _pomMaxCharges
-		lookupLogic["$pomTime"] = _pomTime
-		lookupLogic["$prayerOfMendingTime"] = _pomTime
-		lookupLogic["$pomFullTime"] = _pomFullTime
-		lookupLogic["$prayerOfMendingFullTime"] = _pomFullTime
-		lookupLogic["$epiphany"] = _epiphanyActive
-		lookupLogic["$epiphanyTime"] = _epiphanyTime
-		lookup["$epiphany"] = ""
-
-		if lookupChanged(prevState, "$pomCharges", _pomCharges) then
-			local f = string.format("%.0f", _pomCharges)
-			lookup["$pomCharges"] = f
-			lookup["$prayerOfMendingCharges"] = f
-		end
-		if lookupChanged(prevState, "$pomMaxCharges", _pomMaxCharges) then
-			local f = string.format("%.0f", _pomMaxCharges)
-			lookup["$pomMaxCharges"] = f
-			lookup["$prayerOfMendingMaxCharges"] = f
-		end
-		if lookupChanged(prevState, "$pomTime", _pomTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_pomTime)
-			lookup["$pomTime"] = f
-			lookup["$prayerOfMendingTime"] = f
-		end
-		if lookupChanged(prevState, "$pomFullTime", _pomFullTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_pomFullTime)
-			lookup["$pomFullTime"] = f
-			lookup["$prayerOfMendingFullTime"] = f
-		end
-		if lookupChanged(prevState, "$epiphanyTime", _epiphanyTime) then
-			lookup["$epiphanyTime"] = TRB.Functions.BarText:TimerPrecision(_epiphanyTime)
-		end
-	end
-
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
-local function RefreshLookupData_Shadow()
-	local specSettings = TRB.Data.settings.priest.shadow
-	local sharedSettings = TRB.Data.specCache["priest_shadow"].settings
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local currentTime = GetTime()
-
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
-
-	-- Block A: Core resource ($insanity, $resource, $casting, $insanityMax, $resourceMax, $shadowWordMadnessUsable)
-	if not activeVars or activeVars["$insanity"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$insanityMax"] or activeVars["$resourceMax"]
-		or activeVars["$shadowWordMadnessUsable"] then
-
-		local insanityFormatted = snapshotData.formatted.resource or ""
-		local currentInsanityColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local castingInsanityColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
-
-		local _shadowWordMadnessUsable = spells.shadowWordMadness:IsUsable() or spells.shadowWordMadness:IsFree()
-
-		if TRB.Data.character.inCombat then
-			if sharedSettings.colors.text.overThreshold.enabled and _shadowWordMadnessUsable then
-				currentInsanityColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
-				--castingInsanityColor = sharedSettings.colors.text.overThreshold.color
-			end
-		end
-
-		local _castingInsanity = snapshotData.casting.resourceFinal
-
-		lookupLogic["$insanityMax"] = TRB.Data.character.maxResourceUnmodified
-		lookupLogic["$insanity"] = snapshotData.attributes.resourceModified
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
-		lookupLogic["$resource"] = snapshotData.attributes.resourceModified
-		lookupLogic["$casting"] = _castingInsanity
-		lookupLogic["$shadowWordMadnessUsable"] = _shadowWordMadnessUsable
-
-		lookup["$insanityMax"] = TRB.Data.character.maxResourceUnmodified
-		lookup["$resourceMax"] = TRB.Data.character.maxResourceUnmodified
-		lookup["$shadowWordMadnessUsable"] = ""
-
-		-- insanityFormatted is a normal string so lookupChanged can memoize (no isSecret)
-		local insanityChanged = lookupChanged(prevState, "$insanity", insanityFormatted, currentInsanityColor)
-		local castingChanged = lookupChanged(prevState, "$casting", _castingInsanity, castingInsanityColor)
-		if insanityChanged or castingChanged then
-			local resourcePrecision = math.min(sharedSettings.precision.resource, math.log10(TRB.Data.resourceFactor or 1))
-			local currentInsanity
-			local castingInsanity
-			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentInsanityColor, "overcap", sharedSettings.colors.text.overcap.color)
-				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
-				currentInsanity = textColorResult:WrapTextInColorCode(insanityFormatted)
-				castingInsanity = Color:WrapText(castingInsanityColor, TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))
-			else
-				currentInsanity = Color:WrapText(currentInsanityColor, insanityFormatted)
-				castingInsanity = Color:WrapText(castingInsanityColor, TRB.Functions.Number:RoundTo(_castingInsanity, resourcePrecision, "floor"))
-			end
-			lookup["$insanity"] = currentInsanity
-			lookup["$resource"] = currentInsanity
-			lookup["$casting"] = castingInsanity
-		end
-	end
-
-	-- Block B: Voidform ($vfTime)
-	if not activeVars or activeVars["$vfTime"] then
-		local _voidformTime = snapshots[spells.voidform.id].buff:GetRemainingTime(currentTime)
-		lookupLogic["$vfTime"] = _voidformTime
-		if lookupChanged(prevState, "$vfTime", _voidformTime) then
-			lookup["$vfTime"] = TRB.Functions.BarText:TimerPrecision(_voidformTime)
-		end
-	end
-
-	-- Block C: Mind Flay Insanity ($mfiTime, $mfiStacks)
-	if not activeVars or activeVars["$mfiTime"] or activeVars["$mfiStacks"] then
-		local _mfiTime = 0
-		local _mfiStacks = 0
-		if snapshots[spells.mindFlayInsanity.id].buff.isActive then
-			_mfiTime = snapshots[spells.mindFlayInsanity.id].buff:GetRemainingTime(currentTime)
-			_mfiStacks = snapshots[spells.mindFlayInsanity.id].buff.applications or 0
-		end
-		lookupLogic["$mfiTime"] = _mfiTime
-		lookupLogic["$mfiStacks"] = _mfiStacks
-		if lookupChanged(prevState, "$mfiTime", _mfiTime) then
-			lookup["$mfiTime"] = TRB.Functions.BarText:TimerPrecision(_mfiTime)
-		end
-		if lookupChanged(prevState, "$mfiStacks", _mfiStacks) then
-			lookup["$mfiStacks"] = string.format("%.0f", _mfiStacks)
-		end
-	end
-
-	-- Block D: Screams of the Void ($sotvTime)
-	if not activeVars or activeVars["$sotvTime"] then
-		local _sotvTime = 0
-		if snapshots[spells.screamsOfTheVoid.id].buff.isActive then
-			_sotvTime = snapshots[spells.screamsOfTheVoid.id].buff:GetRemainingTime(currentTime)
-		end
-		lookupLogic["$sotvTime"] = _sotvTime
-		if lookupChanged(prevState, "$sotvTime", _sotvTime) then
-			lookup["$sotvTime"] = TRB.Functions.BarText:TimerPrecision(_sotvTime)
-		end
-	end
-
-	-- Block E: Entropic Rift ($entropicRiftTime, $entropicRiftExtensionsRemaining)
-	if not activeVars or activeVars["$entropicRiftTime"] or activeVars["$entropicRiftExtensionsRemaining"] then
-		local _entropicRiftTime = snapshots[spells.entropicRift.id].buff:GetRemainingTime(currentTime)
-		local entropicRiftExtensionsRemaining = snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] or 0
-		lookupLogic["$entropicRiftTime"] = _entropicRiftTime
-		lookupLogic["$entropicRiftExtensionsRemaining"] = entropicRiftExtensionsRemaining
-		lookup["$entropicRiftExtensionsRemaining"] = entropicRiftExtensionsRemaining
-		if lookupChanged(prevState, "$entropicRiftTime", _entropicRiftTime) then
-			lookup["$entropicRiftTime"] = TRB.Functions.BarText:TimerPrecision(_entropicRiftTime)
-		end
-	end
-
-	-- Block F: Mana ($mana, $manaMax, $manaPercent)
-	if not activeVars or activeVars["$mana"] or activeVars["$manaMax"] or activeVars["$manaPercent"] then
-		local currentManaColor = (sharedSettings.colors.text.manaBar and Color:GetResolvedTextColor("manaBar", sharedSettings.colors.text.manaBar.color)) or Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local manaPrecision = sharedSettings.precision.mana or 1
-		local mana = Character:GetAdditionalPowerValues("MANA", manaPrecision)
-		lookupLogic["$mana"] = mana.current
-		lookupLogic["$manaMax"] = mana.max
-		lookupLogic["$manaPercent"] = mana.percent
-		if lookupChanged(prevState, "$mana", mana.currentFormatted, currentManaColor) then
-			lookup["$mana"] = Color:WrapText(currentManaColor, mana.currentFormatted)
-		end
-		if lookupChanged(prevState, "$manaMax", mana.maxFormatted, currentManaColor) then
-			lookup["$manaMax"] = Color:WrapText(currentManaColor, mana.maxFormatted)
-		end
-		if lookupChanged(prevState, "$manaPercent", mana.percentFormatted, currentManaColor) then
-			lookup["$manaPercent"] = Color:WrapText(currentManaColor, mana.percentFormatted)
-		end
-	end
-
-	-- Block G: Angelic Feather ($afTime, $angelicFeatherTime, $afCharges, $angelicFeatherCharges, $afMaxCharges, $angelicFeatherMaxCharges)
-	if not activeVars or activeVars["$afTime"] or activeVars["$angelicFeatherTime"]
-		or activeVars["$afCharges"] or activeVars["$angelicFeatherCharges"]
-		or activeVars["$afMaxCharges"] or activeVars["$angelicFeatherMaxCharges"] then
-
-		local _afTime = snapshots[spells.angelicFeather.id].cooldown.remaining
-		local _afCharges = snapshots[spells.angelicFeather.id].cooldown.charges
-		local _afMaxCharges = spells.angelicFeather.attributes.maxCharges
-
-		lookupLogic["$afTime"] = _afTime
-		lookupLogic["$angelicFeatherTime"] = _afTime
-		lookupLogic["$afCharges"] = _afCharges
-		lookupLogic["$angelicFeatherCharges"] = _afCharges
-		lookupLogic["$afMaxCharges"] = _afMaxCharges
-		lookupLogic["$angelicFeatherMaxCharges"] = _afMaxCharges
-
-		if lookupChanged(prevState, "$afTime", _afTime) then
-			local f = TRB.Functions.BarText:TimerPrecision(_afTime)
-			lookup["$afTime"] = f
-			lookup["$angelicFeatherTime"] = f
-		end
-		if lookupChanged(prevState, "$afCharges", _afCharges) then
-			local f = string.format("%.0f", _afCharges)
-			lookup["$afCharges"] = f
-			lookup["$angelicFeatherCharges"] = f
-		end
-		if lookupChanged(prevState, "$afMaxCharges", _afMaxCharges) then
-			local f = string.format("%.0f", _afMaxCharges)
-			lookup["$afMaxCharges"] = f
-			lookup["$angelicFeatherMaxCharges"] = f
-		end
-	end
-
-	-- Block H: Resonant Energy ($resonantEnergyStacks, $resonantEnergyTime)
-	if not activeVars or activeVars["$resonantEnergyStacks"] or activeVars["$resonantEnergyTime"] then
-		local _resonantEnergyTime = 0
-		local _resonantEnergyStacks = 0
-		if snapshots[spells.resonantEnergy.id].buff.isActive then
-			_resonantEnergyTime = snapshots[spells.resonantEnergy.id].buff:GetRemainingTime(currentTime)
-			_resonantEnergyStacks = snapshots[spells.resonantEnergy.id].buff.applications or 0
-		end
-		lookupLogic["$resonantEnergyTime"] = _resonantEnergyTime
-		lookupLogic["$resonantEnergyStacks"] = _resonantEnergyStacks
-		if lookupChanged(prevState, "$resonantEnergyTime", _resonantEnergyTime) then
-			lookup["$resonantEnergyTime"] = TRB.Functions.BarText:TimerPrecision(_resonantEnergyTime)
-		end
-		if lookupChanged(prevState, "$resonantEnergyStacks", _resonantEnergyStacks) then
-			lookup["$resonantEnergyStacks"] = string.format("%.0f", _resonantEnergyStacks)
-		end
-	end
-
-	-- Block I: Void Volley ($voidVolleyCharges, $voidVolleyTime)
-	if not activeVars or activeVars["$voidVolleyCharges"] or activeVars["$voidVolleyTime"] then
-		local _voidVolleyTime = 0
-		local _voidVolleyCharges = 0
-		if snapshots[spells.voidVolley.id].buff.isActive then
-			_voidVolleyTime = snapshots[spells.voidVolley.id].buff:GetRemainingTime(currentTime)
-			_voidVolleyCharges = snapshots[spells.voidVolley.id].buff.applications or 0
-		end
-		lookupLogic["$voidVolleyTime"] = _voidVolleyTime
-		lookupLogic["$voidVolleyCharges"] = _voidVolleyCharges
-		if lookupChanged(prevState, "$voidVolleyTime", _voidVolleyTime) then
-			lookup["$voidVolleyTime"] = TRB.Functions.BarText:TimerPrecision(_voidVolleyTime)
-		end
-		if lookupChanged(prevState, "$voidVolleyCharges", _voidVolleyCharges) then
-			lookup["$voidVolleyCharges"] = string.format("%.0f", _voidVolleyCharges)
-		end
-	end
-
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
---TODO: Remove?
-local function UpdateCastingResourceFinal_Discipline()
-	-- Do nothing for now
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	
-	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-end
-
---TODO: Remove?
-local function UpdateCastingResourceFinal_Holy()
-	-- Do nothing for now
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	
-	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-end
-
-local function UpdateCastingResourceFinal_Shadow()
-	TRB.Data.snapshotData.casting.resourceFinal = CalculateResourceGain(TRB.Data.snapshotData.casting.resourceRaw)
-end
-
----Drops Void Volley back to its out-of-Voidform cap, which the buff is held to whenever Voidform is down.
-local function ClampVoidVolleyCharges()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local buff = snapshots[spells.voidVolley.id].buff
-	local cap = spells.voidVolley.attributes.maxChargesOutOfVoidform
-
-	if buff.isActive and not snapshots[spells.voidform.id].buff.isActive and buff.applications > cap then
-		buff.applications = cap
+---Keeps Void Volley to the charges it may have while Voidform is down.
+local function LimitVoidVolleyCharges()
+	local spells, buff = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]], shadowBuffs.voidVolley
+	if buff.isActive and not shadowBuffs.voidform.isActive then
+		buff.applications = math.min(buff.applications, spells.voidVolley.attributes.maxChargesOutOfVoidform)
 	end
 end
 
----Grants Void Volley charges and refreshes its duration. Charges come from events rather than the aura,
----which reads nil in combat.
 ---@param charges integer
 local function AddVoidVolleyCharges(charges)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	snapshots[spells.voidVolley.id].buff:AddStackOrInitializeCustom(spells.voidVolley.duration, GetTime(), true, charges)
-	ClampVoidVolleyCharges()
+	shadowBuffs.voidVolley:AddStackOrInitializeCustom(spells.voidVolley.duration, GetTime(), true, charges)
+	LimitVoidVolleyCharges()
 end
 
----Refreshes Voidform and applies its exit grant or cap on expiry. Run before reading isActive in an event,
----since the throttled bar update may not have seen the expiry yet.
+---Refreshes Voidform, whose end comes with no event and changes Void Volley's charges. A cast asks too, since the last bar
+---update may not have seen the end yet.
 ---@param currentTime number
 local function RefreshVoidform(currentTime)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	local voidformBuff = TRB.Data.snapshotData.snapshots[spells.voidform.id].buff
-
-	-- Voidform ends on its own timer rather than an event, so the exit grant and cap ride the transition.
-	local wasVoidformActive = voidformBuff.isActive
-	voidformBuff:GetRemainingTime(currentTime)
-	if wasVoidformActive and not voidformBuff.isActive then
-		if talents:IsTalentActive(spells.crushingVoid) then
+	if HasRunOut(shadowBuffs.voidform, currentTime) then
+		if runtime.talents:IsTalentActive(spells.crushingVoid) then
 			AddVoidVolleyCharges(spells.voidVolley.attributes.crushingVoidCharges)
 		else
-			ClampVoidVolleyCharges()
+			LimitVoidVolleyCharges()
 		end
 	end
 end
 
----Handles UNIT_SPELLCAST_ events for the class
----@param event trbSpellCastType
----@param spellId integer
-function TRB.Functions.Class:SpellCast(event, spellId)
-	local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local casting = snapshotData.casting
-	local currentTime = GetTime()
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+function shadow.OnSpecLoaded(spells)
+	runtime.OnSpecLoaded(spells)
+	SetPauseLimit(shadowBuffs.voidform, spells.sustainedPotency)
+end
 
-	-- Angelic Feather charge tracking (shared across all specs)
-	if event == "UNIT_SPELLCAST_SUCCEEDED" then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells|TRB.Classes.Mainline.Priest.ShadowSpells]]
-		if spells.angelicFeather and spellId == spells.angelicFeather.id then
-			local snapshots = snapshotData.snapshots
-			if snapshots[spells.angelicFeather.id] then
-				snapshots[spells.angelicFeather.id].cooldown:SpendCharge(spells.angelicFeather.duration)
-			end
+---What Halo and each pulse Power Surge adds to it give.
+---@param castTime number
+local function ApplyShadowHalo(castTime)
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	if talents:IsTalentActive(spells.sustainedPotency) then
+		RefreshVoidform(GetTime())
+		if shadowBuffs.voidform.isActive then
+			shadowBuffs.voidform:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
+		else
+			shadowBuffs.sustainedPotency:AddStackOrInitializeCustom(spells.sustainedPotency.duration, castTime, true)
 		end
 	end
-
-	if (TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2) and event == "UNIT_SPELLCAST_SUCCEEDED" then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HealerSpells]]
-		if spells.flashHeal ~= nil and spellId == spells.flashHeal.id then
-			local snapshot = spells.surgeOfLight and snapshotData.snapshots
-				and snapshotData.snapshots[spells.surgeOfLight.id]
-			if snapshot ~= nil then
-				snapshot.buff:ArmProcSpend(currentTime)
-			end
-		end
-	end
-
-	if TRB.Data.character.specId == 1 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-		local snapshots = snapshotData.snapshots
-		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
-			casting:SnapshotManaSpell()
-			UpdateCastingResourceFinal_Discipline()
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.evangelism.id then
-				-- Evangelism triggers a free, automatic Power Word: Radiance cast that
-				-- does NOT consume a charge. Record the timestamp so we can suppress the
-				-- deferred PWR SpendCharge. Uses a time window instead of a flag+frame
-				-- approach to avoid C_Timer.After(0) callback ordering issues.
-				snapshotData.attributes.evangelismCastTime = GetTime()
-			elseif spellId == spells.powerWordRadiance.id then
-				-- Harsh Discipline: each Radiance grants a stack (timer refreshed on gain) empowering the next Penance.
-				if talents:IsTalentActive(spells.harshDiscipline) then
-					local hdBuff = snapshots[spells.harshDiscipline.id].buff
-					hdBuff:AddStackOrInitializeCustom(spells.harshDiscipline.duration, currentTime, true)
-				end
-				-- Defer by one frame so the Evangelism timestamp is recorded regardless
-				-- of which SUCCEEDED event fires first within the same frame.
-				local castTime = currentTime
-				C_Timer.After(0, function()
-					local evangelismTime = snapshotData.attributes.evangelismCastTime
-					-- Suppress if Evangelism was cast within a very short window (same frame batch).
-					-- Any real manual PWR cast would be at least a GCD (~1.5s) later.
-					if evangelismTime == nil or (castTime - evangelismTime) > 0.5 then
-						local duration = spells.powerWordRadiance.duration
-						if talents:IsTalentActive(spells.brightPupil) then
-							duration = duration + spells.brightPupil.attributes.durationMod
-						end
-						-- Voidbinding CDR: cooldowns recover cdrPercent faster (rate model)
-						if snapshots[spells.voidbinding.id].buff.isActive then
-							duration = duration / (1 + spells.voidbinding.attributes.cdrPercent)
-						end
-						snapshots[spells.powerWordRadiance.id].cooldown:SpendCharge(duration)
-					end
-				end)
-			end
-		end
-	elseif TRB.Data.character.specId == 2 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-		local snapshots = snapshotData.snapshots
-		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
-			casting:SnapshotManaSpell()
-
-			-- A proc gained partway through cannot empower a cast already in flight. Recorded on START
-			-- only, so pushback (DELAYED) can't requalify one. Instants fire no START and stay nil.
-			if event == "UNIT_SPELLCAST_START" then
-				snapshotData.attributes.surgeOfLightAtCastStart = SurgeOfLightUsable(snapshotData, spells)
-			end
-
-			if spellId == spells.flashHeal.id then
-				casting.spellKey = "flashHeal"
-			elseif spellId == spells.benediction.id then
-				casting.spellKey = "benediction"
-			elseif spellId == spells.prayerOfHealing.id then
-				casting.spellKey = "prayerOfHealing"
-			elseif spellId == spells.smite.id then
-				casting.spellKey = "smite"
-			elseif talents:IsTalentActive(spells.voiceOfHarmony) then
-				if spellId == spells.holyFire.id then --Voice of Harmony
-					casting.spellKey = "holyFire"
-				end
-			end
-			UpdateCastingResourceFinal_Holy()
-		elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.halo.id then
-				if talents:IsTalentActive(spells.manifestedPower) then
-					--TODO: Clean this up into something more automated
-					if talents:IsTalentActive(spells.powerSurge) then
-						local function SustainedPotencyStack()
-							if talents:IsTalentActive(spells.sustainedPotency) then
-								if snapshots[spells.apotheosis.id].buff.isActive then
-									snapshots[spells.apotheosis.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
-								else
-									snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
-								end
-							end
-
-							if talents:IsTalentActive(spells.voiceOfHarmony) then
-								local targetSpell = spells.holyWordSanctify
-								local cooldown = snapshots[targetSpell.id].cooldown
-
-								if talents:IsTalentActive(spells.ultimateSerenity) then
-									targetSpell = spells.holyWordSerenity
-									cooldown = snapshots[targetSpell.id].cooldown
-								end
-
-								if cooldown.onCooldown then
-									local cdrAmount = CalculateHolyWordCooldown(spells.halo.holyWordReduction)
-									cooldown:ReduceCooldown(cdrAmount)
-								end
-							end
-						end
-
-						SustainedPotencyStack()
-						SchedulePowerSurge(spells, SustainedPotencyStack)
-					end
-				end
-			elseif spellId == spells.apotheosis.id then
-				local duration = spells.apotheosis.duration + snapshots[spells.sustainedPotency.id].buff.applications * spells.sustainedPotency.attributes.durationMod
-
-				if talents:IsTalentActive(spells.eternalSanctity) then
-					duration = duration + spells.eternalSanctity.attributes.durationMod
-				end
-
- 				snapshots[spells.sustainedPotency.id].buff:Reset()
-
-				snapshots[spells.apotheosis.id].buff:InitializeCustom(duration, currentTime)
-				snapshots[spells.apotheosis.id].buff.attributes["swmCasts"] = 0
-				StartPausedIfOutOfCombat(snapshots[spells.apotheosis.id].buff)
-
-				-- The free charge keeps the in-flight timer's progress, but the charge after it recharges in full.
-				-- Settling first stops a charge that was already due from being dropped by this grant.
-				for _, hwSpell in ipairs({ spells.holyWordSerenity, spells.holyWordSanctify, spells.holyWordChastise }) do
-					local hwCooldown = snapshots[hwSpell.id].cooldown
-					hwCooldown:SettleExpiredCharges()
-					hwCooldown:GetRemainingTime(currentTime)
-					hwCooldown:GainCharge(hwCooldown.remaining, CalculateHolyWordDuration(hwSpell))
-				end
-			elseif spellId == spells.holyWordSerenity.id then
-				snapshots[spells.holyWordSerenity.id].cooldown:SpendCharge(CalculateHolyWordDuration(spells.holyWordSerenity))
-			elseif spellId == spells.holyWordSanctify.id then
-				snapshots[spells.holyWordSanctify.id].cooldown:SpendCharge(CalculateHolyWordDuration(spells.holyWordSanctify))
-			elseif spellId == spells.holyWordChastise.id then
-				snapshots[spells.holyWordChastise.id].cooldown:SpendCharge(CalculateHolyWordDuration(spells.holyWordChastise))
-			elseif spellId == spells.prayerOfMending.id then
-				-- A cast under Epiphany costs no charge, and its glow hides only after this event.
-				if not snapshots[spells.epiphany.id].buff.isActive then
-					snapshots[spells.prayerOfMending.id].cooldown:SpendCharge(CalculatePrayerOfMendingRecharge())
-				end
-				prayerOfMendingSettleAt = GetTime() + spells.prayerOfMending.attributes.chargeSettleDelay
-			end
-
-			-- Holy Word cooldown reduction from supporting spells
-			local cdrSpell = nil
-			if spellId == spells.smite.id then
-				cdrSpell = spells.smite
-			elseif spellId == spells.holyNova.id then
-				cdrSpell = spells.holyNova
-			elseif spellId == spells.holyFire.id and talents:IsTalentActive(spells.voiceOfHarmony) then
-				cdrSpell = spells.holyFire
-			elseif spellId == spells.flashHeal.id then -- or spellId == spells.benediction.id then
-				if spellId == spells.flashHeal.id then
-					cdrSpell = spells.flashHeal
-				else
-					cdrSpell = spells.benediction
-				end
-
-				if SurgeOfLightEmpoweredCast(snapshotData, spells) and talents:IsTalentActive(spells.energyCycle) then
-					local cooldownSpell = spells.holyWordSanctify
-
-					if talents:IsTalentActive(spells.ultimateSerenity) then
-						cooldownSpell = spells.holyWordSerenity
-					end
-
-					local cooldown = snapshots[cooldownSpell.id].cooldown
-				
-					if cooldown.onCooldown then
-						local cdrAmount = CalculateHolyWordCooldown(spells.energyCycle.holyWordReduction)
-						cooldown:ReduceCooldown(cdrAmount)
-					end
-				end
-
-				if talents:IsTalentActive(spells.lightweaver) then
-					snapshots[spells.lightweaver.id].buff:AddStackOrInitializeCustom(spells.lightweaver.duration, currentTime, true, 1)
-				end
-			elseif spellId == spells.benediction.id then
-				cdrSpell = spells.benediction
-				--NOTE: This is a bug. Remove the check and merge benediction in with 
-				if talents:IsTalentActive(spells.energyCycle) and talents:IsTalentActive(spells.ultimateSerenity) then
-					local cooldown = snapshots[spells.holyWordSerenity.id].cooldown
-					local cdrAmount = CalculateHolyWordCooldown(spells.energyCycle.holyWordReduction)
-					cooldown:ReduceCooldown(cdrAmount)
-				end
-
-				if talents:IsTalentActive(spells.lightweaver) then
-					snapshots[spells.lightweaver.id].buff:AddStackOrInitializeCustom(spells.lightweaver.duration, currentTime, true, 1)
-				end
-			elseif spellId == spells.prayerOfHealing.id then
-				cdrSpell = spells.prayerOfHealing
-
-				if talents:IsTalentActive(spells.spiritwell) and SurgeOfLightEmpoweredCast(snapshotData, spells) and talents:IsTalentActive(spells.energyCycle) then
-					local cooldownSpell = spells.holyWordSanctify
-					local cdrAmount = 0
-
-					if talents:IsTalentActive(spells.ultimateSerenity) then
-						cooldownSpell = spells.holyWordSerenity
-						-- NOTE: This is a bug. We gain 6sec CDR from Spiritwell + Ultimate Serenity, but it should only be 4sec.
-						cdrAmount = CalculateHolyWordCooldown(spells.energyCycle.holyWordReduction * 1.5)
-					else
-						cdrAmount = CalculateHolyWordCooldown(spells.energyCycle.holyWordReduction)
-					end
-
-					local cooldown = snapshots[cooldownSpell.id].cooldown
-					if cooldown.onCooldown then
-						cooldown:ReduceCooldown(cdrAmount)
-					end
-				end
-
-				if talents:IsTalentActive(spells.lightweaver) then
-					snapshots[spells.lightweaver.id].buff:RemoveStack()
-				end
-			elseif spellId == spells.halo.id and talents:IsTalentActive(spells.voiceOfHarmony) and not talents:IsTalentActive(spells.powerSurge) then
-				-- If Power Surge is talented, Halo CDR gets handled above.
-				cdrSpell = spells.halo
-			elseif spellId == spells.prayerOfMending.id and talents:IsTalentActive(spells.voiceOfHarmony) then
-				cdrSpell = spells.prayerOfMending
-			end
-
-			if cdrSpell ~= nil then
-				local hwSpell = cdrSpell --[[@as TRB.Classes.Mainline.Priest.HolyWordSpell]]
-				if hwSpell.holyWordKey ~= nil and hwSpell.holyWordReduction ~= nil then
-					local targetSpell = spells[hwSpell.holyWordKey]
-
-					if hwSpell.holyWordKey == "holyWordSanctify" and talents:IsTalentActive(spells.ultimateSerenity) then
-						targetSpell = spells.holyWordSerenity
-					end
-
-					if targetSpell and talents:IsTalentActive(targetSpell) then
-						local cooldown = snapshots[targetSpell.id].cooldown
-						if cooldown.onCooldown then
-							local cdrAmount = CalculateHolyWordCooldown(hwSpell.holyWordReduction)
-							cooldown:ReduceCooldown(cdrAmount)
-						end
-					end
-				end
-			end
-
-			snapshotData.attributes.surgeOfLightAtCastStart = nil
-		elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
-			-- A stale false would veto the next instant, which fires no START to overwrite it.
-			snapshotData.attributes.surgeOfLightAtCastStart = nil
-		end
-	elseif TRB.Data.character.specId == 3 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-		local snapshots = snapshotData.snapshots
-		if event == "UNIT_SPELLCAST_START" then
-			if spellId == spells.mindBlast.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.mindBlast.resource
-				casting.spellId = spells.mindBlast.id
-				casting.icon = spells.mindBlast.icon
-			elseif spellId == spells.vampiricTouch.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.vampiricTouch.resource
-				casting.spellId = spells.vampiricTouch.id
-				casting.icon = spells.vampiricTouch.icon
-			elseif spellId == spells.voidform.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.voidform.resource
-				casting.spellId = spells.voidform.id
-				casting.icon = spells.voidform.icon
-			elseif spellId == spells.mindgames.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.mindgames.resource
-				casting.spellId = spells.mindgames.id
-				casting.icon = spells.mindgames.icon
-			elseif spellId == spells.halo.id then
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.halo.resource
-				casting.spellId = spells.halo.id
-				casting.icon = spells.halo.icon
-			elseif spellId == spells.voidBlast.id then
-				casting.startTime = currentTime
-				if talents:IsTalentActive(spells.voidInfusion) then
-					casting.resourceRaw = spells.voidBlast.resource + spells.voidInfusion.attributes.resourceMod
-				else
-					casting.resourceRaw = spells.voidBlast.resource
-				end
-				casting.spellId = spells.voidBlast.id
-				casting.icon = spells.voidBlast.icon
-			end
-			UpdateCastingResourceFinal_Shadow()
-		elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
-			if spellId == spells.mindFlay.id then
-				casting.spellId = spells.mindFlay.id
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.mindFlay.resource
-				casting.icon = spells.mindFlay.icon
-
-				if talents:IsTalentActive(spells.surgeOfInsanity) then
-					casting.resourceRaw = casting.resourceRaw * spells.surgeOfInsanity.attributes.resourceMod
-				end
-
-				-- If Mind Flay: Insanity is supposedly active but we're channeling Mind Flay, something got messed up in the buff tracking and we need to clear the buff
-				if snapshots[spells.mindFlayInsanity.id].buff.isActive then
-					snapshots[spells.mindFlayInsanity.id].buff:Reset()
-				end
-			elseif spellId == spells.mindFlayInsanity.castId then
-				casting.spellId = spells.mindFlayInsanity.castId
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.mindFlayInsanity.resource
-				casting.icon = spells.mindFlayInsanity.icon
-
-				snapshots[spells.mindFlayInsanity.id].buff:RemoveStack()
-			elseif spellId == spells.voidTorrent.id then
-				casting.spellId = spells.voidTorrent.id
-				casting.startTime = currentTime
-				casting.resourceRaw = spells.voidTorrent.resource
-				casting.icon = spells.voidTorrent.icon
-
-				snapshots[spells.entropicRift.id].buff:InitializeCustom(spells.entropicRift.duration, currentTime)
-				if talents:IsTalentActive(spells.darkeningHorizon) then
-					snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] = spells.darkeningHorizon.attributes["maxExtensions"]
-				else
-					snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] = 0
-				end
-			end
-			UpdateCastingResourceFinal_Shadow()
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.halo.id then
-				-- Everything Halo grants per tick, so the cast and each Power Surge pulse stay in step.
-				local function HaloTick()
-					if talents:IsTalentActive(spells.sustainedPotency) then
-						RefreshVoidform(GetTime())
-						if snapshots[spells.voidform.id].buff.isActive then
-							snapshots[spells.voidform.id].buff:AddTimeOrInitializeCustom(spells.sustainedPotency.attributes.durationMod)
-						else
-							snapshots[spells.sustainedPotency.id].buff:AddStackOrInitializeCustom(spells.sustainedPotency.duration, currentTime, true)
-						end
-					end
-
-					if talents:IsTalentActive(spells.resonantEnergy) then
-						snapshots[spells.resonantEnergy.id].buff:AddStackOrInitializeCustom(spells.resonantEnergy.duration, currentTime, true)
-					end
-				end
-
-				HaloTick()
-				if talents:IsTalentActive(spells.manifestedPower) or talents:IsTalentActive(spells.sustainedPotency) or talents:IsTalentActive(spells.resonantEnergy) then
-					if talents:IsTalentActive(spells.manifestedPower) then
-						snapshots[spells.mindFlayInsanity.id].buff:InitializeCustom(spells.mindFlayInsanity.duration, currentTime, true)
-					end
-
-					--TODO: Clean this up into something more automated
-					if talents:IsTalentActive(spells.powerSurge) then
-						SchedulePowerSurge(spells, function(delay)
-							if talents:IsTalentActive(spells.manifestedPower) then
-								snapshots[spells.mindFlayInsanity.id].buff:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + delay, true)
-							end
-							HaloTick()
-						end)
-					end
-				end
-			elseif spellId == spells.voidform.id then
-				local duration = spells.voidform.duration + snapshots[spells.sustainedPotency.id].buff.applications * spells.sustainedPotency.attributes.durationMod
- 				snapshots[spells.sustainedPotency.id].buff:Reset()
-
-				snapshots[spells.voidform.id].buff:InitializeCustom(duration, currentTime)
-				snapshots[spells.voidform.id].buff.attributes["swmCasts"] = 0
-				StartPausedIfOutOfCombat(snapshots[spells.voidform.id].buff)
-
-				local voidVolleyCharges = spells.voidVolley.attributes.voidformCharges
-				if talents:IsTalentActive(spells.improvedVoidform) then
-					voidVolleyCharges = voidVolleyCharges + spells.voidVolley.attributes.improvedVoidformCharges
-				end
-				AddVoidVolleyCharges(voidVolleyCharges)
-			elseif spellId == spells.voidVolley.castId then
-				snapshots[spells.voidVolley.id].buff:RemoveStack()
-			elseif spellId == spells.shadowWordMadness.castId then
-				if talents:IsTalentActive(spells.screamsOfTheVoid) then
-					snapshots[spells.screamsOfTheVoid.id].buff:AddTimeOrInitializeCustom(spells.screamsOfTheVoid.duration, currentTime)
-				end
-
-				RefreshVoidform(currentTime)
-				if snapshots[spells.voidform.id].buff.isActive and talents:IsTalentActive(spells.ancientMadness) and snapshots[spells.voidform.id].buff.attributes["swmCasts"] < spells.ancientMadness.attributes.maxCasts then
-					local increasedDuration = spells.ancientMadness.attributes.durationMod
-					snapshots[spells.voidform.id].buff:AddTimeOrInitializeCustom(increasedDuration)
-					snapshots[spells.voidform.id].buff.attributes["swmCasts"] = snapshots[spells.voidform.id].buff.attributes["swmCasts"] + 1
-				end
-			elseif spellId == spells.tentacleSlam.castId then
-				if TRB.Functions.Item:HasSetBonus(TRB.Classes.Mainline.Priest.ShadowSpells.midnightSeason2SetKey, 4) then
-					AddVoidVolleyCharges(spells.voidVolley.attributes.tentacleSlamCharges)
-				end
-
-				if talents:IsTalentActive(spells.screamsOfTheVoid) and talents:IsTalentActive(spells.maddeningTentacles) then
-					local deathCountAtCast = Character:GetDeathCount()
-					C_Timer.After((spells.tentacleSlam.attributes.delay), function()
-						if Character:GetDeathCount() ~= deathCountAtCast then
-							return
-						end
-						snapshots[spells.screamsOfTheVoid.id].buff:AddTimeOrInitializeCustom(spells.screamsOfTheVoid.duration, currentTime+spells.tentacleSlam.attributes.delay)
-					end)
-				end
-			elseif spellId == spells.voidBlast.id then
-				snapshots[spells.entropicRift.id].buff:GetRemainingTime(currentTime) -- Force update of remaining time before checking
-				if talents:IsTalentActive(spells.darkeningHorizon) and snapshots[spells.entropicRift.id].buff.isActive and snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] > 0 then
-					snapshots[spells.entropicRift.id].buff:AddTimeOrInitializeCustom(spells.darkeningHorizon.duration, currentTime)
-					snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] = snapshots[spells.entropicRift.id].buff.attributes["extensionsRemaining"] - 1
-				end
-			end
-		end
+	if talents:IsTalentActive(spells.resonantEnergy) then
+		shadowBuffs.resonantEnergy:AddStackOrInitializeCustom(spells.resonantEnergy.duration, castTime, true)
 	end
 end
 
--- One overlay artwork per Surge of Light stack (see overlayIds on the spell definition). The set
--- only answers "is any stack still up", which is what separates a full loss from a spend.
----@type table<integer, boolean>
-local surgeOfLightVisibleOverlays = {}
-
----@param snapshotData TRB.Classes.SnapshotData
----@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
----@return integer
-local function GetSurgeOfLightStacks(snapshotData, spells)
-	local snapshot = spells.surgeOfLight and snapshotData.snapshots
-		and snapshotData.snapshots[spells.surgeOfLight.id]
-	if snapshot == nil or not snapshot.buff.isActive then
-		return 0
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param currentTime number
+local function CastShadowHalo(spells, currentTime)
+	local talents = runtime.talents --[[@as TRB.Classes.Talents]]
+	ApplyShadowHalo(currentTime)
+	if talents:IsTalentActive(spells.manifestedPower) then
+		shadowBuffs.mindFlayInsanity:InitializeCustom(spells.mindFlayInsanity.duration, currentTime, true)
 	end
-	return snapshot.buff.applications or 0
-end
-
--- Reused per tick by FireSurgeOfLightCues; canPlay is refreshed on every call.
-local surgeOfLightCues = {
-	{ id = "surgeOfLight", threshold = 1, canPlay = true },
-	{ id = "surgeOfLight2", threshold = 2, canPlay = true },
-}
-
----Fires the Surge of Light stack cues. Stacks are Lua-tracked, so the two-stack cue wins when a proc
----takes you straight to two, and the one-stack cue can offer a play-on-drop for spending back to one.
----@param specSettings table
----@param snapshotData TRB.Classes.SnapshotData
----@param spells TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells
-local function FireSurgeOfLightCues(specSettings, snapshotData, spells)
-	local spiritwellActive = (talents ~= nil and spells.spiritwell ~= nil
-		and talents:IsTalentActive(spells.spiritwell)) or false
-
-	---Holy's Spiritwell gate is per cue, so each one silences only itself.
-	---@param cueId string
-	---@return boolean
-	local function CanPlay(cueId)
-		local cue = specSettings.audio and specSettings.audio[cueId]
-		local configuration = cue and cue.configuration
-		if configuration ~= nil and configuration.requireSpiritwellTalent then
-			return spiritwellActive
-		end
-		return true
-	end
-
-	surgeOfLightCues[1].canPlay = CanPlay("surgeOfLight")
-	surgeOfLightCues[2].canPlay = CanPlay("surgeOfLight2")
-	TRB.Functions.AudioCues:FireValueGroup(specSettings, snapshotData, "surgeOfLightStacks",
-		GetSurgeOfLightStacks(snapshotData, spells), surgeOfLightCues)
-end
-
----Keeps Surge of Light readable as active for the rest of the frame batch that dropped it.
----@param snapshotData TRB.Classes.SnapshotData
-local function StartSurgeOfLightGrace(snapshotData)
-	snapshotData.attributes.surgeOfLightActiveGrace = true
-	C_Timer.After(0.05, function()
-		snapshotData.attributes.surgeOfLightActiveGrace = false
-	end)
-end
-
----Drops everything the manual tracker banked. Manual tracking only runs while a healer spec is
----played, so anything held over a spec change is stale.
-local function ResetSurgeOfLightTracking()
-	wipe(surgeOfLightVisibleOverlays)
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
-	local snapshot = spells and spells.surgeOfLight and snapshotData.snapshots
-		and snapshotData.snapshots[spells.surgeOfLight.id]
-	if snapshot ~= nil then
-		snapshot.buff:Reset()
-		snapshot.buff:ResetProcCharges()
-	end
-	snapshotData.attributes.surgeOfLightActiveGrace = false
-	snapshotData.attributes.surgeOfLightAtCastStart = nil
-	TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight")
-	TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight2")
-end
-
----Every Surge of Light stack change fires SPELL_UPDATE_USES on Flash Heal, not on the buff itself.
----@param spellId integer?
-local function HandleSurgeOfLightEvent(spellId)
-	if TRB.Data.character.specId ~= 1 and TRB.Data.character.specId ~= 2 then return end
-
-	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
-	if not (spells and spells.flashHeal and spells.surgeOfLight) then return end
-	if spellId ~= spells.flashHeal.id then return end
-
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshot = snapshotData and snapshotData.snapshots and snapshotData.snapshots[spells.surgeOfLight.id]
-	if snapshot == nil then return end
-
-	local outcome = snapshot.buff:HandleProcChargeEvent()
-	if outcome == "spend" or outcome == "expire" then
-		-- The Holy Word CDR path reads the buff on UNIT_SPELLCAST_SUCCEEDED, which can land after
-		-- this; the grace keeps the cast that burned the charge from missing it.
-		StartSurgeOfLightGrace(snapshotData)
-		if not snapshot.buff.isActive then
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight")
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight2")
-		end
-	end
-
-	TRB.Data.lookupDirty = true
-	TRB.Functions.Class:TriggerResourceBarUpdates()
-end
-
----Epiphany follows Prayer of Mending's glow, the only sign of it in combat.
----@param spellId integer?
----@param isShow boolean
-local function HandleEpiphanyGlowEvent(spellId, isShow)
-	if TRB.Data.character.specId ~= 2 then return end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	if spellId ~= spells.prayerOfMending.id then return end
-
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local epiphanyBuff = snapshotData.snapshots[spells.epiphany.id].buff
-	if not isShow then
-		epiphanyBuff:Reset()
-		-- Keep isCustom so RefreshAllBuffs() won't re-detect the game aura
-		epiphanyBuff.isCustom = true
-		TRB.Functions.AudioCues:ResetLatch(snapshotData, "epiphany")
-	elseif talents:IsTalentActive(spells.epiphany) then
-		epiphanyBuff:InitializeCustom(spells.epiphany.duration, GetTime())
-		TRB.Functions.AudioCues:FireOnEvent(TRB.Data.settings.priest.holy, snapshotData, "epiphany")
-	end
-
-	TRB.Data.lookupDirty = true
-	TRB.Functions.Class:TriggerResourceBarUpdates()
-end
-
----A second Epiphany proc shows no new glow, but names the buff on SPELL_UPDATE_COOLDOWN and restarts its time.
----@param spellId integer?
-local function HandleEpiphanyRefreshEvent(spellId)
-	if TRB.Data.character.specId ~= 2 then return end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	if spellId ~= spells.epiphany.id then return end
-
-	-- The buff's end names it too, in the frame its glow hides, so only a tracked Epiphany restarts.
-	local epiphanyBuff = TRB.Data.snapshotData.snapshots[spells.epiphany.id].buff
-	if not epiphanyBuff.isActive then return end
-
-	epiphanyBuff:InitializeCustom(spells.epiphany.duration, GetTime())
-	TRB.Data.lookupDirty = true
-end
-
----Updates data based on spell events
-local function HandleSpellEvents(self, event, ...)
-	-- First because it fires far more often than the rest.
-	if event == "SPELL_UPDATE_COOLDOWN" then
-		local spellId = ...
-		HandleEpiphanyRefreshEvent(spellId)
-	elseif event == "SPELL_UPDATE_CHARGES" then
-		if TRB.Data.character.specId == 2 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-			prayerOfMendingSettleAt = GetTime() + spells.prayerOfMending.attributes.chargeSettleDelay
-		end
-	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
-		local spellId = ...
-		HandleEpiphanyGlowEvent(spellId, event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-	elseif event == "SPELL_UPDATE_USES" then
-		local spellId = ...
-		HandleSurgeOfLightEvent(spellId)
-	elseif event == "SPELL_ACTIVATION_OVERLAY_SHOW" or event == "SPELL_ACTIVATION_OVERLAY_HIDE" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		local isShow = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
-		if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
-			-- Flag only: a hide-all carries no spell id and is always followed by a re-show of whatever is
-			-- still up, and leaving the stack count to SPELL_UPDATE_USES keeps a misread from wiping it.
-			if spellId ~= nil and spells.surgeOfLight.attributes.overlayIds[spellId] then
-				surgeOfLightVisibleOverlays[spellId] = isShow or nil
-				local surgeOfLightSnapshot = snapshotData.snapshots[spells.surgeOfLight.id]
-				if surgeOfLightSnapshot ~= nil then
-					surgeOfLightSnapshot.buff:SetProcOverlay(next(surgeOfLightVisibleOverlays) ~= nil)
-				end
+	if talents:IsTalentActive(spells.powerSurge) then
+		SchedulePowerSurge(spells, function(delay)
+			if talents:IsTalentActive(spells.manifestedPower) then
+				shadowBuffs.mindFlayInsanity:AddStackOrInitializeCustom(spells.mindFlayInsanity.duration, currentTime + delay, true)
 			end
-		elseif TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-			if spellId == spells.shadowyInsight.id then
-				snapshotData.attributes.shadowyInsightActive = isShow
-			end
-		end
-	elseif event == "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" then
-		local spellId, rSpellId = ...
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		if TRB.Data.character.specId == 1 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-			if spellId == spells.powerWordShield.id then
-				if rSpellId == nil or rSpellId ~= spells.masterTheDarkness.id then
-					snapshotData.snapshots[spells.masterTheDarkness.id].buff:Reset()
-					-- Keep isCustom so RefreshAllBuffs() won't re-detect the game aura
-					snapshotData.snapshots[spells.masterTheDarkness.id].buff.isCustom = true
-					TRB.Data.lookupDirty = true
-				elseif rSpellId == spells.masterTheDarkness.id then
-					snapshotData.snapshots[spells.masterTheDarkness.id].buff:AddTimeOrInitializeCustom(spells.masterTheDarkness.duration, GetTime())
-				end
-			end
-		elseif TRB.Data.character.specId == 2 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-			if spellId == spells.flashHeal.id then
-				local benedictionBuff = snapshotData.snapshots[spells.benediction.id].buff
-				if rSpellId == nil or rSpellId ~= spells.benediction.id then
-					benedictionBuff:Reset()
-					benedictionBuff.isCustom = true
-					TRB.Functions.AudioCues:ResetLatch(snapshotData, "benediction")
-				else
-					benedictionBuff:AddTimeOrInitializeCustom(spells.benediction.duration, GetTime())
-					TRB.Functions.AudioCues:FireOnEvent(TRB.Data.settings.priest.holy, snapshotData, "benediction")
-				end
-			end
-		end
+			ApplyShadowHalo(currentTime)
+		end)
 	end
 end
 
-
-local spellEventFrame = CreateFrame("Frame")
-spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
-
-function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-	spellEventFrame:RegisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
-	-- Surge of Light is a healer proc; toggled both ways because EventRegistration reaches here
-	-- without a DisableEvents() first when moving between supported specs.
-	if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 then
-		spellEventFrame:RegisterEvent("SPELL_UPDATE_USES")
-	else
-		spellEventFrame:UnregisterEvent("SPELL_UPDATE_USES")
-	end
-	-- Prayer of Mending's charges and Epiphany are Holy's alone, toggled both ways for the same reason.
-	if TRB.Data.character.specId == 2 then
-		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
-		spellEventFrame:RegisterEvent("SPELL_UPDATE_CHARGES")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-		spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-	else
-		spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
-		spellEventFrame:UnregisterEvent("SPELL_UPDATE_CHARGES")
-		spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-		spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-	end
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param currentTime number
+local function CastVoidform(spells, currentTime)
+	StartEmpowerment(shadowBuffs, "voidform", spells.voidform.duration, spells.sustainedPotency, currentTime)
+	shadowBuffs.voidform.attributes.swmCasts = 0
+	local volley = spells.voidVolley.attributes
+	AddVoidVolleyCharges(volley.voidformCharges + (runtime.talents:IsTalentActive(spells.improvedVoidform) and volley.improvedVoidformCharges or 0))
 end
 
-function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
-	spellEventFrame:UnregisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
-	spellEventFrame:UnregisterEvent("SPELL_UPDATE_USES")
-	spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
-	spellEventFrame:UnregisterEvent("SPELL_UPDATE_CHARGES")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-end
-
-local function UpdateSnapshot()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells|TRB.Classes.Mainline.Priest.ShadowSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	snapshots[spells.angelicFeather.id].cooldown:Refresh(true)
-end
-
-local function UpdateSnapshot_Healers()
-	local _
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.HolySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	local surgeOfLight = snapshots[spells.surgeOfLight.id]
-	if surgeOfLight ~= nil then
-		local outcome = surgeOfLight.buff:RefreshProcCharges()
-		if outcome ~= nil then
-			TRB.Data.lookupDirty = true
-			if outcome == "expire" then
-				TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight")
-				TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "surgeOfLight2")
-			end
-		end
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param currentTime number
+local function CastShadowWordMadness(spells, currentTime)
+	local talents, voidform = runtime.talents --[[@as TRB.Classes.Talents]], shadowBuffs.voidform
+	if talents:IsTalentActive(spells.screamsOfTheVoid) then
+		shadowBuffs.screamsOfTheVoid:AddTimeOrInitializeCustom(spells.screamsOfTheVoid.duration, currentTime)
 	end
-
-	-- Track Flash Heal mana cost to detect Surge of Light via cost reduction
-	local currentFlashHealCost = spells.flashHeal:GetPrimaryResourceCost(true) or 0
-	if currentFlashHealCost > 0 then
-		local baseManaCost = spells.flashHeal.attributes.baseManaCost
-		if baseManaCost == nil then
-			-- First time seeing a non-zero cost, store it
-			spells.flashHeal.attributes.baseManaCost = currentFlashHealCost
-		elseif currentFlashHealCost >= baseManaCost * 2 then
-			-- We captured a reduced cost initially, overwrite with the higher (true base) cost
-			spells.flashHeal.attributes.baseManaCost = currentFlashHealCost
-		end
-	end
-
-	local currentTime = GetTime()
-	if currentTime >= nextVoidbindingKeyCheckAt then
-		nextVoidbindingKeyCheckAt = currentTime + VOIDBINDING_KEY_CHECK_INTERVAL
-		inVoidbindingKeyRange = IsInVoidbindingKeyRange()
-	end
-	if inVoidbindingKeyRange then
-		-- 1. Capture last known good offensive vers (before it becomes secret).
-		local liveVers = GetCombatRatingBonus(29)
-		if not issecretvalue(liveVers) and type(liveVers) == "number" and liveVers > 0 then
-			lastKnownVersOffensive = liveVers
-		end
-
-		-- 2. Parse the healing value from Prayer of Mending's spell description.
-		local desc = C_Spell.GetSpellDescription(spells.prayerOfMending.id)
-		local currentHealing = TRB.Functions.String:ParseFirstNumber(desc)
-
-		if currentHealing and previousDescriptionHealing
-			and currentHealing ~= previousDescriptionHealing
-			and lastKnownVersOffensive and lastKnownVersOffensive > 0
-			and not snapshots[spells.voidbinding.id].buff.isActive then
-			-- 3. Normalize both values by dividing out the known vers, then compute
-			--    the percentage increase. If it matches the Voidbinding vers within
-			--    +/- 1%, flag the buff as gained.
-			local versDivisor = 1 + lastKnownVersOffensive / 100
-			local prevNorm = previousDescriptionHealing / versDivisor
-			local currNorm = currentHealing / versDivisor
-			local diffPercent = (currNorm - prevNorm) / prevNorm * 100
-			local expectedPercent = spells.voidbinding.attributes.versPercent * 100
-
-			--[[print("VB Detection: prev=" .. previousDescriptionHealing .. " curr=" .. currentHealing
-				.. " vers=" .. string.format("%.2f", lastKnownVersOffensive)
-				.. " diffPct=" .. string.format("%.2f", diffPercent)
-				.. " expected=" .. expectedPercent)]]
-
-			if math.abs(diffPercent - expectedPercent) <= 1 then
-				snapshots[spells.voidbinding.id].buff:InitializeCustom(spells.voidbinding.duration, GetTime())
-				ApplyVoidbindingCDR(true)
-				--print("Voidbinding DETECTED via tooltip: +" .. string.format("%.2f", diffPercent) .. "% vers")
-			end
-			-- Don't detect loss -- let the buff timer expire naturally.
-		end
-
-		if currentHealing then
-			previousDescriptionHealing = currentHealing
-		end
-	end
-end
-
-local function UpdateSnapshot_Voidweaver()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells|TRB.Classes.Mainline.Priest.ShadowSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local entropicRift = snapshots[spells.entropicRift.id]
-	
-	if entropicRift.buff.isActive then
-		entropicRift.buff:GetRemainingTime()
-		if not entropicRift.buff.isActive then
-			entropicRift.buff.attributes["extensionsRemaining"] = 0
-		end
-	end
-end
-
-local function UpdateSnapshot_Discipline()
-	local currentTime = GetTime()
-	UpdateSnapshot()
-	UpdateSnapshot_Healers()
-	--UpdateSnapshot_Voidweaver()
-	
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	--[[snapshots[spells.shadowCovenant.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.entropicRift.id].buff:GetRemainingTime(currentTime)]]
-
-	snapshots[spells.masterTheDarkness.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.powerWordRadiance.id].cooldown:Refresh(true)
-
-	-- Voidbinding buff natural expiry
-	local wasVoidbindingActive = snapshots[spells.voidbinding.id].buff.isActive
-	snapshots[spells.voidbinding.id].buff:GetRemainingTime(currentTime)
-	if wasVoidbindingActive and not snapshots[spells.voidbinding.id].buff.isActive then
-		ApplyVoidbindingCDR(false)
-	end
-end
-
-local function UpdateSnapshot_Holy()
-	local currentTime = GetTime()
-	UpdateSnapshot()
-	UpdateSnapshot_Healers()
-	
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	snapshots[spells.apotheosis.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.sustainedPotency.id].buff:GetRemainingTime(currentTime)
-
-	-- Track Lightweaver active→inactive transition so that bar text gets one final
-	-- refresh when the buff expires out of combat.  Without this, the early-out in
-	-- UpdateResourceBarText (HasActiveTimers() == false) prevents RefreshLookupData
-	-- from clearing the stale $lightweaverStacks / $lightweaverTime values.
-	local wasLightweaverActive = snapshots[spells.lightweaver.id].buff.isActive
-	snapshots[spells.lightweaver.id].buff:GetRemainingTime(currentTime)
-	if wasLightweaverActive and not snapshots[spells.lightweaver.id].buff.isActive then
-		TRB.Data.lookupDirty = true
-	end
-
-	snapshots[spells.holyWordSerenity.id].cooldown:Refresh(true)
-	snapshots[spells.holyWordSanctify.id].cooldown:Refresh(true)
-	snapshots[spells.holyWordChastise.id].cooldown:Refresh()
-	if prayerOfMendingSettleAt ~= nil and currentTime >= prayerOfMendingSettleAt then
-		prayerOfMendingSettleAt = nil
-		SyncPrayerOfMendingCharges()
-	end
-	snapshots[spells.prayerOfMending.id].cooldown:Refresh(true)
-
-	-- Voidbinding buff natural expiry
-	local wasVoidbindingActive = snapshots[spells.voidbinding.id].buff.isActive
-	snapshots[spells.voidbinding.id].buff:GetRemainingTime(currentTime)
-	if wasVoidbindingActive and not snapshots[spells.voidbinding.id].buff.isActive then
-		ApplyVoidbindingCDR(false)
-	end
-
-	-- Epiphany running out unused: its glow hides a moment after its 20 seconds do.
-	local epiphanyBuff = snapshots[spells.epiphany.id].buff
-	if epiphanyBuff.isActive then
-		epiphanyBuff:GetRemainingTime(currentTime)
-		if not epiphanyBuff.isActive then
-			TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "epiphany")
-			TRB.Data.lookupDirty = true
-		end
-	end
-
-	-- Benediction buff natural expiry (handled by the Snapshot's buff timer).
-	local wasBenedictionActive = snapshots[spells.benediction.id].buff.isActive
-	snapshots[spells.benediction.id].buff:GetRemainingTime(currentTime)
-	if wasBenedictionActive and not snapshots[spells.benediction.id].buff.isActive then
-		TRB.Functions.AudioCues:ResetLatch(TRB.Data.snapshotData, "benediction")
-		TRB.Data.lookupDirty = true
-	end
-end
-
-local function UpdateSnapshot_Shadow()
-	local currentTime = GetTime()
-	UpdateSnapshot()
-	UpdateSnapshot_Voidweaver()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-
-	snapshots[spells.mindFlayInsanity.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.sustainedPotency.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.resonantEnergy.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.voidVolley.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.mindDevourer.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.entropicRift.id].buff:GetRemainingTime(currentTime)
 	RefreshVoidform(currentTime)
-	--snapshots[spells.mindBlast.id].cooldown:Refresh()
+	local extensions = voidform.attributes.swmCasts or 0
+	if voidform.isActive and talents:IsTalentActive(spells.ancientMadness) and extensions < spells.ancientMadness.attributes.maxCasts then
+		voidform:AddTimeOrInitializeCustom(spells.ancientMadness.attributes.durationMod)
+		voidform.attributes.swmCasts = extensions + 1
+	end
 end
 
-
--- Each spec's built-in indicators by the talent they can't be met without; any one of a list will do.
-local indicatorGates = {
-	discipline = {
-		surgeOfLight = "surgeOfLight",
-		surgeOfLight2 = "surgeOfLight",
-		voidShield = { "masterTheDarkness", "masterTheDarkness2", "masterTheDarkness3" },
-	},
-	holy = {
-		benediction = { "benediction", "benediction2", "benediction3" },
-		holyWordSerenity = "holyWordSerenity",
-		holyWordSanctify = "holyWordSanctify",
-		holyWordChastise = "holyWordChastise",
-		apotheosisEnd = "apotheosis",
-		apotheosis = "apotheosis",
-		-- Archon's Manifested Power grants Surge of Light with each Halo.
-		surgeOfLight = { "surgeOfLight", "manifestedPower" },
-		surgeOfLight2 = { "surgeOfLight", "manifestedPower" },
-		lightweaver = "lightweaver",
-		epiphany = "epiphany",
-	},
-	shadow = {
-		instantMindBlast = { "shadowyInsight", "voidEmpowerment" },
-		voidformEnd = "voidform",
-		voidform = "voidform",
-		mindDevourer = "mindDevourer",
-		entropicRift = "voidTorrent",
-		resonantEnergy = "resonantEnergy",
-		borderMindFlayInsanity = { "surgeOfInsanity", "manifestedPower" },
-		shadowWordMadnessUsable = "shadowWordMadness",
-	},
-}
-
--- Reused per-tick scratch tables for UpdateResourceBar (see conditionMap/barColorMap sites).
--- Held in one table so UpdateResourceBar gains a single upvalue rather than one per site.
-local scratch = {
-	gateState1 = Color:NewIndicatorGateState(),
-	gateState2 = Color:NewIndicatorGateState(),
-	gateState3 = Color:NewIndicatorGateState(),
-	conditionMap1 = {},
-	manaBarColors1 = {},
-	powerWordsBarColors1 = {},
-	barColorMap1 = {},
-	conditionMap2 = {},
-	manaBarColors2 = {},
-	holyWordsBarColors1 = {},
-	lightweaverBarColors1 = {},
-	holyWordNodeColors1 = {
-		holyWordSerenity = {},
-		holyWordSanctify = {},
-		holyWordChastise = {},
-	},
-	barColorMap2 = {},
-	conditionMap3 = {},
-	insanityBarColors1 = {},
-	manaBarColors3 = {},
-	barColorMap3 = {},
-	serenityCues = {
-		{ id = "holyWordSerenityCharge1", condition = false },
-		{ id = "holyWordSerenityCharge2", condition = false },
-	},
-	sanctifyCues = {
-		{ id = "holyWordSanctifyCharge1", condition = false },
-		{ id = "holyWordSanctifyCharge2", condition = false },
-	},
-	devouringPlagueCues = {
-		{ id = "dpReady", condition = false },
-		{ id = "mdProc", condition = false },
-	},
-}
-
----Draws the Angelic Feather charges.
----@param specSettings table
----@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
----@param spells table
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
 ---@param currentTime number
-local function UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
-	local featherGroup = TRB.Frames.barGroups.utility
-	local cooldown = TRB.Data.snapshotData.snapshots[spells.angelicFeather.id].cooldown
-	local charges = cooldown.manualCharges or 0
-	local maxCharges = spells.angelicFeather.attributes.maxCharges
-	local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
-	if Bar:IsGroupHeld(featherGroup, maxCharges, charges, isRecharging) then
-		if isRecharging then
-			Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.utility[charges + 1], featherGroup:GetNode(charges + 1), cooldown:GetManualCooldownProgress(currentTime), 1)
-		end
-		return
+local function CastTentacleSlam(spells, currentTime)
+	local talents = runtime.talents --[[@as TRB.Classes.Talents]]
+	if TRB.Functions.Item:HasSetBonus(spells.midnightSeason2SetKey, 4) then
+		AddVoidVolleyCharges(spells.voidVolley.attributes.tentacleSlamCharges)
 	end
-
-	local utilityColors = specSettings.colors.bars.utility
-	for chargeIndex = 1, maxCharges do
-		local utilNode = featherGroup:GetNode(chargeIndex)
-		if utilNode then
-			local nodeColorKey = nodeKeys.angelicFeather[chargeIndex]
-			local nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[nodeColorKey] or "FFFFD700"
-			-- sameColor: use highest filled charge's color for all filled nodes
-			if utilityColors.sameColor and chargeIndex <= charges and charges > 0 then
-				local highestKey = nodeKeys.angelicFeather[charges]
-				nodeColor = utilityColors.nodeColors and utilityColors.nodeColors[highestKey] or nodeColor
-			end
-			local value = 0
-			if chargeIndex <= charges then
-				value = 1
-			elseif chargeIndex == charges + 1 and isRecharging then
-				value = cooldown:GetManualCooldownProgress(currentTime)
-			end
-			utilNode:ClearTimerDuration()
-			Bar:SetBarNodeValue(specCacheSettings, nodeKeys.utility[chargeIndex], utilNode, value, 1)
-			Bar:PaintNode(utilNode, nil, nodeColor, utilityColors.border.color, utilityColors.background.color)
-		end
-	end
-	Bar:HoldGroup(featherGroup, maxCharges, charges, isRecharging)
-end
-
--- The Holy Words the bar was last drawn with, in node order: each one's cooldown and first node.
-local drawnHolyWords = { count = 0, nodeCount = 0, cooldowns = {}, firstNodes = {} }
-
----Packs the charges of the Holy Words drawn into one number, so any node changing state changes it.
----@return integer
-local function GetHolyWordsState()
-	local state = 0
-	for i = 1, drawnHolyWords.count do
-		local cooldown = drawnHolyWords.cooldowns[i]
-		local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
-		state = state * 128 + (cooldown.manualCharges or 0) * 16 + (cooldown.manualMaxCharges or 1) * 2 + (isRecharging and 1 or 0)
-	end
-	return state
-end
-
----Draws the Holy Word charges.
----@param specSettings table
----@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
----@param spells TRB.Classes.Mainline.Priest.HolySpells
----@param currentTime number
----@param barColors table # The bar's indicator colors
----@param wordColors table<string, table> # Each Holy Word's own indicator colors, for its recharging node
-local function UpdateHolyWords(specSettings, specCacheSettings, spells, currentTime, barColors, wordColors)
-	local holyWordsGroup = TRB.Frames.barGroups.holyWords
-	if holyWordsGroup == nil then
-		BuildHolyWordNodeMapping()
-		return
-	end
-	if Bar:IsGroupHeld(holyWordsGroup, drawnHolyWords.nodeCount, GetHolyWordsState()) then
-		for i = 1, drawnHolyWords.count do
-			local cooldown = drawnHolyWords.cooldowns[i]
-			if cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-				local x = drawnHolyWords.firstNodes[i] + (cooldown.manualCharges or 0)
-				Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.comboPoint[x], holyWordsGroup:GetNode(x), cooldown:GetManualCooldownProgress(currentTime), 1)
-			end
-		end
-		return
-	end
-
-	local hwColors = specSettings.colors.bars.holyWords
-	local cpBorderColor = barColors.border or hwColors.border.color
-	local cpBackgroundColor = barColors.background or hwColors.background.color
-	local snapshots = TRB.Data.snapshotData.snapshots
-	local wordCount, currentCp = 0, 1
-
-	-- Use BarTypeDefinition ordering to iterate Holy Words in user-configured order
-	local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-	local orderedKeys = holyWordsBarTypeDef:GetOrderedNodeKeys(hwColors)
-
-	-- Rebuild runtime node mapping for GetBarTextFrame
-	BuildHolyWordNodeMapping()
-
-	for _, nodeKey in ipairs(orderedKeys) do
-		local hwDef = holyWordKeyToDef[nodeKey]
-		local nodeColorEntry = hwColors.nodeColors[nodeKey]
-		local nodeEnabled = nodeColorEntry and nodeColorEntry.enabled
-		if hwDef and hwDef.spell and nodeEnabled and talents:IsTalentActive(hwDef.spell) then
-			-- Sanctify is removed by Ultimate Serenity
-			if nodeKey ~= "holyWordSanctify" or not talents:IsTalentActive(spells.ultimateSerenity) then
-				local cooldown = snapshots[hwDef.spell.id].cooldown
-				local charges = cooldown.manualCharges or 0
-				local maxCharges = cooldown.manualMaxCharges or 1
-				local baseColor = nodeColorEntry.color or "FFFFFFFF"
-				local endCapElement = holyWordEndCapElements[nodeKey]
-				wordCount = wordCount + 1
-				drawnHolyWords.cooldowns[wordCount], drawnHolyWords.firstNodes[wordCount] = cooldown, currentCp
-
-				-- Per-HW indicator colors for node-specific coloring on the recharging node
-				local hwNodeColors = wordColors[hwDef.key]
-
-				for chargeIndex = 1, maxCharges do
-					local cpNode = holyWordsGroup:GetNode(currentCp)
-					if cpNode then
-						local cpColor = barColors.bar or baseColor
-						local nodeBorderColor = cpBorderColor
-						local nodeBackgroundColor = cpBackgroundColor
-						local value = 0
-						if chargeIndex <= charges then
-							-- Available charge: full bar
-							value = 1
-						elseif chargeIndex == charges + 1 and cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil then
-							-- Currently recharging: manual timer-based progress
-							value = cooldown:GetManualCooldownProgress(currentTime)
-						end
-						cpNode:ClearTimerDuration()
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[currentCp], cpNode, value, 1)
-						-- Per-HW indicator: node-specific coloring on the recharging node only
-						if chargeIndex == charges + 1 then
-							if hwNodeColors.bar then cpColor = hwNodeColors.bar end
-							if hwNodeColors.border then nodeBorderColor = hwNodeColors.border end
-							if hwNodeColors.background then nodeBackgroundColor = hwNodeColors.background end
-						end
-						Bar:PaintNode(cpNode, "holyWordsBar", cpColor, nodeBorderColor, nodeBackgroundColor, endCapElement, barColors[endCapElement])
-					end
-					currentCp = currentCp + 1
-				end
-			end
-		end
-	end
-	drawnHolyWords.count, drawnHolyWords.nodeCount = wordCount, currentCp - 1
-	Bar:HoldGroup(holyWordsGroup, drawnHolyWords.nodeCount, GetHolyWordsState())
-end
-
-local function UpdateResourceBar()
-	local currentTime = GetTime()
-	local refreshText = false
-	local coreSettings = TRB.Data.settings.core
-	local classSettings = TRB.Data.settings.priest
-	local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-
-	-- Always call HideResourceBar first to ensure visibility is correctly determined
-	-- even if we return early due to missing data
-	Bar:HideResourceBar()
-
-	if not (barGroups and barGroups.primary) then
-		return
-	end
-
-	local primaryNode = barGroups.primary:GetNode(1)
-	if primaryNode == nil then
-		return
-	end
-
-	if TRB.Data.character.maxResource == nil then
-		return
-	end
-
-	if snapshotData.attributes == nil or snapshotData.attributes.resourceModified == nil then
-		return
-	end
-
-	if TRB.Data.character.specId == 1 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-		local specSettings = classSettings.discipline
-		local specCacheSettings = TRB.Data.specCache.priest_discipline.settings
-		local displaySettings = specCacheSettings.displayBar or specSettings.displayBar
-		UpdateSnapshot_Discipline()
-		if snapshotData.attributes.isTracking then
-			-- Build indicator condition map (shared across primary and secondary bar blocks)
-			local sharedColors = specSettings.colors.shared
-
-			local surgeOfLightStacks = GetSurgeOfLightStacks(snapshotData, spells)
-			local conditionMap = scratch.conditionMap1
-			wipe(conditionMap)
-			conditionMap.surgeOfLight = surgeOfLightStacks >= 1
-			conditionMap.surgeOfLight2 = surgeOfLightStacks >= 2
-			conditionMap.voidShield = snapshotData.snapshots[spells.masterTheDarkness.id].buff.isActive
-			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.discipline, spells, talents)
-
-			-- Color targets: barKey -> elementKey -> current color
-			local manaBarColors = scratch.manaBarColors1
-			local powerWordsBarColors = scratch.powerWordsBarColors1
-			local barColorMap = scratch.barColorMap1
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
-				wipe(manaBarColors)
-				manaBarColors.bar = specSettings.colors.bar.base
-				manaBarColors.border = specSettings.colors.bar.border.color
-				manaBarColors.background = specSettings.colors.bar.background.color
-				wipe(powerWordsBarColors)
-				powerWordsBarColors.bar = specSettings.colors.comboPoints.powerWordRadiance
-				powerWordsBarColors.border = specSettings.colors.comboPoints.border.color
-				powerWordsBarColors.background = specSettings.colors.comboPoints.background.color
-				wipe(barColorMap)
-				barColorMap.manaBar = manaBarColors
-				barColorMap.powerWordsBar = powerWordsBarColors
-				Color:ResolveIndicatorPass(sharedColors, barColorMap)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
-				
-				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-
-				Bar:ClearPrimaryPulse(barGroups)
-				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
-				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-			end
-
-			-- Update Power Words secondary bar
-			if not specSettings.displayBar.secondary.neverShow and barGroups.secondary then
-				if talents:IsTalentActive(spells.powerWordRadiance) and specSettings.colors.comboPoints.powerWordRadiance.enabled then
-					local powerWordsGroup = barGroups.secondary
-					local cooldown = snapshots[spells.powerWordRadiance.id].cooldown
-					local charges = cooldown.manualCharges or 0
-					local maxCharges = cooldown.manualMaxCharges or 1
-					local isRecharging = cooldown:IsRechargingManual() and cooldown.manualCooldownExpires ~= nil
-
-					if Bar:IsGroupHeld(powerWordsGroup, maxCharges, charges, isRecharging) then
-						if isRecharging then
-							Bar:SetHeldNodeValue(specCacheSettings, nodeKeys.comboPoint[charges + 1], powerWordsGroup:GetNode(charges + 1), cooldown:GetManualCooldownProgress(currentTime), 1)
-						end
-					else
-						for chargeIndex = 1, maxCharges do
-							local cpNode = powerWordsGroup:GetNode(chargeIndex)
-							if cpNode then
-								local value = 0
-								if chargeIndex <= charges then
-									-- Available charge: full bar
-									value = 1
-								elseif chargeIndex == charges + 1 and isRecharging then
-									-- Currently recharging: manual timer-based progress
-									value = cooldown:GetManualCooldownProgress(currentTime)
-								end
-								cpNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[chargeIndex], cpNode, value, 1)
-								Bar:PaintNode(cpNode, "powerWordsBar", powerWordsBarColors.bar, powerWordsBarColors.border, powerWordsBarColors.background)
-							end
-						end
-						Bar:HoldGroup(powerWordsGroup, maxCharges, charges, isRecharging)
-					end
-				end
-			end
-
-			-- Update health bar
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
-
-			-- Update utility bar (Angelic Feather charges)
-			if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
-				if talents:IsTalentActive(spells.angelicFeather) then
-					refreshText = true
-					UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
-				end
-			end
-		end
-
-		-- Surge of Light audio cues (independent of bar visibility)
-		FireSurgeOfLightCues(specSettings, snapshotData, spells)
-
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	elseif TRB.Data.character.specId == 2 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-		local specSettings = classSettings.holy
-		local specCacheSettings = TRB.Data.specCache.priest_holy.settings
-		local displaySettings = specCacheSettings.displayBar or specSettings.displayBar
-		UpdateSnapshot_Holy()
-		if snapshotData.attributes.isTracking then
-			local holyWordCooldownCompletesKey = nil
-
-			if snapshotData.casting.spellKey ~= nil then
-				local maybeHolyWordSpell = spells[snapshotData.casting.spellKey]--[[@as TRB.Classes.Mainline.Priest.HolyWordSpell]]
-				if maybeHolyWordSpell ~= nil and
-					maybeHolyWordSpell.holyWordKey ~= nil and
-					maybeHolyWordSpell.holyWordReduction ~= nil and
-					maybeHolyWordSpell.holyWordReduction >= 0 then
-
-					-- Ultimate Serenity redirects Sanctify CDR to Serenity
-					local effectiveHolyWordKey = maybeHolyWordSpell.holyWordKey
-					if effectiveHolyWordKey == "holyWordSanctify" and talents:IsTalentActive(spells.ultimateSerenity) then
-						effectiveHolyWordKey = "holyWordSerenity"
-					end
-
-					local reduction = maybeHolyWordSpell.holyWordReduction
-
-					--NOTE: This is to handle the bug of always getting Energy Cycle CDR.
-					if maybeHolyWordSpell.id == spells.benediction.id and talents:IsTalentActive(spells.energyCycle) and talents:IsTalentActive(spells.ultimateSerenity) then
-						reduction = reduction + spells.energyCycle.holyWordReduction
-					end
-
-					if talents:IsTalentActive(spells[effectiveHolyWordKey]) then
-						local castTimeRemains = snapshotData.casting.endTime - currentTime
-						local holyWordCooldownRemaining = snapshots[spells[effectiveHolyWordKey].id].cooldown:GetRemainingTime(currentTime)
-						local calcHolyWordCooldown = CalculateHolyWordCooldown(reduction)
-
-						if (holyWordCooldownRemaining - calcHolyWordCooldown - castTimeRemains) <= 0 then
-							holyWordCooldownCompletesKey = effectiveHolyWordKey
-						end
-					end
-				end
-			end
-
-			-- Build indicator condition map (hoisted above primary/HW/LW blocks so all share these)
-			local sharedColors = specSettings.colors.shared
-
-			-- Precompute apotheosis end timing threshold
-			local apotheosisActive = snapshots[spells.apotheosis.id].buff.isActive
-			local apotheosisEndMet = false
-			if apotheosisActive then
-				local timeLeft = snapshots[spells.apotheosis.id].buff.remaining
-				local timeThreshold = 0
-				if specSettings.endOf.apotheosis.mode == "gcd" then
-					local gcd = Character:GetCurrentGCDTime()
-					timeThreshold = gcd * specSettings.endOf.apotheosis.gcdsMax
-				elseif specSettings.endOf.apotheosis.mode == "time" then
-					timeThreshold = specSettings.endOf.apotheosis.timeMax
-				end
-				apotheosisEndMet = timeLeft <= timeThreshold
-			end
-
-			local surgeOfLightStacks = GetSurgeOfLightStacks(snapshotData, spells)
-			local conditionMap = scratch.conditionMap2
-			wipe(conditionMap)
-			conditionMap.benediction = snapshots[spells.benediction.id].buff.isActive
-			conditionMap.holyWordSerenity = holyWordCooldownCompletesKey == "holyWordSerenity"
-			conditionMap.holyWordSanctify = holyWordCooldownCompletesKey == "holyWordSanctify"
-			conditionMap.holyWordChastise = holyWordCooldownCompletesKey == "holyWordChastise"
-			conditionMap.apotheosisEnd = apotheosisActive and apotheosisEndMet
-			conditionMap.apotheosis = apotheosisActive
-			conditionMap.surgeOfLight = surgeOfLightStacks >= 1
-			conditionMap.surgeOfLight2 = surgeOfLightStacks >= 2
-			conditionMap.lightweaver = snapshots[spells.lightweaver.id].buff.isActive
-			conditionMap.epiphany = snapshots[spells.epiphany.id].buff.isActive
-			local unavailable = Color:GetUnavailableIndicators(scratch.gateState2, indicatorGates.holy, spells, talents)
-
-			-- Color targets: barKey -> elementKey -> current color
-			local manaBarColors = scratch.manaBarColors2
-			local holyWordsBarColors = scratch.holyWordsBarColors1
-			local lightweaverBarColors = scratch.lightweaverBarColors1
-			local holyWordNodeColors = scratch.holyWordNodeColors1
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, nil, nil, unavailable) then
-				wipe(manaBarColors)
-				manaBarColors.bar = specSettings.colors.bar.base
-				manaBarColors.border = specSettings.colors.bar.border.color
-				manaBarColors.background = specSettings.colors.bar.background.color
-				wipe(holyWordsBarColors)
-				wipe(lightweaverBarColors)
-				local barColorMap = scratch.barColorMap2
-				wipe(barColorMap)
-				barColorMap.manaBar = manaBarColors
-				barColorMap.holyWordsBar = holyWordsBarColors
-				barColorMap.lightweaverBar = lightweaverBarColors
-				for _, nodeColors in pairs(holyWordNodeColors) do
-					wipe(nodeColors)
-				end
-
-				-- Not the shared resolver: several indicators color one node of a bar, not all of it. The highest priority writes last.
-				local indicatorColors = sharedColors and sharedColors.indicatorColors
-				local nodeOrder = sharedColors and sharedColors.nodeOrder
-				if nodeOrder and indicatorColors then
-					for i = #nodeOrder, 1, -1 do
-						local key = nodeOrder[i]
-						local indicator = indicatorColors[key]
-						if indicator and indicator.enabled and Color:IsIndicatorMet(conditionMap, key, indicator, unavailable) then
-							if indicator.targets then
-								local indicatorKey = indicator.copyOf or key
-								local holyWordColors = holyWordNodeColors[indicatorKey]
-								for barKey, elements in pairs(indicator.targets) do
-									local targetColors = barColorMap[barKey]
-									if targetColors and elements then
-										for elemKey, isTargeted in pairs(elements) do
-											-- Benediction on lightweaverBar.background is node-specific (next empty node only)
-											-- Per-HW indicators' fill, border, and background on holyWordsBar are node-specific (recharging node only)
-											if isTargeted then
-												local color = (elemKey == "bar") and indicator or indicator.color
-												if indicatorKey == "benediction" and barKey == "lightweaverBar" and elemKey == "background" then
-													lightweaverBarColors.nextNodeBackground = color
-												elseif holyWordColors ~= nil and barKey == "holyWordsBar" and not isHolyWordEndCapElement[elemKey] then
-													holyWordColors[elemKey] = color
-												else
-													targetColors[elemKey] = color
-												end
-											end
-										end
-									end
-								end
-							end
-						end
-					end
-				end
-				Color:SetResolvedEndCap("manaBar", manaBarColors.endCap)
-				Color:SetResolvedEndCap("lightweaverBar", lightweaverBarColors.endCap)
-				-- The shared bars have no such nuance, so they resolve the standard way.
-				Color:ResolveIndicatorPass(sharedColors, nil)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resourceModified --/ TRB.Data.resourceFactor
-
-				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-
-				Bar:ClearPrimaryPulse(barGroups)
-				Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
-				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-			end
-
-			if not specSettings.displayBar.holyWords.neverShow then
-				UpdateHolyWords(specSettings, specCacheSettings, spells, currentTime, holyWordsBarColors, holyWordNodeColors)
-			end
-
-			-- Update health bar
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
-
-			-- Update utility bar (Angelic Feather charges)
-			if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
-				if talents:IsTalentActive(spells.angelicFeather) then
-					refreshText = true
-					UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
-				end
-			end
-
-			-- Update Lightweaver bar (buff stacks)
-			if specSettings.displayBar.lightweaver ~= nil and not specSettings.displayBar.lightweaver.neverShow and barGroups and barGroups.lightweaver then
-				if talents:IsTalentActive(spells.lightweaver) then
-					refreshText = true
-					local lightweaverBuff = snapshots[spells.lightweaver.id].buff
-					local lwStacks = lightweaverBuff.applications or 0
-					local lightweaverColors = specSettings.colors.bars.lightweaver
-					local lightweaverGroup = barGroups.lightweaver
-					local maxNodes = lightweaverGroup.maxNodes or 4
-
-					if not Bar:IsGroupHeld(lightweaverGroup, maxNodes, lwStacks) then
-						for chargeIndex = 1, maxNodes do
-							local lwNode = lightweaverGroup:GetNode(chargeIndex)
-							if lwNode then
-								local nodeKey = nodeKeys.lightweaver[chargeIndex]
-								local chargeKey = nodeKeys.charge[chargeIndex]
-								-- When sameColor is enabled, all filled nodes use the highest filled charge's color
-								local colorKey = chargeKey
-								if lightweaverColors.sameColor and lwStacks > 0 and chargeIndex <= lwStacks then
-									colorKey = nodeKeys.charge[lwStacks]
-								end
-								local nodeColor = lightweaverColors.nodeColors and lightweaverColors.nodeColors[colorKey]
-								lwNode:ClearTimerDuration()
-								Bar:SetBarNodeValue(specCacheSettings, nodeKey, lwNode, chargeIndex <= lwStacks and 1 or 0, 1)
-								local lwBgColor = lightweaverBarColors.background or lightweaverColors.background.color
-								-- Benediction on lightweaver background is node-specific: only the next empty node
-								if lightweaverBarColors.nextNodeBackground ~= nil and chargeIndex == lwStacks + 1 then
-									lwBgColor = lightweaverBarColors.nextNodeBackground
-								end
-								Bar:PaintNode(lwNode, "lightweaverBar", lightweaverBarColors.bar or nodeColor, lightweaverBarColors.border or lightweaverColors.border.color, lwBgColor)
-							end
-						end
-						Bar:HoldGroup(lightweaverGroup, maxNodes, lwStacks)
-					end
-				end
-			end
-		end
-
-		-- Surge of Light audio cues (independent of bar visibility)
-		FireSurgeOfLightCues(specSettings, snapshotData, spells)
-
-		-- Lightweaver audio cues (independent of bar visibility)
-		do
-			local lightweaverStacks = snapshots[spells.lightweaver.id].buff.applications or 0
-			TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "lightweaverStacks", lightweaverStacks)
-
-			-- Expiring cue: fires when buff is active and remaining time drops below configured threshold
-			local lightweaverTime = snapshots[spells.lightweaver.id].buff:GetRemainingTime(currentTime) or 0
-			local expiringThreshold = specSettings.audio.lightweaverExpiring.configuration.thresholdValue
-			TRB.Functions.AudioCues:Fire(specSettings, snapshotData, "lightweaverExpiring",
-				lightweaverStacks > 0 and lightweaverTime > 0 and lightweaverTime < expiringThreshold)
-		end
-
-		-- Holy Word charge-ready audio cues (independent of bar visibility)
-		do
-			local chastiseCharges = snapshots[spells.holyWordChastise.id].cooldown.charges or 0
-			local serenityCharges = snapshots[spells.holyWordSerenity.id].cooldown.charges or 0
-			local sanctifyCharges = snapshots[spells.holyWordSanctify.id].cooldown.charges or 0
-
-			TRB.Functions.AudioCues:Fire(specSettings, snapshotData, "holyWordChastiseReady", chastiseCharges >= 1)
-
-			-- Serenity and Sanctify go up to 2 charges with Miracle Worker; the second-charge cue
-			-- wins when both thresholds are crossed on the same update.
-			local serenityCues = scratch.serenityCues
-			serenityCues[1].condition = serenityCharges >= 1
-			serenityCues[2].condition = serenityCharges >= 2
-			TRB.Functions.AudioCues:FireGroup(specSettings, snapshotData, serenityCues)
-
-			local sanctifyCues = scratch.sanctifyCues
-			sanctifyCues[1].condition = sanctifyCharges >= 1
-			sanctifyCues[2].condition = sanctifyCharges >= 2
-			TRB.Functions.AudioCues:FireGroup(specSettings, snapshotData, sanctifyCues)
-		end
-
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	elseif TRB.Data.character.specId == 3 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-		local specSettings = classSettings.shadow
-		local specCacheSettings = TRB.Data.specCache.priest_shadow.settings
-		local displaySettings = specCacheSettings.displayBar or specSettings.displayBar
-		UpdateSnapshot_Shadow()
-		-- IsFree only updates on a cost read, which the threshold line skips when hidden or turned off.
-		spells.shadowWordMadness:GetPrimaryResourceCost()
-
-		-- Mana bar colors and overcap curves hoisted above isTracking for mana bar block access
-		local manaBarColor = specSettings.colors.bars.mana.bar.color
-		local manaBorderColor = specSettings.colors.bars.mana.border.color
-		local manaBackgroundColor = specSettings.colors.bars.mana.background.color
-		local manaFillCurve, manaBorderCurve, manaBackgroundCurve = nil, nil, nil
-
-		if snapshotData.attributes.isTracking then
-
-			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
-			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local sharedColors = specSettings.colors.shared
-
-			-- Precompute voidformEnd timing threshold
-			local voidformActive = snapshots[spells.voidform.id].buff.isActive
-			local voidformEndMet = false
-			if voidformActive then
-				local timeLeft = snapshots[spells.voidform.id].buff.remaining
-				local timeThreshold = 0
-				if specSettings.endOf.voidform.mode == "gcd" then
-					local gcd = Character:GetCurrentGCDTime()
-					timeThreshold = gcd * specSettings.endOf.voidform.gcdsMax
-				elseif specSettings.endOf.voidform.mode == "time" then
-					timeThreshold = specSettings.endOf.voidform.timeMax
-				end
-				voidformEndMet = timeLeft <= timeThreshold
-			end
-
-			local swmUsable = spells.shadowWordMadness:IsFree() or spells.shadowWordMadness:IsUsable()
-
-			local conditionMap = scratch.conditionMap3
-			wipe(conditionMap)
-			conditionMap.instantMindBlast = snapshotData.attributes.shadowyInsightActive
-			conditionMap.voidformEnd = voidformActive and voidformEndMet
-			conditionMap.mindDevourer = spells.shadowWordMadness:IsFree()
-			conditionMap.entropicRift = snapshots[spells.entropicRift.id].buff.isActive
-			conditionMap.resonantEnergy = snapshots[spells.resonantEnergy.id].buff.isActive
-				and snapshots[spells.resonantEnergy.id].buff.applications >= specSettings.stacks.resonantEnergy.min
-			conditionMap.borderMindFlayInsanity = snapshots[spells.mindFlayInsanity.id].buff.isActive
-			conditionMap.shadowWordMadnessUsable = swmUsable
-			conditionMap.voidform = voidformActive
-			-- Overcap's combat gate is its Only In Combat modifier.
-			conditionMap.borderOvercap = true
-			local unavailable = Color:GetUnavailableIndicators(scratch.gateState3, indicatorGates.shadow, spells, talents)
-
-			-- Color targets: barKey -> elementKey -> current color
-			local insanityBarColors = scratch.insanityBarColors1
-			local manaBarColors = scratch.manaBarColors3
-			local barColorMap = scratch.barColorMap3
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
-				wipe(insanityBarColors)
-				insanityBarColors.bar = specSettings.colors.bar.base
-				insanityBarColors.border = specSettings.colors.bar.border.color
-				insanityBarColors.background = specSettings.colors.bar.background.color
-				wipe(manaBarColors)
-				manaBarColors.bar = manaBarColor
-				manaBarColors.border = manaBorderColor
-				manaBarColors.background = manaBackgroundColor
-				wipe(barColorMap)
-				barColorMap.insanityBar = insanityBarColors
-				barColorMap.manaBar = manaBarColors
-				Color:ResolveIndicatorPass(sharedColors, barColorMap)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resource
-
-				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
-				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
-					maxPrimaryBarResourceUnnormalized = math.min(specCacheSettings.maxResource.value, maxPrimaryBarResourceUnnormalized)
-				end
-
-				local isCasting = snapshotData.casting.resourceFinal ~= 0
-
-				-- Resolve final mana bar colors from the map
-				manaBarColor = manaBarColors.bar
-				manaBorderColor = manaBarColors.border
-				manaBackgroundColor = manaBarColors.background
-				manaFillCurve, manaBorderCurve, manaBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("manaBar"), manaBarColors, specSettings.overcap)
-
-				thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
-				thresholdState:Refresh(specCacheSettings)
-				thresholdData:Refresh(talents)
-				Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Priest.ShadowSpells.thresholdSnowflakes)
-
-				if spells.shadowWordMadness:IsFree() or spells.shadowWordMadness:IsUsable() then
-					if specSettings.colors.bar.flashEnabled then
-						Bar:PulsePrimaryBar(barGroups, specSettings.colors.bar)
-					else
-						Bar:ClearPrimaryPulse(barGroups)
-					end
-				else
-					Bar:ClearPrimaryPulse(barGroups)
-				end
-				
-				Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-				Color:ApplyNodeGradientColors(primaryNode, "insanityBar", insanityBarColors, Color:GetResolvedGradients("insanityBar"), TRB.Data.resource, specSettings.overcap)
-				Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-			end
-		end
-
-		-- Threshold line sounds (independent of bar visibility)
-		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
-
-		-- Devouring Plague cues (independent of bar visibility); a free cast outranks a merely usable one.
-		local dpFree = spells.shadowWordMadness:IsFree()
-		local devouringPlagueCues = scratch.devouringPlagueCues
-		devouringPlagueCues[1].condition = dpFree or spells.shadowWordMadness:IsUsable()
-		devouringPlagueCues[2].condition = dpFree
-		TRB.Functions.AudioCues:FireGroup(specSettings, snapshotData, devouringPlagueCues)
-
-		-- Update health bar
-		if not specSettings.displayBar.health.neverShow then
-			refreshText = true
-			Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-		end
-		refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
-
-		-- Update mana bar (Shadow only)
-		if specSettings.displayBar.mana ~= nil and not specSettings.displayBar.mana.neverShow then
-			refreshText = true
-			local manaNode = barGroups and barGroups.mana and barGroups.mana:GetNode(1)
-			if manaNode then
-				local mana = Character:GetAdditionalPowerValues("MANA")
-				local currentMana = mana.current
-				local maxMana = mana.max
-				manaNode:SetMinMax(0, maxMana)
-				manaNode:SetValue(currentMana)
-				Bar:PaintCurvedNode(manaNode, "manaBar", manaBarColor, manaBorderColor, manaBackgroundColor, manaFillCurve, manaBorderCurve, manaBackgroundCurve, TRB.Data.resource)
-			end
-		end
-
-		-- Update utility bar (Angelic Feather charges)
-		if displaySettings.utility ~= nil and not displaySettings.utility.neverShow and barGroups and barGroups.utility then
-			if talents:IsTalentActive(spells.angelicFeather) then
-				refreshText = true
-				UpdateAngelicFeather(specSettings, specCacheSettings, spells, currentTime)
-			end
-		end
-
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	end
-end
-
-local function SwitchSpec()
-	TRB.Data.prevLookupState = {}
-	TRB.Data.lookupDirty = true
-	Bar:QueueRenderTransition("switchSpec", 0.8)
-	Character:DisableSpellRangeCheckUpdate()
-	TRB.Data.character.specId = TRB.Flavor.GetSpecializationIndex() or 0
-	if TRB.Data.character.specId == 1 then
-		specCache.priest_discipline.talents:GetTalents()
-		FillSpellData_Discipline()
-		Character:LoadFromSpecializationCache(specCache.priest_discipline)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Discipline
-		Bar:UpdateSanityCheckValues(specCache.priest_discipline.settings)
-
-		local lookup = TRB.Data.lookup or {}
-		lookup["#pwRadiance"] = spells.powerWordRadiance.icon
-		lookup["#radiance"] = spells.powerWordRadiance.icon
-		lookup["#powerWordRadiance"] = spells.powerWordRadiance.icon
-		lookup["#af"] = spells.angelicFeather.icon
-		lookup["#angelicFeather"] = spells.angelicFeather.icon
-		lookup["#voidShield"] = spells.masterTheDarkness.icon
-		lookup["#masterTheDarkness"] = spells.masterTheDarkness.icon
-		lookup["#harshDiscipline"] = spells.harshDiscipline.icon
-		lookup["#surgeOfLight"] = spells.surgeOfLight.icon
-		--[[lookup["#atonement"] = spells.atonement.icon
-		lookup["#sc"] = spells.shadowCovenant.icon
-		lookup["#shadowCovenant"] = spells.shadowCovenant.icon
-		lookup["#entropicRift"] = spells.entropicRift.icon]]
-
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		ResetSurgeOfLightTracking()
-
-		-- Ensure resource snapshots are initialized before bar construction.
-		TRB.Functions.Class:EventRegistration()
-
-		-- Initialize manual charge tracking for Power Word: Radiance (API returns secret values)
-		local pwrSnapshot = specCache.priest_discipline.snapshotData.snapshots[spells.powerWordRadiance.id]
-		if pwrSnapshot then
-			local maxCharges = specCache.priest_discipline.talents:IsTalentActive(spells.lightsPromise) and 2 or 1
-			pwrSnapshot.cooldown:InitializeManualCharges(maxCharges)
-		end
-
-		-- Initialize manual charge tracking for Angelic Feather
-		local afSnapshot = specCache.priest_discipline.snapshotData.snapshots[spells.angelicFeather.id]
-		if afSnapshot then
-			afSnapshot.cooldown:InitializeManualCharges(spells.angelicFeather.attributes.maxCharges)
-		end
-
-		talents = specCache.priest_discipline.talents
-		TRB.Data.barConstructedForSpec = "priest_discipline"
-		ConstructResourceBar(specCache.priest_discipline.settings)
-	elseif TRB.Data.character.specId == 2 then
-		specCache.priest_holy.talents:GetTalents()
-		FillSpellData_Holy()
-		Character:LoadFromSpecializationCache(specCache.priest_holy)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Holy
-		Bar:UpdateSanityCheckValues(specCache.priest_holy.settings)
-
-		local lookup = TRB.Data.lookup or {}
-		lookup["#flashHeal"] = spells.flashHeal.icon
-		lookup["#apotheosis"] = spells.apotheosis.icon
-		lookup["#hf"] = spells.holyFire.icon
-		lookup["#holyFire"] = spells.holyFire.icon
-		lookup["#hwChastise"] = spells.holyWordChastise.icon
-		lookup["#chastise"] = spells.holyWordChastise.icon
-		lookup["#holyWordChastise"] = spells.holyWordChastise.icon
-		lookup["#hwSanctify"] = spells.holyWordSanctify.icon
-		lookup["#sanctify"] = spells.holyWordSanctify.icon
-		lookup["#holyWordSanctify"] = spells.holyWordSanctify.icon
-		lookup["#hwSerenity"] = spells.holyWordSerenity.icon
-		lookup["#serenity"] = spells.holyWordSerenity.icon
-		lookup["#holyWordSerenity"] = spells.holyWordSerenity.icon
-		lookup["#smite"] = spells.smite.icon
-		lookup["#lightweaver"] = spells.lightweaver.icon
-		lookup["#af"] = spells.angelicFeather.icon
-		lookup["#angelicFeather"] = spells.angelicFeather.icon
-		lookup["#surgeOfLight"] = spells.surgeOfLight.icon
-		lookup["#pom"] = spells.prayerOfMending.icon
-		lookup["#prayerOfMending"] = spells.prayerOfMending.icon
-		lookup["#epiphany"] = spells.epiphany.icon
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		ResetSurgeOfLightTracking()
-
-		-- Ensure resource snapshots are initialized before bar construction.
-		TRB.Functions.Class:EventRegistration()
-
-		-- Configure Sustained Potency pause tracking for Apotheosis
-		local apotheosisSnapshot = specCache.priest_holy.snapshotData.snapshots[spells.apotheosis.id]
-		if apotheosisSnapshot ~= nil then
-			if specCache.priest_holy.talents:IsTalentActive(spells.sustainedPotency) then
-				-- Set the pause max duration from the Sustained Potency talent
-				apotheosisSnapshot.buff:SetPauseMaxDuration(spells.sustainedPotency.attributes.pauseDuration)
-				RegisterSustainedPotencyEvents()
-			else
-				-- Clear pause configuration if talent is not active
-				apotheosisSnapshot.buff:SetPauseMaxDuration(nil)
-				UnregisterSustainedPotencyEvents()
-			end
-		end
-
-		-- Initialize manual charge tracking for Holy Words (secret-value-safe)
-		local holySnapshots = specCache.priest_holy.snapshotData.snapshots
-		local hasMiracleWorker = specCache.priest_holy.talents:IsTalentActive(spells.miracleWorker)
-		holySnapshots[spells.holyWordSerenity.id].cooldown:InitializeManualCharges(hasMiracleWorker and 2 or 1)
-		holySnapshots[spells.holyWordSanctify.id].cooldown:InitializeManualCharges(hasMiracleWorker and 2 or 1)
-		holySnapshots[spells.holyWordChastise.id].cooldown:InitializeManualCharges(1)
-
-		-- Prayer of Mending's charge count is secret in combat too, so it is hand-counted the same way.
-		local prayerOfMendingMaxCharges = GetPrayerOfMendingMaxCharges()
-		holySnapshots[spells.prayerOfMending.id].cooldown:InitializeManualCharges(prayerOfMendingMaxCharges, SeedPrayerOfMendingCharges(prayerOfMendingMaxCharges))
-
-		-- Initialize manual charge tracking for Angelic Feather
-		local afSnapshot = holySnapshots[spells.angelicFeather.id]
-		if afSnapshot then
-			afSnapshot.cooldown:InitializeManualCharges(spells.angelicFeather.attributes.maxCharges)
-		end
-
-		-- Set up the getNodeCountForKey callback on the Holy Words BarTypeDefinition
-		-- This closure captures talents and spells so GetEnabledNodeCount returns correct total
-		local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-		if holyWordsBarTypeDef then
-			holyWordsBarTypeDef.getNodeCountForKey = function(key, _colorSettings)
-				local holyTalents = specCache.priest_holy and specCache.priest_holy.talents
-				if not holyTalents then return 0 end
-
-				local hwDef = holyWordKeyToDef[key]
-				if not hwDef or not hwDef.spell then return 0 end
-
-				-- Sanctify is removed by Ultimate Serenity talent
-				if key == "holyWordSanctify" and holyTalents:IsTalentActive(spells.ultimateSerenity) then
-					return 0
-				end
-
-				if not holyTalents:IsTalentActive(hwDef.spell) then return 0 end
-
-				-- Miracle Worker grants +1 charge to Serenity and Sanctify
-				if (key == "holyWordSerenity" or key == "holyWordSanctify") and holyTalents:IsTalentActive(spells.miracleWorker) then
-					return 2
-				end
-				return 1
-			end
-
-			-- Custom threshold lines measure seconds into the recharging Holy Word.
-			for _, nodeConfig in ipairs(holyWordsBarTypeDef.nodeColors) do
-				local spellKey = nodeConfig.key
-				nodeConfig.thresholdRechargeFunc = function()
-					return GetHolyWordRechargeState(spellKey)
-				end
-			end
-		end
-
-		talents = specCache.priest_holy.talents
-		TRB.Data.barConstructedForSpec = "priest_holy"
-		ConstructResourceBar(specCache.priest_holy.settings)
-	elseif TRB.Data.character.specId == 3 then
-		specCache.priest_shadow.talents:GetTalents()
-		FillSpellData_Shadow()
-		Character:LoadFromSpecializationCache(specCache.priest_shadow)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Shadow
-		Bar:UpdateSanityCheckValues(specCache.priest_shadow.settings)
-
-		local lookup = {}
-		lookup["#mb"] = spells.mindBlast.icon
-		lookup["#mindBlast"] = spells.mindBlast.icon
-		lookup["#mf"] = spells.mindFlay.icon
-		lookup["#mindFlay"] = spells.mindFlay.icon
-		lookup["#mfi"] = spells.mindFlayInsanity.icon
-		lookup["#mindFlayInsanity"] = spells.mindFlayInsanity.icon
-		lookup["#mindgames"] = spells.mindgames.icon
-		lookup["#vf"] = spells.voidform.icon
-		lookup["#voidform"] = spells.voidform.icon
-		lookup["#voit"] = spells.voidTorrent.icon
-		lookup["#voidTorrent"] = spells.voidTorrent.icon
-		lookup["#vv"] = spells.voidVolley.icon
-		lookup["#voidVolley"] = spells.voidVolley.icon
-		lookup["#mDev"] = spells.mindDevourer.icon
-		lookup["#mindDevourer"] = spells.mindDevourer.icon
-		lookup["#sotv"] = spells.screamsOfTheVoid.icon
-		lookup["#screamsOfTheVoid"] = spells.screamsOfTheVoid.icon
-		lookup["#entropicRift"] = spells.entropicRift.icon
-		lookup["#swm"] = spells.shadowWordMadness.icon
-		lookup["#shadowWordMadness"] = spells.shadowWordMadness.icon
-		lookup["#halo"] = spells.halo.icon
-		lookup["#re"] = spells.resonantEnergy.icon
-		lookup["#resonantEnergy"] = spells.resonantEnergy.icon
-		lookup["#af"] = spells.angelicFeather.icon
-		lookup["#angelicFeather"] = spells.angelicFeather.icon
-		lookup["#si"] = spells.shadowyInsight.icon
-		lookup["#shadowyInsight"] = spells.shadowyInsight.icon
-		lookup["#vt"] = spells.vampiricTouch.icon
-		lookup["#vampiricTouch"] = spells.vampiricTouch.icon
-		--[[
-		lookup["#mm"] = spells.shatteredPsyche.icon
-		lookup["#mindMelt"] = spells.shatteredPsyche.icon
-		lookup["#sp"] = spells.shatteredPsyche.icon
-		lookup["#shatteredPsyche"] = spells.shatteredPsyche.icon
-		lookup["#ys"] = spells.idolOfYoggSaron.icon
-		lookup["#idolOfYoggSaron"] = spells.idolOfYoggSaron.icon
-		lookup["#tfb"] = spells.thingFromBeyond.icon
-		lookup["#thingFromBeyond"] = spells.thingFromBeyond.icon
-		lookup["#md"] = spells.massDispel.icon
-		lookup["#massDispel"] = spells.massDispel.icon
-		lookup["#cthun"] = spells.idolOfCthun.icon
-		lookup["#idolOfCthun"] = spells.idolOfCthun.icon
-		lookup["#loi"] = spells.idolOfCthun.icon
-		lookup["#hv"] = spells.horrificVisions.icon
-		lookup["#horrificVisions"] = spells.horrificVisions.icon]]
-
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		-- Ensure resource snapshots are initialized before bar construction.
-		TRB.Functions.Class:EventRegistration()
-
-		-- Configure Sustained Potency pause tracking for Voidform
-		local voidformSnapshot = specCache.priest_shadow.snapshotData.snapshots[spells.voidform.id]
-		if voidformSnapshot ~= nil then
-			if specCache.priest_shadow.talents:IsTalentActive(spells.sustainedPotency) then
-				-- Set the pause max duration from the Sustained Potency talent
-				voidformSnapshot.buff:SetPauseMaxDuration(spells.sustainedPotency.attributes.pauseDuration)
-				RegisterSustainedPotencyEvents()
-			else
-				-- Clear pause configuration if talent is not active
-				voidformSnapshot.buff:SetPauseMaxDuration(nil)
-				UnregisterSustainedPotencyEvents()
-			end
-		end
-
-		-- Initialize manual charge tracking for Angelic Feather
-		local afSnapshot = specCache.priest_shadow.snapshotData.snapshots[spells.angelicFeather.id]
-		if spells and afSnapshot then
-			afSnapshot.cooldown:InitializeManualCharges(spells.angelicFeather.attributes.maxCharges)
-		end
-
-		talents = specCache.priest_shadow.talents
-		TRB.Data.barConstructedForSpec = "priest_shadow"
-		ConstructResourceBar(specCache.priest_shadow.settings)
-	else
-		-- Unregister Sustained Potency events when not Shadow spec
-		UnregisterSustainedPotencyEvents()
-		TRB.Data.barConstructedForSpec = nil
-	end
-
-	if TRB.Data.barConstructedForSpec ~= nil then
-		TRB.Functions.Aura:ClearAuraInstanceIds()
-	end
-
-	C_Timer.After(0, function()
-		C_Timer.After(0.05, function()
-			TRB.Functions.Class:CheckCharacter()
-			if TRB.Data.barConstructedForSpec ~= nil then
-				Character:ResetCaches()
-				-- Ensure health values are populated so the health bar displays immediately
-				Character:UpdateHealthValues()
-				TRB.Functions.Class:TriggerResourceBarUpdates()
+	if talents:IsTalentActive(spells.screamsOfTheVoid) and talents:IsTalentActive(spells.maddeningTentacles) then
+		local deathCount, delay = Character:GetDeathCount(), spells.tentacleSlam.attributes.delay
+		C_Timer.After(delay, function()
+			if Character:GetDeathCount() == deathCount then
+				shadowBuffs.screamsOfTheVoid:AddTimeOrInitializeCustom(spells.screamsOfTheVoid.duration, currentTime + delay)
 			end
 		end)
-	end)
+	end
 end
+
+---How often Void Blast can still extend the Entropic Rift that is up.
+---@return integer
+local function GetRiftExtensions()
+	local rift = shadowBuffs.entropicRift
+	return rift.isActive and rift.attributes.extensionsRemaining or 0
+end
+
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param currentTime number
+local function CastVoidBlast(spells, currentTime)
+	local rift = shadowBuffs.entropicRift
+	rift:GetRemainingTime(currentTime)
+	local extensions = GetRiftExtensions()
+	if extensions > 0 then
+		rift:AddTimeOrInitializeCustom(spells.darkeningHorizon.duration, currentTime)
+		rift.attributes.extensionsRemaining = extensions - 1
+	end
+end
+
+-- The spells with a cast time that generate Insanity.
+local insanityCasts = { "mindBlast", "vampiricTouch", "voidform", "mindgames", "halo", "voidBlast" }
+
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param spellId integer?
+local function SnapshotInsanityCast(spells, spellId)
+	for _, key in ipairs(insanityCasts) do
+		local spell = spells[key] --[[@as TRB.Classes.SpellBase]]
+		if spellId == spell.id then
+			local hasVoidInfusion = key == "voidBlast" and runtime.talents:IsTalentActive(spells.voidInfusion)
+			TRB.Data.snapshotData.casting:SnapshotKnownSpell(spell, spell.resource + (hasVoidInfusion and spells.voidInfusion.attributes.resourceMod or 0))
+			return
+		end
+	end
+end
+
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+---@param spellId integer?
+local function SnapshotInsanityChannel(spells, spellId)
+	local casting, talents = TRB.Data.snapshotData.casting --[[@as TRB.Classes.SnapshotCasting]], runtime.talents --[[@as TRB.Classes.Talents]]
+	if spellId == spells.mindFlay.id then
+		local modifier = talents:IsTalentActive(spells.surgeOfInsanity) and spells.surgeOfInsanity.attributes.resourceMod or 1
+		casting:SnapshotKnownSpell(spells.mindFlay, spells.mindFlay.resource * modifier)
+		-- Mind Flay: Insanity would have replaced this channel, so its buff can't be up.
+		if shadowBuffs.mindFlayInsanity.isActive then
+			shadowBuffs.mindFlayInsanity:Reset()
+		end
+	elseif spellId == spells.mindFlayInsanity.castId then
+		casting:SnapshotKnownSpell(spells.mindFlayInsanity, spells.mindFlayInsanity.resource)
+		casting.spellId = spellId
+		shadowBuffs.mindFlayInsanity:RemoveStack()
+	elseif spellId == spells.voidTorrent.id then
+		casting:SnapshotKnownSpell(spells.voidTorrent, spells.voidTorrent.resource)
+		shadowBuffs.entropicRift:InitializeCustom(spells.entropicRift.duration, GetTime())
+		shadowBuffs.entropicRift.attributes.extensionsRemaining = talents:IsTalentActive(spells.darkeningHorizon) and spells.darkeningHorizon.attributes.maxExtensions or 0
+	end
+end
+
+---@param event trbSpellCastType
+---@param spellId integer?
+function shadow.OnSpellCast(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	if event == "UNIT_SPELLCAST_START" then
+		SnapshotInsanityCast(spells, spellId)
+	elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+		SnapshotInsanityChannel(spells, spellId)
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+		local currentTime = GetTime()
+		if spellId == spells.halo.id then
+			CastShadowHalo(spells, currentTime)
+		elseif spellId == spells.voidform.id then
+			CastVoidform(spells, currentTime)
+		elseif spellId == spells.voidVolley.castId then
+			shadowBuffs.voidVolley:RemoveStack()
+		elseif spellId == spells.shadowWordMadness.castId then
+			CastShadowWordMadness(spells, currentTime)
+		elseif spellId == spells.tentacleSlam.castId then
+			CastTentacleSlam(spells, currentTime)
+		elseif spellId == spells.voidBlast.id then
+			CastVoidBlast(spells, currentTime)
+		end
+	end
+end
+
+shadow.events = {
+	"SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE",
+	"PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+}
+
+---@param event string
+---@param spellId integer?
+function shadow.OnEvent(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	if not OnPauseEvent(shadowBuffs.voidform, event) and spellId == spells.shadowyInsight.id then
+		TRB.Data.snapshotData.attributes.shadowyInsightActive = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+	end
+end
+
+---@param currentTime number
+function shadow.UpdateClassSnapshot(currentTime)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	shadowTracker.recharges.angelicFeather.cooldown:Refresh(true)
+	shadowBuffs.mindFlayInsanity:GetRemainingTime(currentTime)
+	shadowBuffs.sustainedPotency:GetRemainingTime(currentTime)
+	shadowBuffs.resonantEnergy:GetRemainingTime(currentTime)
+	shadowBuffs.voidVolley:GetRemainingTime(currentTime)
+	shadowBuffs.mindDevourer:GetRemainingTime(currentTime)
+	-- Its extensions can be the only bar text in use, and they have no timer of their own.
+	HasRunOut(shadowBuffs.entropicRift, currentTime)
+	RefreshVoidform(currentTime)
+	-- IsFree only updates on a cost read, which the threshold line skips when hidden or turned off.
+	spells.shadowWordMadness:GetPrimaryResourceCost()
+end
+
+---@return boolean
+local function IsShadowWordMadnessUsable()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	return spells.shadowWordMadness:IsFree() or spells.shadowWordMadness:IsUsable()
+end
+shadow.IsFlashing = IsShadowWordMadnessUsable
+shadow.IsOverThreshold = IsShadowWordMadnessUsable
+
+---@param pass TRB.Templates.BarPass
+function shadow.UpdateClassConditions(pass)
+	local spells, conditions, resonantEnergy = pass.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]], pass.conditions, shadowBuffs.resonantEnergy
+	conditions.instantMindBlast = pass.snapshotData.attributes.shadowyInsightActive
+	conditions.mindDevourer = spells.shadowWordMadness:IsFree()
+	conditions.resonantEnergy = resonantEnergy.isActive and resonantEnergy.applications >= pass.specSettings.stacks.resonantEnergy.min
+	conditions.shadowWordMadnessUsable = IsShadowWordMadnessUsable()
+end
+
+-- A free Shadow Word: Madness outranks one that can merely be cast.
+local shadowWordMadnessCues = { { id = "dpReady", condition = false }, { id = "mdProc", condition = false } }
+
+---@param pass TRB.Templates.BarPass
+function shadow.UpdateClassAudio(pass)
+	local spells = pass.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
+	shadowWordMadnessCues[1].condition = IsShadowWordMadnessUsable()
+	shadowWordMadnessCues[2].condition = spells.shadowWordMadness:IsFree()
+	AudioCues:FireGroup(pass.specSettings, pass.snapshotData, shadowWordMadnessCues)
+end
+
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function shadow.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
+	runtime.RefreshClassLookupData(lookup, lookupLogic, prevState)
+	BarText:RefreshNumber("$entropicRiftExtensionsRemaining", GetRiftExtensions(), lookup, lookupLogic, prevState, activeVars)
+	if not activeVars or activeVars["$shadowWordMadnessUsable"] then
+		lookup["$shadowWordMadnessUsable"], lookupLogic["$shadowWordMadnessUsable"] = "", IsShadowWordMadnessUsable()
+	end
+end
+shadow.validVariables["$shadowWordMadnessUsable"] = IsShadowWordMadnessUsable
+shadow.validVariables["$entropicRiftExtensionsRemaining"] = function() return GetRiftExtensions() > 0 end
+
+
+-- Settings
 
 -- Bar text that specializations gained over time: the migration that marks it as added, and where it comes from.
 local addedBarText = {
@@ -3594,680 +1772,10 @@ local addedBarText = {
 	{ spec = "shadow", key = "angelicFeatherBarTextSeeded", loader = "LoadAngelicFeatherBarTextSettings" },
 }
 
--- Core runs the shared load sequence (settings load/merge/migrate at ADDON_LOADED, saving at logout,
--- media validation, the deferred first-time setup and spec re-switches); this module only supplies
--- the class-specific pieces.
-TRB.Functions.Bootstrap:RegisterClassModule({
-	classId = 5,
-	specCache = specCache,
-	FillSpecializationCache = FillSpecializationCache,
-	SwitchSpec = SwitchSpec,
-	ConstructResourceBar = ConstructResourceBar,
-	fillSpellData = {}, -- every spec fills its spell data inside SwitchSpec
-	---Adds bar text a specialization gained to the lists of existing users, once each.
-	OnSettingsLoaded = function(settings)
-		for _, added in ipairs(addedBarText) do
-			TRB.Functions.Settings:SeedBarText(settings.priest[added.spec].displayText, added.key, TRB.Options.Priest[added.loader])
-		end
-	end,
-})
-
-function TRB.Functions.Class:CheckCharacter()
-	local specId = TRB.Flavor.GetSpecializationIndex()
-	if specId ~= TRB.Data.character.specId then
-		SwitchSpec()
+---Adds bar text a specialization gained to the lists of existing users, once each.
+---@param settings table
+function runtime.OnSettingsLoaded(settings)
+	for _, added in ipairs(addedBarText) do
+		TRB.Functions.Settings:SeedBarText(settings.priest[added.spec].displayText, added.key, TRB.Options.Priest[added.loader])
 	end
-
-	Character:CheckCharacter()
-	TRB.Data.character.className = "priest"
-	local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-	---@type table<integer, TRB.Classes.Snapshot>
-	local snapshots = TRB.Data.snapshotData.snapshots
-
-	if TRB.Data.character.specId == 1 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-		TRB.Data.character.specName = "discipline"
-		TRB.Data.character.compositeKey = "priest_discipline"
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Mana, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Mana, false)
-		local settings = TRB.Data.settings.priest.discipline
-		
-		local totalPowerWordCharges = 0
-
-		local discTalents = TRB.Data.specCache.priest_discipline and TRB.Data.specCache.priest_discipline.talents
-		if discTalents then
-			if discTalents:IsTalentActive(spells.powerWordRadiance) and settings.colors.comboPoints.powerWordRadiance.enabled then
-				totalPowerWordCharges = totalPowerWordCharges + 1
-				if discTalents:IsTalentActive(spells.lightsPromise) then
-					totalPowerWordCharges = totalPowerWordCharges + 1
-				end
-			end
-		end
-
-		local sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-	
-		if sharedSettings ~= nil then
-			if totalPowerWordCharges ~= TRB.Data.character.maxResource2 then
-				TRB.Data.character.maxResource2 = totalPowerWordCharges
-				if TRB.Frames.barGroups and TRB.Frames.barGroups.primary then
-					Bar:SetPosition(sharedSettings, TRB.Frames.barGroups.primary:GetContainerFrame())
-				end
-			end
-		end
-	elseif TRB.Data.character.specId == 2 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-		TRB.Data.character.specName = "holy"
-		TRB.Data.character.compositeKey = "priest_holy"
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Mana, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Mana, false)
-		local settings = TRB.Data.settings.priest.holy
-
-		-- Use the BarTypeDefinition's GetEnabledNodeCount which delegates to getNodeCountForKey
-		-- to compute the total number of Holy Word nodes (talent-aware, respecting enabled flags)
-		local holyWordsBarTypeDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("holyWords")
-		local totalHolyWordCharges = 0
-		if holyWordsBarTypeDef and settings.colors and settings.colors.bars and settings.colors.bars.holyWords then
-			totalHolyWordCharges = holyWordsBarTypeDef:GetEnabledNodeCount(settings.colors.bars.holyWords)
-		end
-
-		local sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-
-		if sharedSettings ~= nil then
-			if totalHolyWordCharges ~= TRB.Data.character.maxResource2 then
-				TRB.Data.character.maxResource2 = totalHolyWordCharges
-				if TRB.Frames.barGroups and TRB.Frames.barGroups.primary then
-					Bar:SetPosition(sharedSettings, TRB.Frames.barGroups.primary:GetContainerFrame())
-				end
-			end
-		end
-	elseif TRB.Data.character.specId == 3 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-		TRB.Data.character.specName = "shadow"
-		TRB.Data.character.compositeKey = "priest_shadow"
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Insanity, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Insanity, false)
-	end
-end
-
-function TRB.Functions.Class:EventRegistration()
-	if TRB.Data.character.specId == 1 and TRB.Data.settings.core.enabled.priest.discipline == true then
-		TRB.Functions.Class:EnableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Mana
-		TRB.Data.resourceFactor = 1
-		TRB.Data.resource2 = "CUSTOM"
-		TRB.Data.resource2Factor = nil
-		TRB.Data.additionalPowerTokens = nil
-	elseif TRB.Data.character.specId == 2 and TRB.Data.settings.core.enabled.priest.holy == true then
-		TRB.Functions.Class:EnableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Mana
-		TRB.Data.resourceFactor = 1
-		TRB.Data.resource2 = "CUSTOM"
-		TRB.Data.resource2Factor = nil
-		TRB.Data.additionalPowerTokens = nil
-	elseif TRB.Data.character.specId == 3 and TRB.Data.settings.core.enabled.priest.shadow == true then
-		TRB.Functions.Class:EnableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Insanity
-		TRB.Data.resourceFactor = 100
-		TRB.Data.resource2 = nil
-		TRB.Data.resource2Factor = nil
-		TRB.Data.additionalPowerTokens = { ["MANA"] = true }
-	else
-		TRB.Data.specSupported = false
-		TRB.Data.additionalPowerTokens = nil
-		TRB.Functions.Class:DisableEvents()
-	end
-
-	Character:EventRegistration()
-end
-
-function TRB.Functions.Class:HideResourceBar(force)
-	if not TRB.Functions.BarVisibility:NeedsFullPass(force) then
-		return
-	end
-
-	---@type TRB.Classes.SnapshotData
-	local snapshotData = TRB.Data.snapshotData or TRB.Classes.SnapshotData:New()
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-
-	if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3 then
-		local sharedSettings
-		if TRB.Data.specCache[TRB.Data.character.compositeKey] ~= nil then
-			sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-		end
-
-		-- Secondary (Power Words): Discipline (1) only, gated on maxResource2 > 0
-		local hasSecondary = TRB.Data.character.specId == 1
-			and (TRB.Data.character.maxResource2 or 0) > 0
-		local secondaryVisSettings = (sharedSettings and sharedSettings.displayBar.secondary) or nil
-
-		-- Holy Words: Holy (2) only, gated on maxResource2 > 0
-		local hasHolyWords = TRB.Data.character.specId == 2
-			and (TRB.Data.character.maxResource2 or 0) > 0
-		local holyWordsVisSettings = (sharedSettings and sharedSettings.displayBar.holyWords) or nil
-
-		-- Mana bar: Shadow (3) only
-		local hasMana = TRB.Data.character.specId == 3
-		local manaVisSettings = (sharedSettings and sharedSettings.displayBar.mana) or nil
-
-		-- Utility bar (Angelic Feather): all specs, talent-gated
-		local spells = nil --[[@as TRB.Classes.Mainline.Priest.HealerSpells|TRB.Classes.Mainline.Priest.ShadowSpells|nil]]
-		if TRB.Data.spellsData and TRB.Data.spellsData.spells then
-			spells = TRB.Data.spellsData.spells
-		end
-
-		local hasUtility = false
-		local utilityNodes = nil
-		if sharedSettings and sharedSettings.displayBar.utility ~= nil and spells then
-			local specTalents = TRB.Data.specCache[TRB.Data.character.compositeKey] and TRB.Data.specCache[TRB.Data.character.compositeKey].talents
-			if specTalents and specTalents:IsTalentActive(spells.angelicFeather) then
-				hasUtility = true
-				utilityNodes = spells.angelicFeather.attributes.maxCharges
-			end
-		end
-		local utilityVisSettings = (sharedSettings and sharedSettings.displayBar.utility) or nil
-
-		-- Lightweaver bar: Holy (2) only, talent-gated
-		local hasLightweaver = false
-		if TRB.Data.character.specId == 2 and sharedSettings and sharedSettings.displayBar.lightweaver ~= nil and spells then
-			local specTalents = TRB.Data.specCache[TRB.Data.character.compositeKey] and TRB.Data.specCache[TRB.Data.character.compositeKey].talents
-			if specTalents and specTalents:IsTalentActive(spells.lightweaver) then
-				hasLightweaver = true
-			end
-		end
-		local lightweaverVisSettings = (sharedSettings and sharedSettings.displayBar.lightweaver) or nil
-
-		local entries = TRB.Functions.BarVisibility:BeginEntries()
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, secondaryVisSettings, hasSecondary, TRB.Data.character.maxResource2 or 0, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.holyWords, holyWordsVisSettings, hasHolyWords, TRB.Data.character.maxResource2 or 0, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.lightweaver, lightweaverVisSettings, hasLightweaver, 4, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.mana, manaVisSettings, hasMana, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.utility, utilityVisSettings, hasUtility, utilityNodes, nil)
-		TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
-
-		if sharedSettings ~= nil then
-			local context = TRB.Functions.BarVisibility:GetGameStateContext(force)
-			TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, sharedSettings)
-		else
-			TRB.Functions.BarVisibility:HideAllEntries(entries, snapshotData, nil)
-		end
-	else
-		TRB.Functions.BarVisibility:HideAllBarGroups(snapshotData)
-	end
-end
-
-function TRB.Functions.Class:ResetProcsOnDeath()
-	wipe(surgeOfLightVisibleOverlays)
-	local snapshotData = TRB.Data.snapshotData
-	if snapshotData and snapshotData.attributes then
-		snapshotData.attributes.surgeOfLightActiveGrace = false
-		local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-		if spells and spells.surgeOfLight then
-			local surgeOfLightSnapshot = snapshotData.snapshots and snapshotData.snapshots[spells.surgeOfLight.id]
-			if surgeOfLightSnapshot then
-				surgeOfLightSnapshot.buff:Reset()
-				surgeOfLightSnapshot.buff:ResetProcCharges()
-			end
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight")
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "surgeOfLight2")
-		end
-		snapshotData.attributes.shadowyInsightActive = false
-		if TRB.Data.character.specId == 2 then
-			local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-			local benedictionSnapshot = spells and spells.benediction and snapshotData.snapshots and snapshotData.snapshots[spells.benediction.id]
-			if benedictionSnapshot then
-				benedictionSnapshot.buff:Reset()
-			end
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "benediction")
-			local epiphanySnapshot = spells and spells.epiphany and snapshotData.snapshots and snapshotData.snapshots[spells.epiphany.id]
-			if epiphanySnapshot then
-				epiphanySnapshot.buff:Reset()
-			end
-			TRB.Functions.AudioCues:ResetLatch(snapshotData, "epiphany")
-		end
-	end
-end
-
-local specValidVars
-do
-	local healthVars = {
-		["$health"] = true, ["$healthMax"] = true, ["$healthPercent"] = true,
-		["$absorb"] = true, ["$incomingHeal"] = true, ["$healAbsorb"] = true,
-	}
-	local castingFn = function()
-		local c = TRB.Data.snapshotData.casting
-		return c.resourceRaw ~= nil and c.resourceRaw ~= 0
-	end
-	local castingShadowFn = function()
-		local c = TRB.Data.snapshotData.casting
-		return c.resourceRaw ~= nil and c.resourceRaw > 0
-	end
-	local afTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.angelicFeather.id].cooldown.remaining > 0
-	end
-	local afChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.angelicFeather.id].cooldown.charges > 0
-	end
-	local surgeOfLightActiveFn = function()
-		local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-		local snap = spells and spells.surgeOfLight and TRB.Data.snapshotData.snapshots[spells.surgeOfLight.id]
-		return snap ~= nil and snap.buff.isActive == true
-	end
-	-- Discipline
-	local pwRadTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.powerWordRadiance.id].cooldown.remaining > 0
-	end
-	local pwRadChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.powerWordRadiance.id].cooldown.charges > 0
-	end
-	local harshDisciplineFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.harshDiscipline.id].buff.isActive
-	end
-	local discipline = {
-		["$resource"] = false, ["$mana"] = false,
-		["$resourcePercent"] = false, ["$manaPercent"] = false,
-		["$resourceMax"] = true, ["$manaMax"] = true,
-		["$casting"] = castingFn,
-		["$pwRadianceTime"] = pwRadTimeFn,
-		["$radianceTime"] = pwRadTimeFn,
-		["$powerWordRadianceTime"] = pwRadTimeFn,
-		["$pwRadianceCharges"] = pwRadChargesFn,
-		["$radianceCharges"] = pwRadChargesFn,
-		["$powerWordRadianceCharges"] = pwRadChargesFn,
-		["$afTime"] = afTimeFn, ["$angelicFeatherTime"] = afTimeFn,
-		["$afCharges"] = afChargesFn, ["$angelicFeatherCharges"] = afChargesFn,
-		["$afMaxCharges"] = true, ["$angelicFeatherMaxCharges"] = true,
-		["$surgeOfLight"] = surgeOfLightActiveFn,
-		["$surgeOfLightStacks"] = surgeOfLightActiveFn,
-		["$surgeOfLightStacksMax"] = true,
-		["$surgeOfLightTime"] = surgeOfLightActiveFn,
-		["$voidShieldTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.masterTheDarkness.id].buff.isActive
-		end,
-		["$masterTheDarknessTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.masterTheDarkness.id].buff.isActive
-		end,
-		["$harshDisciplineTime"] = harshDisciplineFn,
-		["$harshDisciplineStacks"] = harshDisciplineFn,
-		["$harshDisciplineMaxStacks"] = true,
-	}
-	for k, v in pairs(healthVars) do discipline[k] = v end
-	-- Holy
-	local lwTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.lightweaver.id].buff.isActive
-	end
-	local hwChastiseTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordChastise.id].cooldown.remaining > 0
-	end
-	local hwSerenityTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordSerenity.id].cooldown.remaining > 0
-	end
-	local hwSanctifyTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordSanctify.id].cooldown.remaining > 0
-	end
-	local hwChastiseChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordChastise.id].cooldown.charges > 0
-	end
-	local hwSerenityChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordSerenity.id].cooldown.charges > 0
-	end
-	local hwSanctifyChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.holyWordSanctify.id].cooldown.charges > 0
-	end
-	local epiphanyFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.epiphany.id].buff.isActive == true
-	end
-	local pomTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.prayerOfMending.id].cooldown.remaining > 0
-	end
-	local pomChargesFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.prayerOfMending.id].cooldown.charges > 0 or epiphanyFn()
-	end
-	local holy = {
-		["$resource"] = false, ["$mana"] = false,
-		["$resourcePercent"] = false, ["$manaPercent"] = false,
-		["$resourceMax"] = true, ["$manaMax"] = true,
-		["$casting"] = castingFn,
-		["$lightweaverTime"] = lwTimeFn,
-		["$lightweaverStacks"] = lwTimeFn,
-		["$apotheosisTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.apotheosis.id].buff.isActive
-		end,
-		["$hwChastiseTime"] = hwChastiseTimeFn,
-		["$chastiseTime"] = hwChastiseTimeFn,
-		["$holyWordChastiseTime"] = hwChastiseTimeFn,
-		["$hwSerenityTime"] = hwSerenityTimeFn,
-		["$serenityTime"] = hwSerenityTimeFn,
-		["$holyWordSerenityTime"] = hwSerenityTimeFn,
-		["$hwSanctifyTime"] = hwSanctifyTimeFn,
-		["$sanctifyTime"] = hwSanctifyTimeFn,
-		["$holyWordSanctifyTime"] = hwSanctifyTimeFn,
-		["$hwChastiseCharges"] = hwChastiseChargesFn,
-		["$chastiseCharges"] = hwChastiseChargesFn,
-		["$holyWordChastiseCharges"] = hwChastiseChargesFn,
-		["$hwSerenityCharges"] = hwSerenityChargesFn,
-		["$serenityCharges"] = hwSerenityChargesFn,
-		["$holyWordSerenityCharges"] = hwSerenityChargesFn,
-		["$hwSanctifyCharges"] = hwSanctifyChargesFn,
-		["$sanctifyCharges"] = hwSanctifyChargesFn,
-		["$holyWordSanctifyCharges"] = hwSanctifyChargesFn,
-		["$afTime"] = afTimeFn, ["$angelicFeatherTime"] = afTimeFn,
-		["$afCharges"] = afChargesFn, ["$angelicFeatherCharges"] = afChargesFn,
-		["$afMaxCharges"] = true, ["$angelicFeatherMaxCharges"] = true,
-		["$surgeOfLight"] = surgeOfLightActiveFn,
-		["$surgeOfLightStacks"] = surgeOfLightActiveFn,
-		["$surgeOfLightStacksMax"] = true,
-		["$surgeOfLightTime"] = surgeOfLightActiveFn,
-		["$benediction"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.benediction.id].buff.isActive or false
-		end,
-		["$pomCharges"] = pomChargesFn, ["$prayerOfMendingCharges"] = pomChargesFn,
-		["$pomMaxCharges"] = true, ["$prayerOfMendingMaxCharges"] = true,
-		["$pomTime"] = pomTimeFn, ["$prayerOfMendingTime"] = pomTimeFn,
-		["$pomFullTime"] = pomTimeFn, ["$prayerOfMendingFullTime"] = pomTimeFn,
-		["$epiphany"] = epiphanyFn,
-		["$epiphanyTime"] = epiphanyFn,
-	}
-	for k, v in pairs(healthVars) do holy[k] = v end
-	-- Shadow
-	local mfiBuffFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.mindFlayInsanity.id].buff.isActive
-	end
-	local entropicRiftTimeFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.entropicRift.id].buff.isActive
-	end
-	local resonantEnergyActiveFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.resonantEnergy.id].buff.isActive
-	end
-	local voidVolleyActiveFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.voidVolley.id].buff.isActive
-	end
-	local shadow = {
-		["$resource"] = false, ["$insanity"] = false,
-		["$resourceMax"] = true, ["$insanityMax"] = true,
-		["$casting"] = castingShadowFn,
-		["$vfTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			local b = TRB.Data.snapshotData.snapshots[spells.voidform.id].buff
-			return b.remaining ~= nil and b.remaining > 0
-		end,
-		["$mfiTime"] = mfiBuffFn,
-		["$mfiStacks"] = mfiBuffFn,
-		["$sotvTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.screamsOfTheVoid.id].buff.isActive
-		end,
-		["$resonantEnergyStacks"] = resonantEnergyActiveFn,
-		["$resonantEnergyTime"] = resonantEnergyActiveFn,
-		["$voidVolleyCharges"] = voidVolleyActiveFn,
-		["$voidVolleyTime"] = voidVolleyActiveFn,
-		["$shadowWordMadnessUsable"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return spells.shadowWordMadness:IsUsable() or spells.shadowWordMadness:IsFree()
-		end,
-		["$mana"] = false, ["$manaPercent"] = false, ["$manaMax"] = true,
-		["$entropicRiftTime"] = entropicRiftTimeFn,
-		["$entropicRiftExtensionsRemaining"] = function()
-			local spells = TRB.Data.spellsData.spells
-			local s = TRB.Data.snapshotData.snapshots[spells.entropicRift.id]
-			return s.buff.isActive and s.buff.attributes["extensionsRemaining"] > 0
-		end,
-		["$afTime"] = afTimeFn, ["$angelicFeatherTime"] = afTimeFn,
-		["$afCharges"] = afChargesFn, ["$angelicFeatherCharges"] = afChargesFn,
-		["$afMaxCharges"] = true, ["$angelicFeatherMaxCharges"] = true,
-	}
-	for k, v in pairs(healthVars) do shadow[k] = v end
-
-	specValidVars = { [1] = discipline, [2] = holy, [3] = shadow }
-end
-
-function TRB.Functions.Class:IsValidVariableForSpec(var)
-	local valid = TRB.Functions.BarText:IsValidVariableBase(var)
-	if valid then return valid end
-
-	local specVars = specValidVars[TRB.Data.character.specId]
-	if not specVars then return false end
-
-	local entry = specVars[var]
-	if entry == true then return true end
-	if not entry then return false end
-	return entry() or false
-end
-
----Gets the Frame for the requested bar text variable, if the frame is currently enabled, and if it is visible.
----@param relativeToFrame string
----@return Frame? # Relative to Frame
----@return boolean # Is Enabled?
----@return boolean # Is Visible?
-function TRB.Functions.Class:GetBarTextFrame(relativeToFrame)
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	if relativeToFrame ~= nil then
-		relativeToFrame = TRB.Functions.BarText:NormalizeAnchorKey(relativeToFrame)
-	end
-	if relativeToFrame == "ResourceBar" or relativeToFrame == "Resource" then
-		if barGroups and barGroups.primary then
-			local primaryNode = barGroups.primary:GetNode(1)
-			if primaryNode then
-				local isVisible = barGroups.primary.isVisible and primaryNode.isVisible
-				return primaryNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, true, false
-	elseif relativeToFrame == "HealthBar" then
-		if barGroups and barGroups.health then
-			local healthNode = barGroups.health:GetNode(1)
-			if healthNode then
-				local isVisible = barGroups.health.isVisible and healthNode.isVisible
-				return healthNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, true, false
-	elseif relativeToFrame == "ManaBar" then
-		if barGroups and barGroups.mana then
-			local manaNode = barGroups.mana:GetNode(1)
-			if manaNode then
-				local isVisible = barGroups.mana.isVisible and manaNode.isVisible
-				return manaNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, true, false
-	elseif relativeToFrame ~= nil then
-		-- Handle secondary resources (ComboPoint1, ComboPoint2, etc.)
-		local comboPointIndex = TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^ComboPoint(%d+)$")
-		if comboPointIndex ~= nil then
-			local index = tonumber(comboPointIndex)
-			if index ~= nil and barGroups and barGroups.secondary then
-				local secondaryNode = barGroups.secondary:GetNode(index)
-				if secondaryNode then
-					local isVisible = barGroups.secondary.isVisible and secondaryNode.isVisible
-					return secondaryNode:GetFrame(), true, isVisible
-				end
-			end
-			return nil, true, false
-		end
-
-		-- Handle Power Word: Radiance frames (PowerWordRadiance1, PowerWordRadiance2)
-		if TRB.Data.character.specId == 1 then
-			local pwrMatch = TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^PowerWordRadiance(%d+)$")
-			if pwrMatch ~= nil then
-				local chargeIndex = tonumber(pwrMatch)
-				if chargeIndex ~= nil then
-					local discTalents = TRB.Data.specCache.priest_discipline and TRB.Data.specCache.priest_discipline.talents
-					local discSpells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-					local discSettings = TRB.Data.settings.priest.discipline
-
-					if discTalents and discTalents:IsTalentActive(discSpells.powerWordRadiance) and discSettings.colors.comboPoints.powerWordRadiance.enabled then
-						local maxCharges = discTalents:IsTalentActive(discSpells.lightsPromise) and 2 or 1
-						if chargeIndex >= 1 and chargeIndex <= maxCharges then
-							if barGroups and barGroups.secondary then
-								local secondaryNode = barGroups.secondary:GetNode(chargeIndex)
-								if secondaryNode then
-									local isVisible = barGroups.secondary.isVisible and secondaryNode.isVisible
-									return secondaryNode:GetFrame(), true, isVisible
-								end
-							end
-						end
-					end
-				end
-				return nil, false, false
-			end
-		end
-
-		-- Handle Holy Word frames (HolyWordSerenity1, HolyWordSanctify1, HolyWordChastise1, etc.)
-		if TRB.Data.character.specId == 2 then
-			if TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^HolyWord") then
-				-- Use the runtime node mapping built by UpdateResourceBar / ConstructResourceBar.
-				-- Lazily rebuild if not yet populated (bar text frames are created before first tick).
-				if not TRB.Data.holyWordNodeMapping or not next(TRB.Data.holyWordNodeMapping) then
-					BuildHolyWordNodeMapping()
-				end
-				local nodeMapping = TRB.Data.holyWordNodeMapping
-				if nodeMapping then
-					-- Extract the key and charge index from the frame name
-					-- "HolyWordSerenity1" → key="holyWordSerenity", chargeIndex=1
-					local hwName, chargeStr = TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^(HolyWord%a+)(%d+)$")
-					if hwName and chargeStr then
-						-- Convert PascalCase frame name to camelCase key: "HolyWordSerenity" → "holyWordSerenity"
-						local mappingKey = hwName:sub(1, 1):lower() .. hwName:sub(2) .. chargeStr
-						local nodeIndex = nodeMapping[mappingKey]
-						if nodeIndex and barGroups and barGroups.holyWords then
-							local holyWordsNode = barGroups.holyWords:GetNode(nodeIndex)
-							if holyWordsNode then
-								local isVisible = barGroups.holyWords.isVisible and holyWordsNode.isVisible
-								return holyWordsNode:GetFrame(), true, isVisible
-							end
-						end
-					end
-				end
-				return nil, false, false
-			end
-		end
-
-		-- Handle Lightweaver Charge frames (LightweaverCharge1, LightweaverCharge2, LightweaverCharge3, LightweaverCharge4)
-		if TRB.Data.character.specId == 2 then
-			local lwMatch = TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^LightweaverCharge(%d+)$")
-			if lwMatch ~= nil then
-				local chargeIndex = tonumber(lwMatch)
-				if chargeIndex ~= nil and chargeIndex >= 1 and chargeIndex <= 4 then
-					if barGroups and barGroups.lightweaver then
-						local lightweaverNode = barGroups.lightweaver:GetNode(chargeIndex)
-						if lightweaverNode then
-							local isVisible = barGroups.lightweaver.isVisible and lightweaverNode.isVisible
-							return lightweaverNode:GetFrame(), true, isVisible
-						end
-					end
-				end
-				return nil, false, false
-			end
-		end
-
-		-- Handle Angelic Feather Charge frames (AngelicFeatherCharge1, AngelicFeatherCharge2, AngelicFeatherCharge3)
-		local afMatch = TRB.Functions.BarText:MatchAnchorKey(relativeToFrame, "^AngelicFeatherCharge(%d+)$")
-		if afMatch ~= nil then
-			local chargeIndex = tonumber(afMatch)
-			if chargeIndex ~= nil and chargeIndex >= 1 and chargeIndex <= 3 then
-				if barGroups and barGroups.utility then
-					local utilityNode = barGroups.utility:GetNode(chargeIndex)
-					if utilityNode then
-						local isVisible = barGroups.utility.isVisible and utilityNode.isVisible
-						return utilityNode:GetFrame(), true, isVisible
-					end
-				end
-				return nil, true, false
-			end
-		end
-
-		return nil, true, false
-	end
-	return nil, true, false
-end
-
----Returns true when any spec-specific cooldown or buff timer is counting down.
----Disc: PW:Radiance CD, Angelic Feather CD, Void Shield, and Harsh Discipline; Holy: Holy Words CDs, Apotheosis, Lightweaver, AF CD, Prayer of Mending's recharge, Epiphany;
----Shadow: Voidform, MFI, SotV, Entropic Rift, Resonant Energy, Void Volley, AF CD.
----@return boolean
-function TRB.Functions.Class:HasActiveTimers()
-	local snapshotData = TRB.Data.snapshotData
-	local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-	if not snapshotData or not spells then return false end
-	local snapshots = snapshotData.snapshots
-	local specId = TRB.Data.character.specId
-	local surgeOfLightActive = spells.surgeOfLight and snapshots[spells.surgeOfLight.id]
-		and snapshots[spells.surgeOfLight.id].buff.isActive
-	if specId == 1 then -- Discipline
-		if (spells.powerWordRadiance and snapshots[spells.powerWordRadiance.id] and snapshots[spells.powerWordRadiance.id].cooldown and snapshots[spells.powerWordRadiance.id].cooldown.remaining > 0)
-			or (spells.angelicFeather and snapshots[spells.angelicFeather.id] and snapshots[spells.angelicFeather.id].cooldown and snapshots[spells.angelicFeather.id].cooldown.remaining > 0)
-			or (spells.masterTheDarkness and snapshots[spells.masterTheDarkness.id] and snapshots[spells.masterTheDarkness.id].buff and snapshots[spells.masterTheDarkness.id].buff.isActive)
-			or (spells.harshDiscipline and snapshots[spells.harshDiscipline.id] and snapshots[spells.harshDiscipline.id].buff and snapshots[spells.harshDiscipline.id].buff.isActive)
-			or surgeOfLightActive then
-			return true
-		end
-	elseif specId == 2 then -- Holy
-		if (spells.holyWordChastise and snapshots[spells.holyWordChastise.id] and snapshots[spells.holyWordChastise.id].cooldown and snapshots[spells.holyWordChastise.id].cooldown.remaining > 0)
-			or (spells.holyWordSanctify and snapshots[spells.holyWordSanctify.id] and snapshots[spells.holyWordSanctify.id].cooldown and snapshots[spells.holyWordSanctify.id].cooldown.remaining > 0)
-			or (spells.holyWordSerenity and snapshots[spells.holyWordSerenity.id] and snapshots[spells.holyWordSerenity.id].cooldown and snapshots[spells.holyWordSerenity.id].cooldown.remaining > 0)
-			or (spells.apotheosis and snapshots[spells.apotheosis.id] and snapshots[spells.apotheosis.id].buff and snapshots[spells.apotheosis.id].buff.isActive)
-			or (spells.lightweaver and snapshots[spells.lightweaver.id] and snapshots[spells.lightweaver.id].buff and snapshots[spells.lightweaver.id].buff.isActive)
-			or (spells.angelicFeather and snapshots[spells.angelicFeather.id] and snapshots[spells.angelicFeather.id].cooldown and snapshots[spells.angelicFeather.id].cooldown.remaining > 0)
-			or snapshots[spells.prayerOfMending.id].cooldown.remaining > 0
-			or snapshots[spells.epiphany.id].buff.isActive
-			or surgeOfLightActive then
-			return true
-		end
-	elseif specId == 3 then -- Shadow
-		if (spells.voidform and snapshots[spells.voidform.id] and snapshots[spells.voidform.id].buff and snapshots[spells.voidform.id].buff.isActive)
-			or (spells.mindFlayInsanity and snapshots[spells.mindFlayInsanity.id] and snapshots[spells.mindFlayInsanity.id].buff and snapshots[spells.mindFlayInsanity.id].buff.isActive)
-			or (spells.screamsOfTheVoid and snapshots[spells.screamsOfTheVoid.id] and snapshots[spells.screamsOfTheVoid.id].buff and snapshots[spells.screamsOfTheVoid.id].buff.isActive)
-			or (spells.entropicRift and snapshots[spells.entropicRift.id] and snapshots[spells.entropicRift.id].buff and snapshots[spells.entropicRift.id].buff.isActive)
-			or (spells.resonantEnergy and snapshots[spells.resonantEnergy.id] and snapshots[spells.resonantEnergy.id].buff and snapshots[spells.resonantEnergy.id].buff.isActive)
-			or (spells.voidVolley and snapshots[spells.voidVolley.id] and snapshots[spells.voidVolley.id].buff and snapshots[spells.voidVolley.id].buff.isActive)
-			or (spells.angelicFeather and snapshots[spells.angelicFeather.id] and snapshots[spells.angelicFeather.id].cooldown and snapshots[spells.angelicFeather.id].cooldown.remaining > 0) then
-			return true
-		end
-	end
-	return false
-end
-
-function TRB.Functions.Class:TriggerResourceBarUpdates()
-	if Bar:IsRenderTransitionActive() then
-		Bar:HideResourceBar(true)
-		return
-	end
-
-	if not TRB.Data.specSupported or talents == nil then
-		return
-	end
-	if (TRB.Data.character.specId ~= 1 and TRB.Data.character.specId ~= 2 and TRB.Data.character.specId ~= 3) then
-		Bar:HideResourceBar(true)
-		return
-	end
-	
-	UpdateResourceBar()
 end
