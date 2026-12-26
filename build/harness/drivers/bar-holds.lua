@@ -484,7 +484,7 @@ function hooks.afterEvents(ctx)
 			warlock_affliction = "secondary", warlock_demonology = "secondary", warlock_destruction = "secondary",
 			warrior_fury = "secondary",
 		},
-		forever = { druid_general = "eclipse secondary", mage_general = "secondary", rogue_general = "secondary" },
+		forever = { druid_general = "eclipse energy rage secondary", mage_general = "secondary", rogue_general = "secondary" },
 		classic = { druid_general = "secondary", rogue_general = "secondary" },
 		tbc = { druid_general = "secondary", rogue_general = "secondary" },
 	})[TRB.Flavor.id]
