@@ -3,6 +3,8 @@ local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
 local hooks = {}
+-- The rows each options table was last given, by the frame it is in.
+local tableRows = {}
 
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 2, holdDeferredSetup = true })
@@ -11,6 +13,11 @@ end
 -- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
 function hooks.afterLoad(ctx)
 	ctx.TRB.Functions.News.Init = function() end
+	rawset(ctx.TRB.Details.addonData.libs.ScrollingTable, "CreateST", function(_, _, _, _, _, parent)
+		local st = { frame = desktop.CreateFrame("Frame") }
+		function st:SetData(rows) tableRows[parent] = rows end
+		return setmetatable(st, { __index = function() return function() end end })
+	end)
 end
 
 function hooks.afterEvents(ctx)
@@ -121,6 +128,15 @@ function hooks.afterEvents(ctx)
 	BarVisibility:UnlinkEntry(entry, true)
 	same("Leaving the preset keeps what the bar was showing", Hides(entry), "inPetBattle isDruidCatForm isDruidMoonkinForm")
 	check("and the preset is gone", entry.presetId == nil)
+	coreEntry.presetId, entry.useGlobal = preset.guid, true
+	local usesOnGlobal = BarVisibility:CountPresetUses(preset.guid)
+	entry.useGlobal = false
+	same("On Global Options a bar counts for the preset of the entry it follows", usesOnGlobal - BarVisibility:CountPresetUses(preset.guid), 1)
+	coreEntry.presetId = nil
+	Reset({ CAT })
+	BarVisibility:LinkEntry(entry, preset.guid, true)
+	BarVisibility:UnlinkPreset(preset.guid)
+	same("Deleting the preset keeps what the bar was showing too", Hides(entry), "inPetBattle isDruidCatForm isDruidMoonkinForm")
 
 	local fromBar = BarVisibility:NewPreset(entry, "standard", "Driver 2", true)
 	same("A preset made from the bar leaves the forms out", Hides(fromBar), "inPetBattle")
@@ -152,6 +168,12 @@ function hooks.afterEvents(ctx)
 	entry.presetId, spec.displayBar.presetAutoLink = nil, nil
 	TRB.Functions.Settings:AutoLinkVisibilityPresets(TRB.Data.settings)
 	same("A bar that hides in a form of its own is linked to the preset it matches", entry.presetId, shipped.guid)
+	if oldFlag ~= nil then
+		entry.presetId, spec.displayBar.presetAutoLink, spec.displayBar[oldFlag] = nil, nil, true
+		TRB.Functions.Settings:AutoLinkVisibilityPresets(TRB.Data.settings)
+		same("but not in settings from before, where the preset would have hidden it in its own forms alone", entry.presetId, nil)
+		spec.displayBar[oldFlag] = nil
+	end
 
 	-- The secondary bar on Global Options keeps its place on a bar that Global Options can't name.
 	local flags = core.global[className][specName]
@@ -221,6 +243,171 @@ function hooks.afterEvents(ctx)
 	api.Refresh()
 	api.SelectByDisplayBarKey("health")
 	check("A bar of its own has them in the usual menu", isOffered == false)
+
+	-- A bar of the class that follows the resource bar's entry: its row, its cover, and the menus.
+	local Visibility = TRB.Functions.OptionsUi.Visibility
+	entry = spec.displayBar.rage
+	coreEntry.hideConditions = { inVehicle = true }
+	local cover, actions = controls.barVisibilityDetailCover, controls.buttons.barActions
+	---Opens the bar's row and returns its cells.
+	local function Row()
+		api.Refresh()
+		api.SelectByDisplayBarKey("rage")
+		for _, row in ipairs(tableRows[controls.barVisibilityContainer]) do
+			if row.cols[1].value == "rage" then
+				return row.cols
+			end
+		end
+		return {}
+	end
+	local function Press(button)
+		button:GetScript("OnClick")(button)
+	end
+	local function NewMenu()
+		local menu = { entries = {} }
+		function menu:CreateTitle() end
+		function menu:CreateDivider() end
+		function menu:SetScrollMode() end
+		function menu:CreateButton(label, onClick)
+			local child = NewMenu()
+			child.onClick = onClick
+			self.entries[label] = child
+			return child
+		end
+		function menu:CreateCheckbox(label, _, toggle) self:CreateButton(label, toggle) end
+		return menu
+	end
+	local menu = NewMenu()
+	desktop.MenuUtil = { CreateContextMenu = function(owner, fill)
+		menu = NewMenu()
+		fill(owner, menu)
+	end }
+	---Opens a button's menu and clicks the last of these labels, each inside the one before it.
+	local function Pick(button, ...)
+		Press(button)
+		local item = menu
+		for _, label in ipairs({ ... }) do
+			item = item.entries[label]
+		end
+		item.onClick()
+	end
+	---@type table?
+	local popup = nil
+	desktop.StaticPopup_Show = function(_, _, _, data) popup = data end
+
+	Reset({ CAT })
+	entry.useGlobal = true
+	local cells = Row()
+	same("A bar that follows another bar's entry names that one", cells[5].value, string.format(L["BarVisibilitySettingsSourceGlobalNamed"], string.format(L["BarVisibilityBarNamePrimary"], L["Resource"])))
+	entry.hideConditions[BEAR] = true
+	check("Its row counts the forms it hides in", Row()[4].value ~= cells[4].value)
+	entry.hideConditions[BEAR] = false
+	Row()
+	local opened, OpenGlobalVisibility = nil, Visibility.OpenGlobalVisibility
+	Visibility.OpenGlobalVisibility = function(_, key) opened = key end
+	Press(cover.openButton)
+	Visibility.OpenGlobalVisibility = OpenGlobalVisibility
+	same("Its cover opens that entry on Global Options", opened, "primary")
+	Press(cover.customizeButton)
+	same("and gives the bar settings of its own, its forms included", Hides(entry), "inVehicle isDruidCatForm")
+	check("off Global Options", entry.useGlobal == false)
+
+	local globalPanel = Tabs.sectionedPanels.Global
+	Tabs:EnsureTabConstructed(globalPanel, "barVisibility")
+	local globalApi, allBox = Visibility:GetApi(nil, nil, nil), TRB.Frames.interfaceSettingsFrameContainer.controls.global.checkBoxes.enableAllDisplayBar
+	globalApi.Refresh()
+	local count = allBox.specCount:GetText()
+	entry.useGlobal = true
+	globalApi.Refresh()
+	check("Global Options count such a bar", allBox.specCount:GetText() ~= count, count)
+	entry.useGlobal = false
+	Press(allBox)
+	check("and their box for every specialization reaches it", entry.useGlobal == true)
+
+	-- Presets.
+	preset.hideConditions = { inPetBattle = true }
+	core.visibilityPresets[preset.guid] = preset
+	Reset({ CAT })
+	Row()
+	Pick(actions, L["BarVisibilityLinkToPreset"], "Driver")
+	same("Picking a preset keeps the bar's forms", Hides(entry), "inPetBattle isDruidCatForm")
+	same("on that preset", entry.presetId, preset.guid)
+	Row()
+	Press(cover.customizeButton)
+	same("Customize keeps them too", Hides(entry), "inPetBattle isDruidCatForm")
+	same("without the preset", entry.presetId, nil)
+	Row()
+	Pick(actions, L["BarVisibilitySaveAsPreset"])
+	---@diagnostic disable-next-line: need-check-nil
+	popup.onAccept("Driver 3")
+	local saved = nil
+	for _, other in pairs(core.visibilityPresets) do
+		saved = other.name == "Driver 3" and other or saved
+	end
+	same("Save as a Preset leaves them out", saved ~= nil and Hides(saved), "inPetBattle")
+	preset.alwaysShow, preset.conditions = false, {}
+	BarVisibility:LinkEntry(entry, preset.guid, true)
+	entry.neverShow = true
+	Visibility:SetBarEnabled(character.classId, character.specId, "rage", true)
+	same("and so does turning on a bar whose preset never shows it", Hides(entry), "inPetBattle isDruidCatForm")
+	check("which then always shows", entry.alwaysShow == true and entry.presetId == nil and not entry.neverShow)
+
+	-- Copies.
+	health.hideConditions, health.useGlobal = { [BEAR] = true, isDead = true }, false
+	Row()
+	Pick(actions, L["BarVisibilityCopyFrom"], L["BarVisibilityBarNameHealth"])
+	same("Copying from another bar in its menu leaves the forms alone", Hides(entry), "isDead isDruidCatForm")
+	Pick(actions, L["BarVisibilityCopyFrom"], L["BarVisibilityCopyFromGlobal"])
+	same("and Global Options' are those of the entry it would follow", Hides(entry), "inVehicle isDruidCatForm")
+	local apply = controls.buttons.applyToBars
+	Pick(apply, L["BarVisibilityApplyChooseBars"], Row()[2].value)
+	Pick(apply, L["BarVisibilityApplyCopyFrom"], L["BarVisibilityBarNameHealth"])
+	same("So does Apply to Bars", Hides(entry), "isDead isDruidCatForm")
+	Pick(apply, L["BarVisibilityApplyLinkTo"], "Driver")
+	same("with a preset as well", Hides(entry), "inPetBattle isDruidCatForm")
+	entry = spec.displayBar[FOLLOWER]
+
+	-- An exported specialization, imported again.
+	local stored = {}
+	desktop.C_EncodingUtil = {
+		SerializeJSON = function(value)
+			stored[#stored + 1] = Copy(value)
+			return tostring(#stored)
+		end,
+		DeserializeJSON = function(text) return Copy(stored[tonumber(text)]) end,
+		CompressString = function(text) return text end,
+		DecompressString = function(text) return text end,
+		EncodeBase64 = function(text) return text end,
+		DecodeBase64 = function(text) return text end,
+	}
+	if desktop.rawget(desktop.Enum, "CompressionMethod") == nil then
+		desktop.rawset(desktop.Enum, "CompressionMethod", { Deflate = 0 })
+	end
+	---The preset that a bar on it keeps, though the bar also hides in a form.
+	local function ImportedPreset(isOld)
+		local displayBar = TRB.Data.settings[className][specName].displayBar
+		if oldFlag ~= nil then
+			displayBar[oldFlag] = isOld or nil
+		end
+		BarVisibility:LinkEntry(displayBar.health, shipped.guid, true)
+		displayBar.health.hideConditions[CAT] = true
+		local text = desktop.Twintop_API.ExportConfiguration(character.classId, character.specId)
+		if TRB.Functions.IO:Import(text) ~= 1 then
+			return "a failed import"
+		end
+		return TRB.Data.settings[className][specName].displayBar.health.presetId
+	end
+	same("An imported specialization's bar keeps its preset", ImportedPreset(false), shipped.guid)
+	if oldFlag ~= nil then
+		same("but not in an export from before the forms stayed with the bar", ImportedPreset(true), nil)
+		local imported = { displayBar = { health = Copy(TRB.Data.settings[className][specName].displayBar.health) } }
+		imported.displayBar.health.presetId = shipped.guid
+		BarVisibility:SettleImportedPresetLinks(imported, core.visibilityPresets)
+		same("An imported profile's bar keeps it too", imported.displayBar.health.presetId, shipped.guid)
+		imported.displayBar[oldFlag] = true
+		BarVisibility:SettleImportedPresetLinks(imported, core.visibilityPresets)
+		same("and not in a profile from before", imported.displayBar.health.presetId, nil)
+	end
 end
 
 return hooks
