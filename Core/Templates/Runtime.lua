@@ -524,7 +524,6 @@ function TRB.Templates.Runtime:Install(className)
 				classId = TRB.Data.character.classId,
 				specId = spec.entry.specId,
 				maxResource = spec.archetype.defaultMax,
-				effects = {},
 				items = {},
 			}
 			cache.spellsData.spells = spec.spellsClass:New()
