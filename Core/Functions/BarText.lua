@@ -4421,9 +4421,6 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 		end
 	end
 
-	textFrames[entryIndex]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
-	textFrames[entryIndex]:SetFrameStrata(GetBarTextStrata())
-
 	if relativeToFrame ~= nil and entry.enabled and isEnabled then
 		font:ClearAllPoints()
 		font:SetPoint(entry.position.relativeTo, relativeToFrame, entry.position.relativeTo, entry.position.xPos, entry.position.yPos)
@@ -4443,6 +4440,9 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 		textFrames[entryIndex]:Hide()
 		font:Hide()
 	end
+	-- As in CreateBarTextFrames, after the parent.
+	textFrames[entryIndex]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
+	textFrames[entryIndex]:SetFrameStrata(GetBarTextStrata())
 
 	return true
 end

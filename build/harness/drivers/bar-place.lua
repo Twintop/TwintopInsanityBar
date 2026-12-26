@@ -200,6 +200,10 @@ function hooks.afterEvents(ctx)
 	frame, _, isVisible = BarText:GetAnchorFrame("ManaBar")
 	check("but not text on the Mana bar", frame == nil or not isVisible)
 	check("Bar Text Areas follow", HasTextOn("EnergyBar", place) and not HasTextOn("ManaBar", place))
+	for i in ipairs(settings.displayText.barText) do
+		BarText:RepositionBarTextEntry(i)
+	end
+	check("and stay above its lines when the options move one", HasTextOn("EnergyBar", place))
 	local lineFrames = #place:GetThresholds()
 
 	overlays = 0
