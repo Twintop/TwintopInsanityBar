@@ -340,8 +340,7 @@ local assassinationSnowflakes = {
 	spells = {
 		garrote = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
-			local improvedGarrote = line.state.snapshotData.snapshots[spells.improvedGarrote.id]
-			if (line.state.settings.colors.threshold.special.enabled and improvedGarrote.attributes.isActiveStealth) or improvedGarrote.buff.isActive then
+			if line.state.snapshotData.snapshots[spells.improvedGarrote.id].buff.isActive then
 				line:Special("special")
 			else
 				line:ColorByCooldown()
@@ -557,10 +556,10 @@ local function OutlawBarTextValues()
 			logicType = logicTypes.TEXT, booleanCheck = true, comparisonUsable = false },
 		{ variable = "$rtbBuffLevel", description = L["RogueOutlawBarTextVariable_rtbOutcomeLevel"], printInSettings = true, color = false,
 			logicType = logicTypes.INTEGER, booleanCheck = true },
-		{ variable = "$oneOfAKindTime", description = L["RogueOutlawBarTextVariable_oneOfAKindTime"], printInSettings = true, color = false },
-		{ variable = "$doubleTroubleTime", description = L["RogueOutlawBarTextVariable_doubleTroubleTime"], printInSettings = true, color = false },
-		{ variable = "$tripleThreatTime", description = L["RogueOutlawBarTextVariable_tripleThreatTime"], printInSettings = true, color = false },
-		{ variable = "$jackpotTime", description = L["RogueOutlawBarTextVariable_jackpotTime"], printInSettings = true, color = false },
+		{ variable = "$oneOfAKindTime", timer = "oneOfAKind", description = L["RogueOutlawBarTextVariable_oneOfAKindTime"], printInSettings = true, color = false },
+		{ variable = "$doubleTroubleTime", timer = "doubleTrouble", description = L["RogueOutlawBarTextVariable_doubleTroubleTime"], printInSettings = true, color = false },
+		{ variable = "$tripleThreatTime", timer = "tripleThreat", description = L["RogueOutlawBarTextVariable_tripleThreatTime"], printInSettings = true, color = false },
+		{ variable = "$jackpotTime", timer = "jackpot", description = L["RogueOutlawBarTextVariable_jackpotTime"], printInSettings = true, color = false },
 	}
 end
 
@@ -755,7 +754,8 @@ local function FillSubtletySpells(spells)
     })
     spells.shotInTheDark = TRB.Classes.SpellBase:New({
         id = 257506,
-        isTalent = true
+        isTalent = true,
+        simpleBuff = "always"
     })
     spells.flagellation = TRB.Classes.SpellBase:New({
         id = 384631,
@@ -763,15 +763,19 @@ local function FillSubtletySpells(spells)
     })
     spells.silentStorm = TRB.Classes.SpellBase:New({
         id = 385727,
+        simpleBuff = "always"
     })
     spells.finalityBlackPowder = TRB.Classes.SpellBase:New({
         id = 385948,
+        simpleBuff = "always"
     })
     spells.finalityEviscerate = TRB.Classes.SpellBase:New({
         id = 385949,
+        simpleBuff = "always"
     })
     spells.finalityRupture = TRB.Classes.SpellBase:New({
         id = 385951,
+        simpleBuff = "always"
     })
     spells.inevitability = TRB.Classes.SpellBase:New({
         id = 382512,
@@ -892,6 +896,7 @@ local function ComboPoints(most)
 		variable = "comboPoints",
 		labels = { value = L["RogueAssassinationBarTextVariable_comboPoints"], max = L["RogueAssassinationBarTextVariable_comboPointsMax"] },
 		audioCueSource = comboPointCounter,
+		chargedColor = { key = "echoingReprimand", color = "FF68CCEF", label = L["RogueColorPickerEchoingReprimand"] },
 		configuration = { maxNodes = 7 },
 	}
 end
@@ -948,6 +953,7 @@ TRB.Templates.Classes:DefineClass("rogue", {
 			{ spell = "sliceAndDice", names = { "sad", "sliceAndDice" } },
 		},
 		stealth = true,
+		buffs = { "blindside", "echoingReprimand", "improvedGarrote", "sliceAndDice", "subterfuge" },
 		thresholdSnowflakes = assassinationSnowflakes,
 		secondary = ComboPoints(6),
 	},
@@ -962,7 +968,18 @@ TRB.Templates.Classes:DefineClass("rogue", {
 			"sinisterStrike", "tripleThreat",
 		},
 		stealth = true,
+		buffs = {
+			"bladeRush", "doubleTrouble", "echoingReprimand", "jackpot", "oneOfAKind", "opportunity", "sliceAndDice",
+			"subterfuge", "tripleThreat",
+		},
 		barTextValues = OutlawBarTextValues,
+		indicators = {
+			{ key = "rollTheBonesEnd", gate = true },
+			{ key = "jackpot", gate = true },
+			{ key = "tripleThreat", gate = true },
+			{ key = "doubleTrouble", gate = true },
+			{ key = "oneOfAKind", gate = true },
+		},
 		tickProfiles = OutlawTickProfiles,
 		thresholdSnowflakes = outlawSnowflakes,
 		secondary = ComboPoints(7),
@@ -978,6 +995,10 @@ TRB.Templates.Classes:DefineClass("rogue", {
 			{ spell = "symbolsOfDeath", names = { "sod", "symbolsOfDeath" } },
 		},
 		stealth = true,
+		buffs = {
+			"echoingReprimand", "finalityBlackPowder", "finalityEviscerate", "finalityRupture", "flagellation", "shadowBlades",
+			"shadowDance", "shotInTheDark", "silentStorm", "sliceAndDice", "subterfuge", "symbolsOfDeath",
+		},
 		thresholdSnowflakes = subtletySnowflakes,
 		secondary = ComboPoints(7),
 	},
