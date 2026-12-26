@@ -1,4 +1,4 @@
--- Checks that a custom threshold line on a bar that shows a count the client keeps secret in combat has one color, in combat and out of it (harness/README.md).
+-- Checks custom threshold lines on the bars whose count the client tells plainly out of combat and keeps secret in it (harness/README.md).
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 local watch = desktop.require("drivers.watch")
@@ -6,6 +6,7 @@ local watch = desktop.require("drivers.watch")
 local hooks = {}
 -- Three of whatever the client counts, past the lines at two.
 local COUNT, LINE = 3, 2
+local STATIC_COLOR = "FF336699"
 local world = { now = 5000, isSecret = false }
 
 -- Secrets still compare as the numbers they are, so only code that asks about one treats it as one.
@@ -28,9 +29,21 @@ function hooks.afterInstall(ctx)
 	end
 end
 
--- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
 function hooks.afterLoad(ctx)
+	-- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
 	ctx.TRB.Functions.News.Init = function() end
+	-- Every buff the Cooldown Manager is asked about has the count as its stacks.
+	local cdm = ctx.TRB.Functions.CooldownManager
+	local resolve, read = cdm.ResolveTrackedSpellId, cdm.Read
+	cdm.ResolveTrackedSpellId = function(self, sourceGroup, spellId, ...)
+		return resolve(self, sourceGroup, spellId, ...) or spellId
+	end
+	cdm.Read = function(self, spellId, signal, ...)
+		if signal == cdm.Signal.APPLICATIONS then
+			return true, Count()
+		end
+		return read(self, spellId, signal, ...)
+	end
 end
 
 function hooks.afterEvents(ctx)
@@ -75,11 +88,13 @@ function hooks.afterEvents(ctx)
 	local function Update(isSecret)
 		world.isSecret = isSecret
 		world.now = world.now + 5
-		TRB.Data.character.inCombat = true
+		TRB.Data.character.inCombat = isSecret
 		for spellId in pairs(TRB.Data.spellsData.spellsById) do
 			stubs.fireEventWith("SPELL_UPDATE_USES", spellId)
 		end
 		stubs.fireEventWith("SPELL_UPDATE_CHARGES")
+		-- Out of combat the custom lines are only looked at again when something the text reads has changed.
+		TRB.Data.lookupDirty = true
 		for _ = 1, 2 do
 			local ok, err = xpcall(function() TRB.Functions.Class:TriggerResourceBarUpdates() end, desktop.debug.traceback)
 			if not ok then
@@ -88,12 +103,13 @@ function hooks.afterEvents(ctx)
 		end
 	end
 
-	-- The bars that show such a count, by specialization.
+	-- The bars that show such a count, by specialization. Ignore Pain's absorb isn't among them: its buff is down here, so it stays 0.
 	local expected = {
-		deathknight_blood = "boneShield",
+		deathknight_blood = "boneShield coagulatingBlood",
 		demonhunter_vengeance = "secondary",
 		mage_arcane = "arcaneSalvo",
 		mage_fire = "secondary",
+		mage_frost = "shatter",
 	}
 	for _, entry in ipairs(Character:GetSpecRegistryEntriesOrdered()) do
 		if entry.classId == ctx.classId then
@@ -107,57 +123,115 @@ function hooks.afterEvents(ctx)
 			local settings = Character:GetActiveSpecCache().settings
 			for _, displayBar in pairs(settings.displayBar) do
 				if type(displayBar) == "table" then
-					displayBar.neverShow = false
+					displayBar.neverShow, displayBar.alwaysShow = false, true
 				end
 			end
-			local keys = {}
+			TRB.Functions.BarVisibility:MarkDirty()
+
+			-- A Dynamic and a Static line on every bar that takes one. Line frames outlive a specialization, so each has lines of its own.
+			local frameKeys = { dynamic = {}, static = {} }
 			for _, target in ipairs(Threshold:GetCustomThresholdBarTargets(settings)) do
-				local name = "secretCount" .. target.key:gsub("%W", "")
-				local key = Settings:GetCustomThresholdDictionaryKey(name)
-				settings.thresholds.customThresholds[name] = Settings:NormalizeCustomThresholdLine(
-					{ guid = name, name = name, barTarget = target.key, value = LINE, iconSourceType = "icon", iconSourceId = 136000 }, name)
-				settings.thresholds.thresholdDictionary[key] = Settings:DefaultThresholdDictionaryEntry(true)
-				keys[target.key] = target.key .. "_" .. key
+				for mode, keys in pairs(frameKeys) do
+					local name = "secretCount" .. label .. mode .. target.key:gsub("%W", "")
+					local key = Settings:GetCustomThresholdDictionaryKey(name)
+					settings.thresholds.customThresholds[name] = Settings:NormalizeCustomThresholdLine(
+						{ guid = name, name = name, barTarget = target.key, value = LINE, iconSourceType = "icon", iconSourceId = 136000 }, name)
+					local dictEntry = Settings:DefaultThresholdDictionaryEntry(true)
+					if mode == "static" then
+						dictEntry.colors.colorMode, dictEntry.colors.staticColor = "static", { color = STATIC_COLOR }
+					end
+					settings.thresholds.thresholdDictionary[key] = dictEntry
+					keys[target.key] = target.key .. "_" .. key
+				end
 			end
-			---@return table<string, string?> # The color each target's line was last told to be
-			local function Colors()
-				local colors = {}
+			---@param keys table<string, string>
+			---@return table<string, string?> # The color each target's line shows and its icon's tint; nil for a line that doesn't show
+			local function Looks(keys)
+				local looks = {}
 				for target, frameKey in pairs(keys) do
 					local frame = TRB.Frames.customThresholds[frameKey]
-					local state = frame ~= nil and watch.state[frame.texture] or nil
-					colors[target] = state ~= nil and state.SetColorTexture or nil
+					if frame ~= nil and frame.trbShown then
+						local line, icon = watch.state[frame.texture] or {}, watch.state[frame.icon.texture] or {}
+						looks[target] = tostring(line.SetColorTexture) .. " icon " .. tostring(icon.SetVertexColor) .. " " .. tostring(icon.SetDesaturated)
+					end
 				end
-				return colors
+				return looks
 			end
 			Settings:GetEditEpoch()
 			-- Some bars only show, and draw their lines, once the first of these has.
 			Update(false)
 			Update(false)
-			local plain = Colors()
+			local plain = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
 			wipe(counted)
 			Update(true)
-			local secret = Colors()
+			local secret = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
 
-			local names, undrawn, changed = {}, {}, {}
+			local names, undrawn, changed, wrongStatic = {}, {}, {}, {}
 			for name, group in pairs(TRB.Frames.barGroups) do
 				if counted[group] then
 					names[#names + 1] = name
-					if secret[name] == nil then
-						undrawn[#undrawn + 1] = name
-					end
-				end
-			end
-			for target in pairs(keys) do
-				if plain[target] ~= secret[target] then
-					changed[#changed + 1] = target .. ": " .. tostring(plain[target]) .. " to " .. tostring(secret[target])
 				end
 			end
 			table.sort(names)
+			local red, green, blue = TRB.Functions.Color:GetRGBAFromString(STATIC_COLOR, true)
+			local staticLook = ("%.6f,%.6f,%.6f"):format(red, green, blue)
+			for _, name in ipairs(names) do
+				for mode, looks in pairs(secret) do
+					if looks[name] == nil or plain[mode][name] == nil then
+						undrawn[#undrawn + 1] = mode .. " on " .. name
+					end
+				end
+				if (secret.static[name] or ""):sub(1, #staticLook) ~= staticLook then
+					wrongStatic[#wrongStatic + 1] = name .. ": " .. tostring(secret.static[name])
+				end
+			end
+			for mode, keys in pairs(frameKeys) do
+				for target in pairs(keys) do
+					if plain[mode][target] ~= secret[mode][target] then
+						changed[#changed + 1] = mode .. " on " .. target .. ": " .. tostring(plain[mode][target]) .. " to " .. tostring(secret[mode][target])
+					end
+				end
+			end
 			table.sort(changed)
 			check(label .. ": the bars that show a secret count are the ones listed", table.concat(names, " ") == (expected[label] or ""), table.concat(names, " "))
-			check(label .. ": each of them draws its custom line", #undrawn == 0, table.concat(undrawn, " "))
-			check(label .. ": a custom line keeps its color as a count turns secret", #changed == 0, table.concat(changed, "; "))
+			check(label .. ": each of them shows its custom lines", #undrawn == 0, table.concat(undrawn, ", "))
+			check(label .. ": each of them draws a Static line in its color", #wrongStatic == 0, table.concat(wrongStatic, "; "))
+			check(label .. ": a custom line and its icon keep their look as a count turns secret", #changed == 0, table.concat(changed, "; "))
 		end
+	end
+
+	-- Lines saved before Soul Fragments was known to be secret take the one color they had in combat.
+	if TRB.Flavor.id == "mainline" and ctx.classId == 12 then
+		local function Line(barTarget, colors)
+			return { line = { barTarget = barTarget, value = 3 }, entry = { enabled = true, colors = colors } }
+		end
+		local function Shared() return { mode = "shared", color = "FFFFFFFF" } end
+		local cases = {
+			plain = Line("secondary", { under = Shared(), over = Shared(), staticColor = { color = "FFFFFFFF" } }),
+			under = Line("secondary", { under = { mode = "override", color = "FF111111" }, over = Shared(), staticColor = { color = "FFFFFFFF" } }),
+			over = Line("secondary", { under = { mode = "override", color = "FF111111" }, over = { mode = "override", color = "FF222222" }, staticColor = { color = "FFFFFFFF" } }),
+			hides = Line("secondary", { under = { mode = "override", color = "FF111111" }, over = { mode = "hidden", color = "FF222222" }, staticColor = { color = "FFFFFFFF" } }),
+			static = Line("secondary", { colorMode = "static", under = Shared(), over = { mode = "override", color = "FF222222" }, staticColor = { color = "FF333333" } }),
+			primary = Line("primary", { under = Shared(), over = { mode = "override", color = "FF222222" }, staticColor = { color = "FF333333" } }),
+		}
+		local thresholds = { customThresholds = {}, thresholdDictionary = {} }
+		for name, case in pairs(cases) do
+			case.line.guid = name
+			thresholds.customThresholds[name] = case.line
+			thresholds.thresholdDictionary[Settings:GetCustomThresholdDictionaryKey(name)] = case.entry
+		end
+		local ok, err = xpcall(function() TRB.Flavor.PortForwardSettings({ demonhunter = { vengeance = { thresholds = thresholds } } }) end, desktop.debug.traceback)
+		check("the migrations run on saved Soul Fragments lines", ok, err)
+		local wanted = { plain = "static FFFFFFFF", under = "static FF111111", over = "static FF222222", hides = "static FF111111", static = "static FF333333", primary = "nil FF333333" }
+		local wrong = {}
+		for name, look in pairs(wanted) do
+			local colors = cases[name].entry.colors
+			local got = tostring(colors.colorMode) .. " " .. colors.staticColor.color
+			if got ~= look then
+				wrong[#wrong + 1] = name .. ": " .. got
+			end
+		end
+		check("saved Soul Fragments lines become Static in the color combat showed, and no other line does", #wrong == 0, table.concat(wrong, ", "))
 	end
 
 	print(string.format("DRIVER secret-counts: %d failures", errors))

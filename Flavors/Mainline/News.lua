@@ -17,7 +17,8 @@ TRB.Flavor.newsContent = [====[
 ## Demon Hunter
 ### Vengeance
 
-- [#1110](#1110) Fix custom threshold lines on the Soul Fragments bar changing color when combat starts or ends. As on Bone Shield, they now have one color.
+- [#1110](#1110) Fix custom threshold lines on the Soul Fragments bar changing color when combat starts or ends.
+- [#1110](#1110) Remove the separate Under and Over colors of custom threshold lines on the Soul Fragments bar.
 
 ## Rogue
 ### Outlaw

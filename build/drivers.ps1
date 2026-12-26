@@ -100,8 +100,9 @@
 	and Skyriding bars exactly when it has to; it runs once per class.
 	buff-rest checks that a tracked buff that is down is left alone until something writes to it, and that leaving it alone
 	never differs from resetting it on every read; it runs once per flavor.
-	secret-counts checks that a custom threshold line on a bar whose count the client keeps secret in combat has the same
-	color in combat and out of it, and which bars show such a count; it runs once per class.
+	secret-counts checks that a custom threshold line on a bar whose count the client keeps secret in combat, and its icon,
+	look the same in combat and out of it, which bars show such a count, and that Vengeance's saved Soul Fragments lines
+	keep the color they had in combat; it runs once per class.
 	See build\harness\README.md.
 
 .PARAMETER Lua
