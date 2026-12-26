@@ -177,7 +177,21 @@ function hooks.afterEvents(ctx)
 	Shift(CAT)
 	local before = layouts
 	Shift(BEAR)
-	local rageLines = ShownLines(barGroups.rage:GetNode(1))
+	local ownRage = barGroups.rage:GetNode(1)
+	local rageLines = ShownLines(ownRage)
+	Shift(nil)
+	powers[PowerType.Rage] = 47
+	stubs.fireEventWith("UNIT_POWER_UPDATE", "player", "RAGE")
+	Tick()
+	if TRB.Flavor.id == "mainline" then
+		same("A bar that its form hides isn't drawn", ownRage.frame:GetValue(), 35)
+	else
+		same("A bar that its form hides stays current", ownRage.frame:GetValue(), 47)
+	end
+	Shift(BEAR)
+	same("and shows the right value as soon as it is back", ownRage.frame:GetValue(), 47)
+	powers[PowerType.Rage] = 35
+	stubs.fireEventWith("UNIT_POWER_UPDATE", "player", "RAGE")
 	Shift(nil)
 	check("Without a bar in place, a new form lays nothing out", layouts == before and barGroups.standIn == nil)
 	descriptor.inPlaceBars = { cat = "energy", bear = "rage" }
@@ -339,6 +353,28 @@ function hooks.afterEvents(ctx)
 	info = Threshold:GetCustomThresholdTargetInfo(settings, barGroups, "energy")
 	check("and nowhere in another form", info == nil or info.group == nil)
 
+	-- A talent change that takes lines away.
+	Shift(CAT)
+	local cache = TRB.Data.cache
+	local thresholdSpells, lineCounts = cache.thresholdSpells, cache.thresholdLineCounts
+	local fewer, taken = {}, nil
+	for _, spell in ipairs(thresholdSpells) do
+		if taken == nil and spell.barTarget == "energy" then
+			taken = spell
+		else
+			fewer[#fewer + 1] = spell
+		end
+	end
+	cache.thresholdSpells = fewer
+	Tick()
+	same("A line that a talent change takes away leaves nothing on the bar", ShownLines(place), energyLines - 1)
+	cache.thresholdSpells, cache.thresholdLineCounts = {}, {}
+	Tick()
+	same("nor does the last one", ShownLines(place), 0)
+	cache.thresholdSpells, cache.thresholdLineCounts = thresholdSpells, lineCounts
+	Tick()
+	same("and they all come back", ShownLines(place), energyLines)
+
 	-- Preview Mode shows every bar, and the place once.
 	TRB.Functions.Preview:SetActive(true)
 	Tick()
@@ -346,9 +382,12 @@ function hooks.afterEvents(ctx)
 	TRB.Functions.Preview:SetActive(false)
 	Tick()
 
-	-- Off again.
+	-- Off again, with the resource bar on in every form.
 	Shift(CAT)
-	Edit(function() energy.inPlace = false end)
+	Edit(function()
+		energy.inPlace = false
+		wipe(settings.displayBar.primary.hideConditions)
+	end)
 	local own = barGroups.energy:GetNode(1)
 	check("With the setting off, the bar has frames of its own", barGroups.standIn == nil and barGroups.energy.isVisible and own.width == 200 and own.height == 16)
 	same("and its lines are on them", ShownLines(own), energyLines)

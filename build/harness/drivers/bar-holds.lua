@@ -511,14 +511,15 @@ function hooks.afterEvents(ctx)
 			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
 		end
 
-		-- Bars a new install hides are drawn too.
+		-- Bars that a new install or a shapeshift form hides are drawn too.
 		for _, ownSettings in ipairs({ TRB.Data.settings[entry.className][entry.specName], Character:GetActiveSpecCache().settings }) do
 			for _, displayBar in pairs(ownSettings.displayBar) do
 				if type(displayBar) == "table" then
-					displayBar.neverShow = false
+					displayBar.neverShow, displayBar.hideConditions = false, {}
 				end
 			end
 		end
+		TRB.Functions.BarVisibility:MarkDirty()
 		-- Past the render transition the specialization's bars fade in with.
 		world.now = world.now + 5
 		wipe(asked)
