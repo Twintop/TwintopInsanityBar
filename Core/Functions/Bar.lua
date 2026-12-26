@@ -1191,14 +1191,15 @@ end
 
 ---Follows a shapeshift form change: the bars are laid out again when another one comes into the resource bar's place, else
 ---only the room that bars give up by form is worked out again. Call it before the bars update.
+---@param isForced boolean? # Lay out also when the place keeps its bar, for a change of a bar's `inPlace` setting
 ---@return boolean # false while a load hasn't built the bars, which lays them out itself
-function TRB.Functions.Bar:SwitchPlace()
+function TRB.Functions.Bar:SwitchPlace(isForced)
 	local barGroups, compositeKey = TRB.Frames.barGroups, TRB.Data.character.compositeKey
 	if barGroups == nil or compositeKey == nil or TRB.Data.barConstructedForSpec ~= compositeKey then
 		return false
 	end
 	local settings = TRB.Data.specCache[compositeKey].settings
-	if self:RefreshPlace(settings, barGroups) then
+	if self:RefreshPlace(settings, barGroups) or isForced then
 		self:ApplyBarGroupsLayout(settings, barGroups)
 	else
 		self:RefreshWrapperPositioning()
@@ -4020,7 +4021,8 @@ function TRB.Functions.Bar:GetResourceBarName(resourceType)
 	return string.format(TRB.Localization["ResourceBarName"], resourceName)
 end
 
----The primary or secondary bar named after its spec's resource, or nil without a spec or for a form-switched bar.
+---The primary or secondary bar named after its spec's resource, or nil without a spec or for a bar that can show a
+---different resource per form.
 ---@param barKey string
 ---@param classId integer?
 ---@param specId integer?
@@ -4031,8 +4033,8 @@ function TRB.Functions.Bar:GetSpecResourceBarName(barKey, classId, specId)
 	end
 	local config = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	local barConfig = config and config[barKey]
-	-- A form-switched bar shows a different resource per form, so no one name fits it.
-	if barConfig == nil or barConfig.subTargetsRequireFormSwitching == true then
+	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
+	if barConfig == nil or barConfig.subTargetsRequireFormSwitching == true or (barKey == "primary" and descriptor ~= nil and descriptor.inPlaceBars ~= nil) then
 		return nil
 	end
 	return self:GetResourceBarName(barConfig.resourceType)
