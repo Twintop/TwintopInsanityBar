@@ -136,10 +136,11 @@ local function AddIndicators(settings, spec)
 	local shared = settings.colors.shared
 	---@param key string
 	---@param color string
-	---@param row { targets: table?, modifiers: TRB.IndicatorModifiers?, startsOff: boolean?, startsRemoved: boolean? }
+	---@param row { targets: table?, modifiers: TRB.IndicatorModifiers?, startsOff: boolean?, startsRemoved: boolean?, isGradient: boolean? }
 	---@return table
 	local function add(key, color, row)
-		local entry = FillColor(color)
+		local isGradient = secretValues and row.isGradient
+		local entry = isGradient and { color = color, isGradient = true } or FillColor(color)
 		entry.enabled = not (row.startsOff or row.startsRemoved)
 		entry.targets = IndicatorTargets(spec, row.targets)
 		entry.modifiers = TRB.Functions.Table:DeepCopy(row.modifiers)
@@ -148,7 +149,8 @@ local function AddIndicators(settings, spec)
 			shared.removed = shared.removed or {}
 			shared.removed[key] = true
 		else
-			shared.nodeOrder[#shared.nodeOrder + 1] = key
+			local order = isGradient and shared.gradientOrder or shared.nodeOrder
+			order[#order + 1] = key
 		end
 		return entry
 	end
