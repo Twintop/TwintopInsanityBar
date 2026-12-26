@@ -16,6 +16,18 @@ function TRB.Functions.Table:Length(T)
 	return count
 end
 
+---Adds every element of one list to the end of another
+---@generic T
+---@param list T[]
+---@param more T[]
+---@return T[] list
+function TRB.Functions.Table:Append(list, more)
+	for i = 1, #more do
+		list[#list + 1] = more[i]
+	end
+	return list
+end
+
 ---Recursively serializes a table into a human-readable indented string representation for debugging
 ---@param T table The table to serialize
 ---@param indent integer? The current indentation level in spaces (default 0)
