@@ -479,6 +479,10 @@ function TRB.Templates.Runtime:Install(className)
 				items = {},
 			}
 			cache.spellsData.spells = spec.spellsClass:New()
+			if spec.secondary ~= nil and spec.secondary.powerType ~= nil then
+				-- The options can draw bar text before the first power read, while the specialization is turned off.
+				cache.snapshotData.attributes.resource2, cache.snapshotData.attributes.resource2Modified = 0, 0
+			end
 			-- A cooldown ability's threshold line and icon swipe read its snapshot.
 			local snapshots = cache.snapshotData.snapshots
 			for _, spell in pairs(cache.spellsData.spells) do
