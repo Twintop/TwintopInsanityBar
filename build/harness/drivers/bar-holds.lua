@@ -485,7 +485,7 @@ function hooks.afterEvents(ctx)
 			warrior_fury = "secondary",
 		},
 		forever = { druid_general = "eclipse energy rage secondary", mage_general = "secondary", rogue_general = "secondary" },
-		classic = { druid_general = "secondary", rogue_general = "secondary" },
+		classic = { druid_general = "energy rage secondary", rogue_general = "secondary" },
 		tbc = { druid_general = "secondary", rogue_general = "secondary" },
 	})[TRB.Flavor.id]
 	local entries = {}
