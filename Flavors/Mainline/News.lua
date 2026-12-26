@@ -25,14 +25,14 @@ TRB.Flavor.newsContent = [====[
 - [#1110](#1110) Fix custom threshold lines on the Soul Fragments bar changing color when combat starts or ends.
 - [#1110](#1110) Remove the separate Under and Over colors of custom threshold lines on the Soul Fragments bar.
 
+## Druid
+
+- [#1113](#1113) Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
+
 ## Evoker
 ### Preservation
 
 - [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
-
-## Druid
-
-- Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
 
 ## Rogue
 ### Outlaw
