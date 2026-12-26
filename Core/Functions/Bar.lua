@@ -1566,6 +1566,15 @@ function TRB.Functions.Bar:RefreshWrapperPositioning()
 	TRB.Functions.EditMode:RefreshFormWrapperVisibility(layoutSettings, forest)
 end
 
+---Puts the health curve's last color back on the health bar's fill, which new textures may reset.
+---@param healthNode TRB.Classes.BarNode
+local function ReapplyHealthColor(healthNode)
+	local snapshotData = TRB.Data.snapshotData
+	if snapshotData ~= nil then
+		TRB.Functions.Character:FlushHealthValues()
+		healthNode:SetColorCurve(snapshotData.attributes.healthColor)
+	end
+end
 
 ---Applies textures/colors to existing bar groups (OOP system only).
 ---This is intentionally separate from layout so moving/resizing doesn't inadvertently reset bar colors.
@@ -1749,12 +1758,7 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 			healthNode:ApplyEndCap(settings.colors.healthBar.endCap, settings.colors.healthBar.border.color)
 			healthNode:SetBorderColor(settings.colors.healthBar.border.color)
 			healthNode:SetBackgroundColorFromString(settings.colors.healthBar.background.color)
-			-- SetTextures may reset the fill, which only the health curve colors, so reapply its last result.
-			local snapshotData = TRB.Data.snapshotData
-			if snapshotData ~= nil then
-				TRB.Functions.Character:FlushHealthValues()
-				healthNode:SetColorCurve(snapshotData.attributes.healthColor)
-			end
+			ReapplyHealthColor(healthNode)
 			healthNode:SetFrameLevel(self:GetBarFrameLevel("health"))
 
 			-- Apply absorb overlay appearance via named slot (if it exists)
@@ -4728,6 +4732,10 @@ function TRB.Functions.Bar:ConstructHealthBarGroup(settings, primaryGroup, healt
 	}
 
 	self:ConstructAnchoredBarGroup(settings, primaryGroup, healthGroup, config, applyAppearance)
+	local healthNode = healthGroup:GetNode(1)
+	if applyAppearance and healthNode ~= nil then
+		ReapplyHealthColor(healthNode)
+	end
 end
 
 ---Applies layout to one non-primary anchored bar group.
