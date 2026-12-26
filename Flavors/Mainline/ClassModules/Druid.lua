@@ -2886,7 +2886,7 @@ local function SwitchSpec()
 		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
 
 		TRB.Functions.RefreshLookupData = RefreshLookupData_Unified
-		Bar:UpdateSanityCheckValues(specCache.druid_guardian)
+		Bar:UpdateSanityCheckValues(specCache.druid_guardian.settings)
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#berserk"] = spells.berserk.icon
@@ -2914,7 +2914,7 @@ local function SwitchSpec()
 		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
 
 		TRB.Functions.RefreshLookupData = RefreshLookupData_Unified
-		Bar:UpdateSanityCheckValues(specCache.druid_restoration)
+		Bar:UpdateSanityCheckValues(specCache.druid_restoration.settings)
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#efflorescence"] = spells.efflorescence.icon
