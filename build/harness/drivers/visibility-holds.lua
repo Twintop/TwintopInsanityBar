@@ -826,6 +826,13 @@ function hooks.afterEvents(ctx)
 	BarVisibility:MarkSelfDrivenDirty()
 	check("A change along with a cast gets one full pass", Pass() == "full" and Pass() == "none")
 	visibility.fadeDuration = 0.5
+	-- A shapeshift form hides a bar as Never Show does.
+	local descriptor = functions.Character:GetActiveSpecDescriptor()
+	local formHides = descriptor ~= nil and descriptor.forms ~= nil and settings.displayBar.health.hideConditions or nil
+	local hidesInForm = formHides ~= nil and formHides.isDruidHumanoidForm
+	if formHides ~= nil then
+		formHides.isDruidHumanoidForm = true
+	end
 	character.inCombat = false
 	BarVisibility:MarkDirty()
 	Pass()
@@ -838,10 +845,16 @@ function hooks.afterEvents(ctx)
 		world.now = world.now + TICK
 		fades = fades + (Pass() == "fade" and 1 or 0)
 	end
+	if formHides ~= nil then
+		check("A bar its form hides gets no room back while another one fades", health.containerFrame:GetWidth() == 0.001, health.containerFrame:GetWidth())
+	end
 	local ended = StopCast()
 	check("Nor over the end of one", fades > 5 and ended == "full" and primary.currentAlpha == 0, fades .. " " .. ended)
 	Expect("Until a full pass has looked again", StartCast(), "kept")
 	StopCast()
+	if formHides ~= nil then
+		formHides.isDruidHumanoidForm = hidesInForm
+	end
 	character.inCombat = true
 	Rest()
 	character.inCombat = false
