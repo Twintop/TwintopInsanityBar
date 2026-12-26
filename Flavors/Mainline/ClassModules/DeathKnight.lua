@@ -242,43 +242,6 @@ end
 blood.UpdateClassConditions = UpdateProcConditions
 
 
--- Buffs only the Cooldown Manager sees
-
----Refreshes a buff's time left, and whether anything tracks it.
----@param buff TRB.Classes.SnapshotBuff
----@param spellId integer
-local function UpdateTrackedBuff(buff, spellId)
-	-- The buff viewers describe the aura; a cooldown viewer would describe the cast.
-	local source, properties = CooldownManager.SourceGroup.BUFF, buff.customProperties
-	local isTracked = CooldownManager:IsTracked(spellId, source)
-	CooldownManager:RefreshTrackedBuff(buff, spellId, isTracked and CooldownManager:IsLive(spellId, source))
-	if properties.isTracked ~= isTracked then
-		properties.isTracked = isTracked
-		TRB.Data.lookupDirty = true
-	end
-end
-
----Refreshes a variable with a tracked buff's time left, which is unknown rather than zero while nothing tracks it.
----@param variable string
----@param buff TRB.Classes.SnapshotBuff
----@param lookup table
----@param lookupLogic table
----@param prevState table
-local function RefreshTrackedTime(variable, buff, lookup, lookupLogic, prevState)
-	local properties, text = buff.customProperties, nil
-	if properties.isTracked then
-		text = BarText:TrackedTimerText(buff.isActive, properties.remaining, properties.remainingText)
-	else
-		text = BarText:UnknownTimerValue()
-	end
-	-- Secret in combat, so logic only learns whether there is a value.
-	lookupLogic[variable] = buff.isActive and (properties.remaining ~= nil or properties.remainingText ~= nil)
-	if lookupChanged(prevState, variable, text) then
-		lookup[variable] = text
-	end
-end
-
-
 -- Blood
 
 -- Bone Shield's time left. Not one of the snapshots, which Custom Bars offer to the user.
@@ -325,7 +288,7 @@ end
 function blood.UpdateClassSnapshot(currentTime)
 	UpdateRunes(currentTime)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.DeathKnight.BloodSpells]]
-	UpdateTrackedBuff(boneShieldBuff, spells.boneShield.id)
+	CooldownManager:RefreshLiveBuff(boneShieldBuff, spells.boneShield.id)
 
 	-- Having a count also means the buff is up. The count is secret in combat.
 	local attributes, spellId, source = TRB.Data.snapshotData.attributes, spells.coagulatingBlood.id, CooldownManager.SourceGroup.BUFF
@@ -345,7 +308,7 @@ local function GetMaxCoagulatingBlood(specSettings)
 end
 
 blood.validVariables["$boneShieldStacksMax"] = true
-blood.validVariables["$boneShieldTime"] = function() return boneShieldBuff.customProperties.isTracked end
+blood.validVariables["$boneShieldTime"] = function() return boneShieldBuff.customProperties.trackedId ~= nil end
 blood.validVariables["$coagulatingBloodStacks"] = function() return TRB.Data.snapshotData.attributes.isCoagulatingBloodTracked end
 blood.validVariables["$coagulatingBloodStacksMax"] = true
 
@@ -362,7 +325,7 @@ function blood.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars
 	end
 	BarText:RefreshNumber("$boneShieldStacksMax", TRB.Data.character.maxBoneShield, lookup, lookupLogic, prevState, activeVars)
 	if not activeVars or activeVars["$boneShieldTime"] then
-		RefreshTrackedTime("$boneShieldTime", boneShieldBuff, lookup, lookupLogic, prevState)
+		BarText:RefreshTrackedTime("$boneShieldTime", boneShieldBuff, boneShieldBuff.customProperties.trackedId ~= nil, lookup, lookupLogic, prevState)
 	end
 	if not activeVars or activeVars["$coagulatingBloodStacks"] then
 		local text = "0"
@@ -435,13 +398,13 @@ end
 ---@param currentTime number
 function unholy.UpdateClassSnapshot(currentTime)
 	UpdateRunes(currentTime)
-	UpdateTrackedBuff(GetRunicCorruption())
+	CooldownManager:RefreshLiveBuff(GetRunicCorruption())
 end
 
 ---@param pass TRB.Templates.BarPass
 function unholy.UpdateClassConditions(pass)
 	UpdateProcConditions(pass)
-	Color:MarkIndicatorUnavailable(pass.gateState, "runicCorruption", not GetRunicCorruption().customProperties.isTracked)
+	Color:MarkIndicatorUnavailable(pass.gateState, "runicCorruption", GetRunicCorruption().customProperties.trackedId == nil)
 end
 
 ---@return boolean
@@ -449,7 +412,7 @@ function unholy.HasClassTimers()
 	return GetRunicCorruption().isActive or IsRecharging()
 end
 
-unholy.validVariables["$runicCorruptionTime"] = function() return GetRunicCorruption().customProperties.isTracked end
+unholy.validVariables["$runicCorruptionTime"] = function() return GetRunicCorruption().customProperties.trackedId ~= nil end
 
 ---@param lookup table
 ---@param lookupLogic table
@@ -458,6 +421,7 @@ unholy.validVariables["$runicCorruptionTime"] = function() return GetRunicCorrup
 function unholy.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
 	RefreshRuneLookupData(lookup, lookupLogic, prevState, activeVars)
 	if not activeVars or activeVars["$runicCorruptionTime"] then
-		RefreshTrackedTime("$runicCorruptionTime", GetRunicCorruption(), lookup, lookupLogic, prevState)
+		local buff = GetRunicCorruption()
+		BarText:RefreshTrackedTime("$runicCorruptionTime", buff, buff.customProperties.trackedId ~= nil, lookup, lookupLogic, prevState)
 	end
 end

@@ -253,32 +253,33 @@ function augmentation.OnSpellCast(event)
 	end
 end
 
--- The spell id the Cooldown Manager tracks Ebon Might under, its buff's or its talent's; nil while it doesn't.
-local ebonMightTrackedId = nil
+---@return TRB.Classes.SnapshotBuff buff
+---@return TRB.Classes.SpellBase ebonMight
+local function GetEbonMight()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.AugmentationSpells]]
+	return TRB.Data.snapshotData.snapshots[spells.ebonMight.id].buff, spells.ebonMight
+end
 
 function augmentation.UpdateClassSnapshot()
 	UpdateEssenceBurst()
 	-- Mastery scales Ebon Might and Sands of Time extends it, so only the live aura has its timing.
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Evoker.AugmentationSpells]]
-	local ebonMight, source = spells.ebonMight, CooldownManager.SourceGroup.BUFF
-	ebonMightTrackedId = CooldownManager:ResolveTrackedSpellId(source, ebonMight.id, ebonMight.talentId)
-	local isUp = ebonMightTrackedId ~= nil and CooldownManager:IsLive(ebonMightTrackedId, source)
-	CooldownManager:RefreshTrackedBuff(TRB.Data.snapshotData.snapshots[ebonMight.id].buff, ebonMightTrackedId, isUp)
+	local buff, ebonMight = GetEbonMight()
+	CooldownManager:RefreshLiveBuff(buff, ebonMight.id, ebonMight.talentId)
 end
 
 ---@param pass TRB.Templates.BarPass
 function augmentation.UpdateClassConditions(pass)
-	TRB.Functions.Color:MarkIndicatorUnavailable(pass.gateState, "ebonMight", ebonMightTrackedId == nil)
+	TRB.Functions.Color:MarkIndicatorUnavailable(pass.gateState, "ebonMight", GetEbonMight().customProperties.trackedId == nil)
 end
 
 ---@param pass TRB.Templates.BarPass
 ---@param group TRB.Classes.BarGroup
 function augmentation.barPainters.ebonMight(pass, group)
-	local spells = pass.spells --[[@as TRB.Classes.Mainline.Evoker.AugmentationSpells]]
-	local ebonMight, node, colors = spells.ebonMight, group:GetNode(1), pass.colors.ebonMight
+	local node, colors = group:GetNode(1), pass.colors.ebonMight
 	if node == nil then
 		return
 	end
 	Bar:PaintNode(node, "ebonMight", colors.bar, colors.border, colors.background)
-	CooldownManager:DrawBuffTime(node, pass.snapshots[ebonMight.id].buff, ebonMightTrackedId, ebonMight.id, ebonMight.talentId)
+	local buff, ebonMight = GetEbonMight()
+	CooldownManager:DrawBuffTime(node, buff, buff.customProperties.trackedId, ebonMight.id, ebonMight.talentId)
 end

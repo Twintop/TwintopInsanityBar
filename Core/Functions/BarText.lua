@@ -4794,6 +4794,27 @@ function TRB.Functions.BarText:TrackedTimerText(isActive, remaining, remainingTe
 	return remainingText or self:UnknownTimerValue()
 end
 
+---Refreshes a variable with a buff's time left as the Cooldown Manager reads it.
+---@param variable string
+---@param buff TRB.Classes.SnapshotBuff
+---@param isTracked boolean # false makes the time unknown even while the buff is down
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+function TRB.Functions.BarText:RefreshTrackedTime(variable, buff, isTracked, lookup, lookupLogic, prevState)
+	local isActive, properties, text = buff.isActive, buff.customProperties, nil
+	if isTracked then
+		text = self:TrackedTimerText(isActive, properties.remaining, properties.remainingText)
+	else
+		text = self:UnknownTimerValue()
+	end
+	-- Secret in combat, so logic only learns whether there is a value.
+	lookupLogic[variable] = isActive and (properties.remaining ~= nil or properties.remainingText ~= nil)
+	if self.LookupChanged(prevState, variable, text) then
+		lookup[variable] = text
+	end
+end
+
 ---The text of a buff's stacks as the Cooldown Manager reads them, with the same rules.
 ---@param isActive boolean?
 ---@param stacks integer? # secret in combat

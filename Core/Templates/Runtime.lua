@@ -850,17 +850,15 @@ function TRB.Templates.Runtime:Install(className)
 	---@param lookupLogic table
 	---@param prevState table
 	local function RefreshTrackedVariable(entry, lookup, lookupLogic, prevState)
-		local variable, isActive, properties = entry.variable, entry.buff.isActive, entry.buff.customProperties
-		local isKnown, text
-		if entry.isStacks then
-			isKnown = properties.stacks ~= nil
-			text = BarText:TrackedStacksText(isActive, properties.stacks)
-		else
-			isKnown = properties.remaining ~= nil or properties.remainingText ~= nil
-			text = BarText:TrackedTimerText(isActive, properties.remaining, properties.remainingText)
+		local variable, buff = entry.variable, entry.buff
+		if not entry.isStacks then
+			BarText:RefreshTrackedTime(variable, buff, true, lookup, lookupLogic, prevState)
+			return
 		end
+		local stacks = buff.customProperties.stacks
+		local text = BarText:TrackedStacksText(buff.isActive, stacks)
 		-- Secret in combat, so logic only learns whether there is a value.
-		lookupLogic[variable] = isActive and isKnown
+		lookupLogic[variable] = buff.isActive and stacks ~= nil
 		if lookupChanged(prevState, variable, text) then
 			lookup[variable] = text
 		end

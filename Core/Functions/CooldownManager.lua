@@ -775,6 +775,20 @@ function CDM:RefreshTrackedBuff(buff, spellId, isUp)
 	end
 end
 
+---RefreshTrackedBuff for a buff that counts as up while its entry is live, for a class that also shows whether anything
+---tracks it: the spell id it is tracked under stays in the buff's custom properties as `trackedId`, nil while nothing does.
+---@param buff TRB.Classes.SnapshotBuff
+---@param ... integer? # the spell ids its entry may go by
+function CDM:RefreshLiveBuff(buff, ...)
+	-- The buff viewers describe the aura; a cooldown viewer would describe the cast.
+	local spellId, properties = self:ResolveTrackedSpellId(CDM.SourceGroup.BUFF, ...), buff.customProperties
+	self:RefreshTrackedBuff(buff, spellId, spellId ~= nil and self:IsLive(spellId, CDM.SourceGroup.BUFF))
+	if properties.trackedId ~= spellId then
+		properties.trackedId = spellId
+		TRB.Data.lookupDirty = true
+	end
+end
+
 ---Writes a display value into the bar text lookup table. Secret-safe: lookup values are consumed
 ---by string.format in GetReturnText, never concatenated.
 ---@param lookup table
