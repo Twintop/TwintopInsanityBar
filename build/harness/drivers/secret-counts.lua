@@ -11,6 +11,8 @@ local world = { now = 5000, isSecret = false }
 
 -- Secrets still compare as the numbers they are, so only code that asks about one treats it as one.
 local SECRET = COUNT + 0.000123
+-- 12.2 lets a bar show any secret count but a spell's cast count.
+local CAST_SECRET = COUNT + 0.000456
 ---@return number
 local function Count()
 	return world.isSecret and SECRET or COUNT
@@ -19,11 +21,14 @@ end
 function hooks.afterInstall(ctx)
 	parity.Install(ctx, { spec = 1, holdDeferredSetup = true })
 	watch.Install()
-	desktop.issecretvalue = function(value) return value == SECRET end
+	desktop.issecretvalue = function(value) return value == SECRET or value == CAST_SECRET end
+	if desktop.hasanysecretcaps ~= nil then
+		desktop.hasanysecretcaps = function(value) return value == SECRET end
+	end
 	desktop.GetTime = function() return world.now end
 	desktop.UnitStagger = function() return 0 end
 	desktop.UnitPartialPower = function() return 0 end
-	desktop.C_Spell.GetSpellCastCount = Count
+	desktop.C_Spell.GetSpellCastCount = function() return world.isSecret and CAST_SECRET or COUNT end
 	desktop.C_Spell.GetSpellCharges = function()
 		return { currentCharges = Count(), maxCharges = 5, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1, isActive = false }
 	end
@@ -72,13 +77,14 @@ function hooks.afterEvents(ctx)
 	optionsFrame:Hide()
 	TRB.Frames.optionsFrame = optionsFrame
 
-	-- The bars a draw gave a secret count.
-	local counted = {}
+	-- The bars a draw gave a secret count, and those it gave one that the client refuses.
+	local counted, refused = {}, {}
 	local BarNode = TRB.Classes.BarNode
 	local setValue = BarNode.SetValue
 	BarNode.SetValue = function(self, value, ...)
 		if desktop.issecretvalue(value) and self.group ~= nil then
 			counted[self.group] = true
+			refused[self.group] = BarNode.IsRefusedValue(value) or nil
 		end
 		return setValue(self, value, ...)
 	end
@@ -163,16 +169,29 @@ function hooks.afterEvents(ctx)
 			Update(false)
 			local plain = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
 			wipe(counted)
+			wipe(refused)
 			Update(true)
 			local secret = { dynamic = Looks(frameKeys.dynamic), static = Looks(frameKeys.static) }
 
-			local names, undrawn, changed, wrongStatic = {}, {}, {}, {}
+			local names, refusedNames, undrawn, changed, wrongStatic = {}, {}, {}, {}, {}
 			for name, group in pairs(TRB.Frames.barGroups) do
 				if counted[group] then
 					names[#names + 1] = name
 				end
+				if refused[group] then
+					refusedNames[#refusedNames + 1] = name
+				end
 			end
 			table.sort(names)
+			-- A bar this client can't fill never shows, whatever its settings say.
+			local descriptor = Character:GetActiveSpecDescriptor()
+			local unavailableBars = descriptor ~= nil and descriptor.unavailableBars or {}
+			local wanted = {}
+			for name in (expected[label] or ""):gmatch("%S+") do
+				if not unavailableBars[name] then
+					wanted[#wanted + 1] = name
+				end
+			end
 			local red, green, blue = TRB.Functions.Color:GetRGBAFromString(STATIC_COLOR, true)
 			local staticLook = ("%.6f,%.6f,%.6f"):format(red, green, blue)
 			for _, name in ipairs(names) do
@@ -193,7 +212,8 @@ function hooks.afterEvents(ctx)
 				end
 			end
 			table.sort(changed)
-			check(label .. ": the bars that show a secret count are the ones listed", table.concat(names, " ") == (expected[label] or ""), table.concat(names, " "))
+			check(label .. ": the bars that show a secret count are the ones listed", table.concat(names, " ") == table.concat(wanted, " "), table.concat(names, " "))
+			check(label .. ": no bar gets a count that the client refuses", #refusedNames == 0, table.concat(refusedNames, " "))
 			check(label .. ": each of them shows its custom lines", #undrawn == 0, table.concat(undrawn, ", "))
 			check(label .. ": each of them draws a Static line in its color", #wrongStatic == 0, table.concat(wrongStatic, "; "))
 			check(label .. ": a custom line and its icon keep their look as a count turns secret", #changed == 0, table.concat(changed, "; "))

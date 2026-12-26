@@ -272,8 +272,8 @@ function hooks.afterEvents(ctx)
 	Draw()
 	gateWrites.range, gateWrites.show, gateWrites.value = 0, 0, 0
 	Draw()
-	check("with a secret count it skips the gates' ranges and shows, writing only the count", gateWrites.range == 0 and gateWrites.show == 0
-		and gateWrites.value == 3)
+	check("with a secret count it skips the gates' ranges and shows, writing only the count if the client takes it", gateWrites.range == 0
+		and gateWrites.show == 0 and gateWrites.value == (TRB.Classes.BarNode.IsRefusedValue(SECRET) and 0 or 3))
 	drv.stacks = 15
 	for _, gate in ipairs(wrappedGates) do
 		gate.SetMinMaxValues, gate.Show, gate.SetValue = nil, nil, nil

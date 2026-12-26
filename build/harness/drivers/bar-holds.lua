@@ -22,6 +22,10 @@ function hooks.afterInstall(ctx)
 	watch.Install()
 	desktop.UnitStagger = function() return 0 end
 	desktop.issecretvalue = function(value) return secrets[value] == true end
+	-- The counts here are ones that 12.2 lets a bar show.
+	if desktop.hasanysecretcaps ~= nil then
+		desktop.hasanysecretcaps = desktop.issecretvalue
+	end
 end
 
 -- The News popup needs UI the stubs lack, and its error would stop the deferred setup.
@@ -578,7 +582,16 @@ function hooks.afterEvents(ctx)
 		table.sort(names)
 		check(label .. ": each of them is both drawn and left alone", idle == nil, idle)
 		check(label .. ": writing one node of a bar leaves the rest alone", rewritten == nil, own)
-		check(label .. ": the bars it can leave alone are the ones listed", table.concat(names, " ") == (expected[label] or ""),
+		-- A bar this client can't fill is never drawn.
+		local descriptor = Character:GetActiveSpecDescriptor()
+		local unavailableBars = descriptor ~= nil and descriptor.unavailableBars or {}
+		local wanted = {}
+		for name in (expected[label] or ""):gmatch("%S+") do
+			if not unavailableBars[name] then
+				wanted[#wanted + 1] = name
+			end
+		end
+		check(label .. ": the bars it can leave alone are the ones listed", table.concat(names, " ") == table.concat(wanted, " "),
 			table.concat(names, " "))
 	end
 

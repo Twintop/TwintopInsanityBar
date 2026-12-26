@@ -1569,7 +1569,7 @@ local function UpdateArcaneSalvo(specSettings, specCacheSettings, barColors, fil
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Mage.ArcaneSpells]]
 	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
 
-	if not (barGroups and barGroups.arcaneSalvo) then
+	if arcaneSalvoBarHidden or not (barGroups and barGroups.arcaneSalvo) then
 		return
 	end
 
