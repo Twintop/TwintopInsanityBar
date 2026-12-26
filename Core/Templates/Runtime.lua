@@ -142,7 +142,6 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public indicators TRB.Templates.RuntimeIndicator[]
 ---@field public gates table<string, string|string[]|false>? # what each indicator can't be met without; nil when all of them always can be
 ---@field public buffVariables TRB.Templates.BuffVariable[] # times left first, since reading one ends a buff that ran out
----@field public timerBuffs TRB.Classes.SnapshotBuff[] # the buffs whose time left the bar text can show
 ---@field public use TRB.Templates.VariableUse
 ---@field public validVariables table<string, boolean|fun(var: string): boolean?> # bare checks of its bar text variables; the class module may add its own
 ---@field public anchorNodes table<string, TRB.Templates.AnchorNode|false> # the node behind each normalized bar text anchor; the class module may add its own
@@ -367,7 +366,6 @@ local function NewSpecRuntime(runtime, spec)
 		indicators = indicators,
 		gates = next(gates) ~= nil and gates or nil,
 		buffVariables = buffVariables,
-		timerBuffs = {},
 		use = { activeVars = false, buffs = {}, powers = {} },
 		validVariables = BuildValidVariables(spec, buffVariables, powerBars),
 		anchorNodes = BuildAnchorNodes(spec),
@@ -386,12 +384,8 @@ local function ResolveTrackedBuffs(active)
 	for _, indicator in ipairs(active.indicators) do
 		indicator.buff = snapshots[spells[indicator.buffKey].id].buff
 	end
-	local timerBuffs = wipe(active.timerBuffs)
 	for _, entry in ipairs(active.buffVariables) do
 		entry.buff = snapshots[spells[entry.buffKey].id].buff
-		if not entry.isStacks and not tContains(timerBuffs, entry.buff) then
-			timerBuffs[#timerBuffs + 1] = entry.buff
-		end
 	end
 end
 
@@ -1544,7 +1538,8 @@ function TRB.Templates.Runtime:Install(className)
 		return nil, true, false
 	end
 
-	---Whether a timer in the active spec's bar text is counting down.
+	---Whether a buff that the active spec's bar text shows is up. Its stacks count too: no event has to say that they
+	---changed or ran out.
 	---@return boolean
 	function TRB.Functions.Class:HasActiveTimers()
 		local active = specsById[TRB.Data.character.specId]
@@ -1554,9 +1549,11 @@ function TRB.Templates.Runtime:Install(className)
 		if active.HasClassTimers ~= nil and active.HasClassTimers() then
 			return true
 		end
-		local timerBuffs = active.timerBuffs
-		for i = 1, #timerBuffs do
-			if timerBuffs[i].isActive then
+		local variables, activeVars = active.buffVariables, TRB.Data.activeVariables
+		for i = 1, #variables do
+			local entry = variables[i]
+			local buff = entry.buff
+			if buff.isActive and (not activeVars or activeVars[entry.variable] or (buff == active.secondaryBuff and active.use.secondary)) then
 				return true
 			end
 		end
