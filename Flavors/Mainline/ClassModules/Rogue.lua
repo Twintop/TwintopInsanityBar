@@ -823,7 +823,8 @@ local function ExtendRollTheBonesOutcome()
 end
 
 local function RollTheBonesEvent(self, event, ...)
-	if TRB.Data.character.specId ~= 2 then
+	-- After an error while the settings loaded, there is nothing to update.
+	if TRB.Data.character.specId ~= 2 or not TRB.Details.addonData.loaded then
 		return
 	end
 

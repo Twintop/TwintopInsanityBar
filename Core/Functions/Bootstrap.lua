@@ -32,6 +32,11 @@ for _, talentEvent in ipairs(TRB.Flavor.talentEvents) do
 	switchSpecEvents[talentEvent] = true
 end
 
+-- The save as it was read, until it is loaded. Only one from before profiles needs this copy: loading changes the save in
+-- place, but the profiles in it stay as they were, and every login starts from them.
+---@type table?
+local savedWithoutProfiles = nil
+
 local SLASH_COMMANDS = { "/twintop", "/tt", "/tib", "/tit", "/ttib", "/ttit", "/trb", "/trt", "/ttrt", "/ttrb" }
 
 ---Loads, migrates and merges the saved variables into TRB.Data.settings for the registered class.
@@ -41,6 +46,7 @@ local function LoadSettings(module, classEntry)
 	local options = TRB.Options[classEntry.classModuleName]
 	TRB.Flavor.ResolveSavedVariables()
 	local saved = TRB.Flavor.GetSavedVariables()
+	savedWithoutProfiles = saved ~= nil and saved.profiles == nil and TRB.Functions.Table:DeepCopy(saved) or nil
 	local checks = {}
 
 	if saved and TRB.Functions.Table:Length(saved) > 0 then
@@ -175,12 +181,13 @@ local function OnEvent(_, event, arg1, ...)
 			LoadSettings(module, classEntry)
 			-- Stays off after an error in there, so that nothing runs on half-loaded settings or saves them.
 			TRB.Details.addonData.loaded = true
+			savedWithoutProfiles = nil
 		end
 	end
 
 	if event == "PLAYER_LOGOUT" then
-		-- A save that failed to load goes back as it was read, with the flavor's stamp that loading takes off.
-		local settings = TRB.Details.addonData.loaded and TRB.Data.settings or TRB.Flavor.GetSavedVariables()
+		-- A save that failed to load goes back with every setting, and with the flavor's stamp that loading takes off.
+		local settings = TRB.Details.addonData.loaded and TRB.Data.settings or savedWithoutProfiles or TRB.Flavor.GetSavedVariables()
 		if settings ~= nil then
 			TRB.Flavor.WriteSavedVariables(settings)
 		end

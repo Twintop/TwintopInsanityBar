@@ -106,7 +106,7 @@
 	old-settings checks that settings from old versions go through every migration without an error and keep their values; it
 	runs once per flavor.
 	failed-load checks that an error while the settings load costs none of them: nothing runs after it, the logout gives the
-	client the save back as it was, and the next login has every setting; it runs once per flavor.
+	client the save back with every setting, and the next login has them again; it runs once per class.
 	See build\harness\README.md.
 
 .PARAMETER Lua
@@ -189,7 +189,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "buff-rest"; EveryClass = $false },
 	[pscustomobject]@{ Name = "secret-counts"; EveryClass = $true },
 	[pscustomobject]@{ Name = "old-settings"; EveryClass = $false },
-	[pscustomobject]@{ Name = "failed-load"; EveryClass = $false }
+	[pscustomobject]@{ Name = "failed-load"; EveryClass = $true }
 )
 $known = $drivers | ForEach-Object { $_.Name }
 if ($Driver -ne "" -and $known -notcontains $Driver) {
