@@ -273,8 +273,12 @@ function hooks.afterEvents(ctx)
 	check("another spell, or a Starfire with nothing stored, changes nothing", not buff.isActive)
 	Cast(ECLIPSE.wrath)
 	check("a Wrath stores two charges for the full duration", buff.isActive and buff.applications == ECLIPSE.perWrath and buff.remaining == ECLIPSE.duration)
+	TRB.Data.activeVariables = { ["$resource"] = true }
+	check("its timer runs unnoticed while no text shows it", not Class:HasActiveTimers())
+	TRB.Data.activeVariables = { ["$eclipseTime"] = true }
 	check("and makes its timer and bare checks live", Class:HasActiveTimers() and Class:IsValidVariableForSpec("$eclipseStacks")
 		and Class:IsValidVariableForSpec("$eclipseTime"))
+	TRB.Data.activeVariables = nil
 	drv.now = drv.now + 5
 	Cast(ECLIPSE.starfireTop)
 	check("any rank of Starfire spends one and leaves the timer running", buff.applications == 1 and Draw() == 1 and buff.remaining == ECLIPSE.duration - 5)
