@@ -274,11 +274,20 @@ function hooks.afterEvents(ctx)
 				and #TRB_.Data.settings.core.displayText.barText == #Settings:LoadDefaultGlobalBarTextSettings())
 		end
 		do
-			local health = TRB_.Functions.BarText:GetVariableMetadata({ variable = "$health" }, "values")
+			local secretCount, health = 0, nil
+			for compositeKey, fillVariables in pairs(TRB_.Data.barTextVariablesRegistry) do
+				local cache = TRB_.Classes.SpecCache:New()
+				try("the bar text variables of " .. compositeKey, function() fillVariables(cache) end)
+				for _, entry in ipairs(cache.barTextVariables.values) do
+					secretCount = secretCount + (entry.secret and 1 or 0)
+					health = entry.variable == "$health" and entry or health
+				end
+			end
+			local metadata = TRB_.Functions.BarText:GetVariableMetadata(health, "values")
 			if TRB_.Flavor.secretValues then
-				check("$health is secret, with no comparisons, where the client has secret values", health.secret and not health.comparisonUsable)
+				check("$health is secret, with no comparisons, where the client has secret values", metadata.secret and not metadata.comparisonUsable)
 			else
-				check("nothing is secret, and $health compares, where the client has no secret values", not health.secret and health.comparisonUsable)
+				check("no variable is marked secret, and $health compares, where the client has no secret values", secretCount == 0 and health.secret == false and metadata.comparisonUsable)
 			end
 		end
 		do
