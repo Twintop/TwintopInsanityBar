@@ -246,6 +246,17 @@ function hooks.afterEvents(ctx)
 				check("nothing is secret, and $health compares, where the client has no secret values", not health.secret and health.comparisonUsable)
 			end
 		end
+		do
+			-- A misspelled category reads as nil, which lists the variable under Abilities.
+			local categories = TRB_.Functions.BarText.VariableCategory
+			local unknown = {}
+			setmetatable(categories, { __index = function(_, name) unknown[#unknown + 1] = tostring(name) end })
+			for compositeKey, fillVariables in pairs(TRB_.Data.barTextVariablesRegistry) do
+				try("the bar text variables of " .. compositeKey, function() fillVariables(TRB_.Classes.SpecCache:New()) end)
+			end
+			setmetatable(categories, nil)
+			check("every bar text variable names a category that exists" .. (#unknown > 0 and " (" .. #unknown .. " don't: " .. table.concat(unknown, " ") .. ")" or ""), #unknown == 0)
+		end
 		for _, classDef in ipairs(TRB_.Data.allClassSpecs) do
 			local built = false
 			for _, g in ipairs(groups) do
