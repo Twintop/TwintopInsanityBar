@@ -1451,12 +1451,7 @@ local passRecord = {
 	flatKeys = {}, flatBuiltIns = {}, flatRows = {}, flatOn = {}, flatRowCount = 0,
 	-- Whether a flat row is a copy or has conditions of its own, which are written into the condition map first.
 	derived = false,
-	-- barKey, element, value triples written into the caller's color map, in order, for ApplyIndicatorColors to write again.
-	writes = {}, writeCount = 0,
-	-- barKey, whether the caller's color map held it, for each bar of the caller's own a row asked for.
-	callerKeys = {}, callerKeyCount = 0,
 }
-local passCallerKeysSeen = {}
 
 ---Reads which rows of a spec's two lists can be on at all, for every pass until a list or a setting changes.
 ---@param record table # passRecord, holding this pass's list lengths
@@ -1587,9 +1582,6 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 	record.gradientOrder = sharedColors and sharedColors.gradientOrder
 	record.barColorMap, record.overrides = barColorMap, overrides
 	record.compositeKey, record.specSettings = character.compositeKey, specSettings
-	local writes, writeCount = record.writes, 0
-	local callerKeys, callerKeyCount = record.callerKeys, 0
-	wipe(passCallerKeysSeen)
 
 	local castbar = resolved.castbar
 	local petCastbar = resolved.petCastbar
@@ -1733,8 +1725,6 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 
 				local targetColors
 				local isText = barKey == TEXT_TARGET_KEY
-				---@type boolean?
-				local inMap = nil
 				if isText then
 					targetColors = text
 					textWritten = true
@@ -1746,27 +1736,12 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 					userBarsWritten = true
 				else
 					targetColors = barColorMap and barColorMap[barKey]
-					inMap = targetColors ~= nil
 				end
 				local targetFlags = overrides and overrides[barKey]
-				-- Only a bar of the caller's own can come and go between passes.
-				if inMap ~= nil and passCallerKeysSeen[barKey] == nil then
-					callerKeys[callerKeyCount + 1] = barKey
-					callerKeys[callerKeyCount + 2] = inMap
-					passCallerKeysSeen[barKey] = true
-					callerKeyCount = callerKeyCount + 2
-				end
 				if targetColors then
 					for elemKey, isTargeted in pairs(elements) do
 						if isTargeted and not nonColorElements[elemKey] then
-							local value = (not isText and fillElements[elemKey]) and indicator or indicator.color
-							targetColors[elemKey] = value
-							if inMap then
-								writes[writeCount + 1] = barKey
-								writes[writeCount + 2] = elemKey
-								writes[writeCount + 3] = value
-								writeCount = writeCount + 3
-							end
+							targetColors[elemKey] = (not isText and fillElements[elemKey]) and indicator or indicator.color
 							if targetFlags then
 								targetFlags[elemKey] = true
 							end
@@ -1828,38 +1803,7 @@ function TRB.Functions.Color:ResolveIndicatorPass(sharedColors, barColorMap, ove
 	if changed then
 		resolved.version = resolved.version + 1
 	end
-	record.writeCount, record.callerKeyCount = writeCount, callerKeyCount
 	record.valid = true
-end
-
----One whole pass, for a spec that seeds its color map on every tick. While no row turns on or off, it only writes the
----spec's own bar colors again.
----@param sharedColors table? # spec.colors.shared -- indicatorColors + nodeOrder
----@param conditionMap table<string, boolean> # See IsIndicatorPassCurrent
----@param barColorMap table<string, table>? # See ResolveIndicatorPass
----@param unavailable table<string, boolean>? # See IsIndicatorPassCurrent
-function TRB.Functions.Color:ApplyIndicatorColors(sharedColors, conditionMap, barColorMap, unavailable)
-	local unchanged = self:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable)
-	local record = passRecord
-	if unchanged then
-		local callerKeys = record.callerKeys
-		for k = 1, record.callerKeyCount, 2 do
-			if (barColorMap ~= nil and barColorMap[callerKeys[k]] ~= nil) ~= callerKeys[k + 1] then
-				unchanged = false
-				break
-			end
-		end
-	end
-	if not unchanged then
-		self:ResolveIndicatorPass(sharedColors, barColorMap)
-		return
-	end
-	-- A recorded write means the caller passed a map.
-	---@cast barColorMap table
-	local writes = record.writes
-	for w = 1, record.writeCount, 3 do
-		barColorMap[writes[w]][writes[w + 1]] = writes[w + 2]
-	end
 end
 
 ---Where a resolved gradient steps, as a fraction of the resource: the step its spec published, else the overcap threshold.
@@ -2270,15 +2214,6 @@ function TRB.Functions.Color:ApplyResolvedEndCap(node, barKey)
 
 	local indicators = self:GetResolvedIndicators(barKey)
 	node:ApplyEndCapIndicator(indicators and indicators.endCap or nil, nil)
-end
-
----Paints a spec bar node's fill, border, and background as given, with its glows and End Cap but no gradient: for a
----flavor whose resources are plain numbers, where an overcap indicator is an ordinary flat one.
----@param node TRB.Classes.BarNode
----@param barKey string # The indicator target key for this bar
----@param colors table # { bar = color entry, border = color string, background = color string }
-function TRB.Functions.Color:ApplyNodeColors(node, barKey, colors)
-	TRB.Functions.Bar:PaintNode(node, barKey, colors.bar, colors.border, colors.background)
 end
 
 ---The curve each gradient indicator in effect on a bar steps its element along, from the color given up to the indicator's

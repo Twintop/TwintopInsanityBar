@@ -446,12 +446,14 @@ function hooks.afterEvents(ctx)
 	local met, conditionMap, ownColors = {}, {}, {}
 	local barColorMap = { [KEY] = ownColors }
 	local function Pass()
-		wipe(ownColors)
 		wipe(conditionMap)
 		for key, isMet in pairs(met) do
 			conditionMap[key] = isMet
 		end
-		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap)
+		if not Color:IsIndicatorPassCurrent(shared, conditionMap, barColorMap) then
+			wipe(ownColors)
+			Color:ResolveIndicatorPass(shared, barColorMap)
+		end
 	end
 	TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
 	Pass()
@@ -773,13 +775,6 @@ function hooks.afterEvents(ctx)
 		end
 		return nil
 	end
-	-- A spec that calls ApplyIndicatorColors seeds on every tick, so there is nothing kept to compare.
-	local applyIndicatorColors, isWholePass = Color.ApplyIndicatorColors, false
-	Color.ApplyIndicatorColors = function(...)
-		isWholePass = true
-		applyIndicatorColors(...)
-		isWholePass = false
-	end
 	local isIndicatorPassCurrent = Color.IsIndicatorPassCurrent
 	Color.IsIndicatorPassCurrent = function(self, sharedColors, map, barColorMap, overrides, ...)
 		audit.passes = audit.passes + 1
@@ -792,7 +787,7 @@ function hooks.afterEvents(ctx)
 			end
 		end
 		local isCurrent = isIndicatorPassCurrent(self, sharedColors, map, barColorMap, overrides, ...)
-		if isCurrent and reseed.on and not isWholePass then
+		if isCurrent and reseed.on then
 			reseed.asked = reseed.asked + 1
 			reseed.map, reseed.flags, reseed.caps = barColorMap, overrides, resolved.barEndCaps
 			reseed.keptMap, reseed.keptFlags, reseed.keptCaps = CopyByBar(barColorMap), CopyByBar(overrides), CopyByBar({ caps = resolved.barEndCaps })

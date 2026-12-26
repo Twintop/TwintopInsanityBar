@@ -2122,7 +2122,7 @@ function hooks.afterEvents(ctx)
 			local shared = { nodeOrder = { "driverRow" }, gradientOrder = {}, indicatorColors = { driverRow = row } }
 			---What the spec's update does each tick, with the row met or not.
 			local function Resolve(met)
-				try("resolve the Color Indicators", function() Color:ApplyIndicatorColors(shared, { driverRow = met }, nil) end)
+				try("resolve the Color Indicators", function() parity.ResolveIndicators(Color, shared, { driverRow = met }, nil) end)
 			end
 			local function Render(label)
 				try(label, function() CustomBars:Render() end)
@@ -2176,7 +2176,7 @@ function hooks.afterEvents(ctx)
 				return setCurve(self, ...)
 			end
 			TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
-			try("resolve a gradient row", function() Color:ApplyIndicatorColors(gradientShared, { driverGradient = true }, nil) end)
+			try("resolve a gradient row", function() parity.ResolveIndicators(Color, gradientShared, { driverGradient = true }, nil) end)
 			Render("render a met gradient row")
 			Render("and again")
 			BarNode.SetBorderColorCurve = setCurve

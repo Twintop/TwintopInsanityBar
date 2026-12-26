@@ -167,7 +167,7 @@ function hooks.afterEvents(ctx)
 	local conditions = {}
 	local function Resolve(met)
 		conditions.driverRow = met
-		try("ApplyIndicatorColors", function() Color:ApplyIndicatorColors(shared, conditions, nil) end)
+		try("resolve the Color Indicators", function() parity.ResolveIndicators(Color, shared, conditions, nil) end)
 		return Color:GetResolvedIndicators("gcd")
 	end
 	local resolved = Resolve(true)

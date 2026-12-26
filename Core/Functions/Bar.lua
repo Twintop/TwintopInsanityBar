@@ -735,55 +735,6 @@ end
 
 
 
----Sets the position of the bar system
----In the new BarGroups architecture, this positions the WRAPPER frame, not the container
----@param settings TRB.Classes.Settings.SpecializationSettingsBase
----@param containerFrame frame # Deprecated parameter, kept for API compatibility. The wrapper frame is used instead.
-function TRB.Functions.Bar:SetPosition(settings, containerFrame)
-	if settings == nil then
-		return
-	end
-
-	-- In the new BarGroups architecture, position is applied to the WRAPPER frame.
-	-- The primary container is a CHILD of the wrapper at CENTER/0,0.
-	-- Setting position on the container would cause a multiplicative offset bug.
-	local wrapperFrame = TRB.Functions.EditMode:GetWrapperFrame()
-	local targetFrame = wrapperFrame or containerFrame
-	
-	-- Check if Edit Mode layout is enabled
-	local editModeLayoutEnabled = TRB.Functions.EditMode:IsLayoutEnabled()
-	
-	-- Check anchor frame - if anchor frame is set, don't override position here
-	-- Anchor positioning is handled by ApplyBarGroupsLayout and ApplyAnchorFramePositioning
-	local anchorFrameKey = TRB.Functions.EditMode:GetAnchorFrameKey()
-	if editModeLayoutEnabled and anchorFrameKey ~= "none" then
-		local customFrameName = TRB.Functions.EditMode:GetCustomFrameName()
-		if TRB.Functions.EditMode:IsAnchorFrameAvailable(anchorFrameKey, customFrameName) then
-			-- Anchor positioning is active - position is controlled by ApplyBarGroupsLayout
-			-- Just redraw thresholds and return
-			TRB.Functions.Threshold:RedrawThresholdLines()
-			return
-		end
-	end
-	
-	-- Check if Edit Mode should control positioning (free position mode)
-	local editModePosition = TRB.Functions.EditMode:GetActivePosition()
-	if editModePosition and editModePosition.point then
-		-- Edit Mode position: Use the saved Edit Mode position
-		targetFrame:ClearAllPoints()
-		targetFrame:SetPoint(editModePosition.point, editModePosition.x, editModePosition.y)
-	else
-		-- Legacy position: Uses CENTER anchor with xPos/yPos offset
-		local xPos = settings.bar.xPos or 0
-		local yPos = settings.bar.yPos or -200
-		targetFrame:ClearAllPoints()
-		targetFrame:SetPoint("CENTER", UIParent, "CENTER", xPos, yPos)
-	end
-
-	TRB.Functions.Threshold:RedrawThresholdLines()
-end
-
-
 --[[
 	New OOP-based Bar System
 	These functions work with TRB.Classes.BarGroup and TRB.Classes.BarNode
