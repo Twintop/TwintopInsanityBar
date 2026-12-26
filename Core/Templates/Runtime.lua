@@ -49,6 +49,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public stance string? # stance the class module last read, matched against a threshold's `stances` set
 ---@field public events string[]? # client events OnEvent gets while the specialization is active and turned on
 ---@field public castCostEvents table<string, boolean>? # the cast events that read a mana cast's cost; nil is its start and pushback
+---@field public percentLogicCurve LuaCurveObject? # what bar text conditions read the resource's percent through; nil is a fraction of 1
 ---@field public thresholdAudioTarget string? # the only bar whose threshold lines play their sounds; nil is every bar
 ---@field public OnSettingsLoaded fun(settings: table)? # as the bootstrap's hook of that name
 ---@field public OnReady fun()? # as the bootstrap's hook of that name
@@ -763,7 +764,7 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		if use.percent then
-			local percent = UnitPowerPercent("player", archetype.powerType)
+			local percent = UnitPowerPercent("player", archetype.powerType, false, active.percentLogicCurve)
 			lookupLogic["$resourcePercent"], lookupLogic[variables.percent] = percent, percent
 			local percentFormatted = snapshotData.formatted.resourcePercent or ""
 			if lookupChanged(prevState, variables.percent, percentFormatted, valueColor, curveColor ~= nil) then
