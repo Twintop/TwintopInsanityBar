@@ -3,8 +3,8 @@
 	Runs the harness's check drivers for every flavor and fails on any FAIL or error.
 
 .DESCRIPTION
-	options-tabs builds every options tab for every class and runs the Textures tab, Color Indicator target menu, and bar
-	picker section checks; it runs once per flavor.
+	options-tabs builds every options tab for every class and runs the Textures tab, Color Indicator target menu, bar
+	picker section, and bar text variable category checks; it runs once per flavor.
 	media-pickup checks that fonts, textures, and sounds that aren't loaded draw the default and are picked up live;
 	it runs once per class.
 	colors checks color conversion, color curves, class colors, and VertexColor animations; it runs once per flavor.
@@ -19,7 +19,7 @@
 	enable prompt defaults; it runs once per class. preview-mode checks Preview Mode: which bars show, Bar Text Area names,
 	drag saves, Edit Mode locks, and what ends it; it runs once per class. indicator-copies checks built-in Color Indicator copies and deletions in settings, the options, and every
 	specialization's render; it runs once per class. indicator-modifiers checks Not Active, Only In Combat, gradient Border Glows, and the Edit menu's Change Source in
-	resolution, the options, and every specialization's render; it runs once per class. bartext-conformance checks that the bar text engine, and a whole
+	resolution, the options, and every specialization's render, and that no specialization's render asks another's talents; it runs once per class. bartext-conformance checks that the bar text engine, and a whole
 	bar text pass, renders exactly what the legacy resolver does, and skips only when nothing it shows changed; it runs once per class. inner-fire checks the Forever, Classic, and TBC
 	Priest's Inner Fire charges, timer, bar text, and Color Indicator, and Forever's diagnostic; it runs once per class. dark-inspiration checks the
 	Forever Priest's Dark Inspiration: its talent gate, Mind Blast and full Mind Flay channels, the aura sync, bar text, and its Color Indicator,

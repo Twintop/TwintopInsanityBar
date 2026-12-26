@@ -10,9 +10,19 @@ TRB.Flavor.newsContent = [====[
 
 # 12.1.7.2-release (2026-12-24)
 ## General
+### Bar Text
+
+- [#1111](#1111) List the Bone Shield, Coagulating Blood, Runic Corruption, and Ebon Might variables, and the charges or stacks of Fire Blast, Power Word: Radiance, Holy Words, and Lightweaver, under Resources instead of Abilities in the bar text variables list.
+
 ### Thresholds
 
 - [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
+- [#1112](#1112) Fix an error when changing a color on the Threshold Shared Settings tab after opening the Threshold Lines tab, for all Death Knights, Demon Hunters, Hunters, and Warriors, for Balance, Feral, and Guardian Druids, and for Brewmaster and Windwalker Monks.
+
+## Evoker
+### Preservation
+
+- [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
 
 ## Druid
 

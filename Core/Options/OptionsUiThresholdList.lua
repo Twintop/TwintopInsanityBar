@@ -1129,8 +1129,8 @@ function TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent
 	iconShowCheckbox.tooltip = L["ThresholdDetailIconShowCheckboxTooltip"]
 	iconShowCheckbox:Hide()
 
-	controls.checkBoxes.thresholdIconDesaturated = CreateFrame("CheckButton", "TwintopResourceBar_" .. namePrefix .. "_Detail_ThresholdIconDesaturated", detailScrollChild, "ChatConfigCheckButtonTemplate")
-	local iconDesaturateCheckbox = controls.checkBoxes.thresholdIconDesaturated
+	-- Threshold Shared Settings has its own under controls.checkBoxes.thresholdIconDesaturated.
+	local iconDesaturateCheckbox = CreateFrame("CheckButton", "TwintopResourceBar_" .. namePrefix .. "_Detail_ThresholdIconDesaturated", detailScrollChild, "ChatConfigCheckButtonTemplate")
 	iconDesaturateCheckbox:SetPoint("TOPLEFT", oUi.xCoord2 + oUi.xPadding * 2, detailYCoord - 50)
 	getglobal(iconDesaturateCheckbox:GetName() .. 'Text'):SetText(L["ThresholdDetailIconDesaturate"])
 	iconDesaturateCheckbox.tooltip = L["ThresholdDetailIconDesaturateTooltip"]
