@@ -2,7 +2,7 @@
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 
-local CAT, BEAR = 1, 5
+local CAT, BEAR, TRAVEL = 1, 5, 3
 local hooks = {}
 local world = { formId = nil, now = 5000, sounds = 0, usable = true }
 
@@ -83,9 +83,10 @@ function hooks.afterEvents(ctx)
 	end
 	Threshold:RedrawThresholdLines()
 
-	-- What the stubs don't keep: a frame's fill color, and what a container hangs on.
-	local color, anchoredTo = nil, {}
+	-- What the stubs don't keep: a frame's fill color and alpha, and what a container hangs on.
+	local color, alpha, anchoredTo = nil, 1, {}
 	place.frame.SetStatusBarColor = function(_, r) color = math.floor(r * 255 + 0.5) end
+	place.frame.SetAlpha = function(_, value) alpha = value end
 	for barKey, group in pairs(barGroups) do
 		if type(group) == "table" and group.containerFrame ~= nil then
 			group.containerFrame.SetPoint = function(_, _, relativeTo) anchoredTo[barKey] = relativeTo end
@@ -209,6 +210,11 @@ function hooks.afterEvents(ctx)
 	Edit(function() energy.inPlace, rage.inPlace = true, true end)
 	same("The resource bar has its place in its own form", Place(), MANA_BAR)
 	check("and the others aren't drawn", barGroups.standIn == nil and not barGroups.energy.isVisible and not barGroups.rage.isVisible)
+	local _, height = TRB.Functions.EditMode:CalculateWrapperLayout(settings, false, "primary")
+	Edit(function() settings.displayBar.energy.neverShow, settings.displayBar.rage.neverShow = true, true end)
+	local _, without = TRB.Functions.EditMode:CalculateWrapperLayout(settings, false, "primary")
+	same("nor do they take any room", height, without)
+	Edit(function() settings.displayBar.energy.neverShow, settings.displayBar.rage.neverShow = false, false end)
 	local ownLines = ShownLines(place)
 
 	before = layouts
@@ -222,6 +228,12 @@ function hooks.afterEvents(ctx)
 	check("Text on the Energy bar is on the place", frame == place:GetFrame() and isVisible)
 	frame, _, isVisible = BarText:GetAnchorFrame("Resource")
 	check("and so is text on the resource bar", frame == place:GetFrame() and isVisible)
+	---Whether text on an anchor turns with a bar's Fill Direction.
+	local function TurnsWith(anchorKey, barKey)
+		return BarText:IsEntryAnchoredToBarGroup({ position = { relativeToFrame = anchorKey } }, barKey, TRB.Data.character.classId, TRB.Data.character.specId)
+	end
+	check("Each still turns with its own bar", TurnsWith("EnergyBar", "energy") and not TurnsWith("EnergyBar", "primary")
+		and TurnsWith("Resource", "primary") and not TurnsWith("Resource", "energy"))
 	frame, _, isVisible = BarText:GetAnchorFrame("ManaBar")
 	check("but not text on the Mana bar", frame == nil or not isVisible)
 	check("Bar Text Areas follow", HasTextOn("EnergyBar", place) and not HasTextOn("ManaBar", place))
@@ -261,20 +273,58 @@ function hooks.afterEvents(ctx)
 	Shift(BEAR)
 	Shift(CAT)
 	same("Another visit makes no more line frames", #place:GetThresholds(), lineFrames)
+	local linePoints = {}
+	for _, line in ipairs(place:GetThresholds()) do
+		line.SetPoint = function(_, _, _, _, x) linePoints[line] = x end
+	end
+	---Where the lines on the place are, and how high.
+	local function LinePlaces()
+		local places = {}
+		for _, line in ipairs(place:GetThresholds()) do
+			if line.trbShown then
+				places[#places + 1] = string.format("%s:%s", tostring(linePoints[line]), line:GetHeight())
+			end
+		end
+		return table.concat(places, " ")
+	end
+	Threshold:RedrawThresholdLines()
+	Tick()
+	local energyPlaces = LinePlaces()
+	Shift(BEAR)
+	local ragePlaces = LinePlaces()
+	Shift(CAT)
+	same("Energy's lines are where they belong again after Rage's", LinePlaces(), energyPlaces)
+	check("which are other places", ragePlaces ~= energyPlaces and not ragePlaces:find("nil", 1, true), ragePlaces)
 	TRB.Data.cache.thresholdLineCounts.primary = 2 -- as if the resource bar had lines of its own, but fewer
 	TRB.Functions.Class:RecreateThresholds(settings, barGroups)
 	TRB.Data.cache.thresholdLineCounts.primary = nil
 	same("and a loading screen leaves them", #place:GetThresholds(), lineFrames)
+
+	Shift(nil)
+	Bar:PulsePrimaryBar(barGroups, { flashAlpha = 0, flashPeriod = 1 })
+	local flashAlpha = alpha
+	Shift(CAT)
+	check("A flash of the resource bar ends with its form", flashAlpha < 1 and alpha == 1, flashAlpha .. " and " .. alpha)
 
 	-- Settings of the bar in the place.
 	Edit(function() energy.anchor.matchWidth = true end)
 	same("Matching the width takes the resource bar's", Place(), "300x16 1 rightLeft 55/100 22")
 	Edit(function() energy.anchor.matchHeight = true end)
 	same("Matching the height too takes its border and fill direction along", Place(), "300x30 2 leftRight 55/100 22")
+	local info = Threshold:GetCustomThresholdTargetInfo(settings, barGroups, "energy")
+	check("for custom lines on it, too", info ~= nil and info.fillDirection == "leftRight" and info.border == 2)
+	local matchedPlaces = LinePlaces()
+	check("and for its own lines", matchedPlaces:find("^%d") ~= nil and matchedPlaces:find("-", 1, true) == nil, matchedPlaces)
 	Edit(function() settings.bar.width = 280 end)
 	same("and follows the resource bar's own edits", Place(), "280x30 2 leftRight 55/100 22")
 	Edit(function() settings.bar.width, energy.anchor.matchWidth, energy.anchor.matchHeight = 300, false, false end)
 	same("Unchecked, the bar has its own again", Place(), ENERGY_BAR)
+	Edit(function() settings.displayBar.energy.smooth = true end)
+	local isSmoothInCat = place.smooth
+	Shift(nil)
+	check("Smooth is each bar's own", isSmoothInCat == true and place.smooth == false)
+	Shift(CAT)
+	Edit(function() settings.displayBar.energy.smooth = false end)
 	Edit(function() settings.displayBar.energy.neverShow = true end)
 	check("Never Show on the bar hides the place in its form", not primary.isVisible and Bar:IsBarNeverShow(settings, "primary"))
 	Shift(nil)
@@ -291,6 +341,7 @@ function hooks.afterEvents(ctx)
 	Shift(nil)
 	check("also in the other forms", anchoredTo.secondary == primary:GetAnchorFrame(), tostring(anchoredTo.secondary and anchoredTo.secondary:GetName()))
 	same("A bar that matches it has the place's width", Bar:ResolveBarWidth(settings, "energy"), 300)
+	same("and height", Bar:ResolveBarHeight(settings, "energy"), 30)
 	Edit(function() settings.bar.anchor.barKey = "secondary" end)
 	local forest = Bar:BuildAnchorForest(settings, barGroups)
 	check("A resource bar that hangs on what hangs on the place is the root", forest.primary ~= nil and forest.secondary == nil)
@@ -314,8 +365,13 @@ function hooks.afterEvents(ctx)
 	check("unless the class says it gives it up", not Bar:IsBarVisibleForLayout(settings, "secondary") and not wrapperShown)
 	Bar:ApplyBarGroupsLayout(settings, barGroups)
 	check("also right after the bars are laid out", not wrapperShown)
+	before = layouts
+	Shift(TRAVEL)
+	check("in that form alone, also where the next one keeps the resource bar in its place", wrapperShown and layouts == before)
+	Shift(nil)
+	check("and it goes again with the form", not wrapperShown and layouts == before)
 	Shift(CAT)
-	check("in that form alone", Bar:IsBarVisibleForLayout(settings, "secondary") and wrapperShown)
+	check("and comes back with another bar in the place", Bar:IsBarVisibleForLayout(settings, "secondary") and wrapperShown)
 	forms.freesSpace = nil
 	wipe(hidden)
 
@@ -325,11 +381,12 @@ function hooks.afterEvents(ctx)
 			settings.thresholds.thresholdDictionary[spell.settingKey].audio = { enabled = true, sound = "sound", soundName = "sound" }
 		end
 	end
+	Shift(nil)
+	Threshold:RefreshThresholdAudio()
 	TRB.Data.character.inCombat = true
 	---How many sounds a form's lines make once their abilities come to be usable.
 	local function SoundsIn(formId)
 		Shift(formId)
-		Threshold:RefreshThresholdAudio()
 		powers[PowerType.Energy], world.usable = 0, false
 		stubs.fireEventWith("UNIT_POWER_UPDATE", "player", "ENERGY")
 		TRB.Classes.SpellBase.InvalidateSpellUsable()
@@ -346,12 +403,25 @@ function hooks.afterEvents(ctx)
 	TRB.Data.character.inCombat = false
 
 	-- A custom line.
+	local Settings = TRB.Functions.Settings
+	local thresholds, lineKey = settings.thresholds, Settings:GetCustomThresholdDictionaryKey("driver")
+	thresholds.customThresholds = thresholds.customThresholds or {}
+	thresholds.customThresholds.driver = Settings:NormalizeCustomThresholdLine({ guid = "driver", name = "Driver", barTarget = "energy", value = 40 }, "driver")
+	thresholds.thresholdDictionary[lineKey] = Settings:DefaultThresholdDictionaryEntry(true)
+	local function IsCustomLineOnPlace()
+		Threshold:UpdateCustomThresholdLines(settings, barGroups)
+		local line = TRB.Frames.customThresholds["energy_" .. lineKey]
+		return line ~= nil and line.trbShown == true and line:GetParent() == primary.containerFrame
+	end
 	Shift(CAT)
-	local info = Threshold:GetCustomThresholdTargetInfo(settings, barGroups, "energy")
-	check("A custom line on Energy is on the place", info ~= nil and info.group == primary and info.fillDirection == "rightLeft" and info.border == 1)
+	info = Threshold:GetCustomThresholdTargetInfo(settings, barGroups, "energy")
+	check("A custom line on Energy is on the place", info ~= nil and info.group == primary and info.fillDirection == "rightLeft" and info.border == 1 and IsCustomLineOnPlace())
 	Shift(BEAR)
 	info = Threshold:GetCustomThresholdTargetInfo(settings, barGroups, "energy")
-	check("and nowhere in another form", info == nil or info.group == nil)
+	check("and nowhere in another form", (info == nil or info.group == nil) and not IsCustomLineOnPlace())
+	Shift(CAT)
+	check("and back with its own", IsCustomLineOnPlace())
+	thresholds.customThresholds.driver, thresholds.thresholdDictionary[lineKey] = nil, nil
 
 	-- A talent change that takes lines away.
 	Shift(CAT)
@@ -434,6 +504,7 @@ function hooks.afterEvents(ctx)
 	for prefix, panel in pairs(Tabs.sectionedPanels) do
 		if prefix ~= "Global" then
 			Tabs:EnsureTabConstructed(panel, "energyBar")
+			Tabs:EnsureTabConstructed(panel, "rageBar")
 			Tabs:EnsureTabConstructed(panel, "resourceBar")
 		end
 	end
@@ -448,25 +519,41 @@ function hooks.afterEvents(ctx)
 	for _, checkbox in ipairs({ matchWidth, matchHeight }) do
 		checkbox.SetEnabled = function(_, enabled) usable[checkbox] = enabled end
 	end
+	for _, control in ipairs({ anchorTo, fillDirection, controls.energyBorder }) do
+		control.Enable = function() usable[control] = true end
+		control.Disable = function() usable[control] = false end
+	end
 	local function Click(checkbox, checked)
 		checkbox.GetChecked = function() return checked end
 		checkbox:GetScript("OnClick")(checkbox)
 		Tick()
 	end
 	check("Its position applies while the setting is off", anchorTo.trbDisabledReason == nil and controls.energyXPos.trbDisabledReason == nil)
+	same("and is grayed out from the start on a tab that opens with it on", desktop[(controls.rageInPlace:GetName():gsub("InPlace$", "AnchorTo"))].trbDisabledReason, L["DisabledReasonInPlace"])
 	Click(inPlace, true)
 	check("The checkbox puts the bar in the place at once", energy.inPlace == true and barGroups.standIn == "energy" and Place() == ENERGY_BAR, Place())
 	check("and grays out its position, not its size", anchorTo.trbDisabledReason == L["DisabledReasonInPlace"] and controls.energyXPos.trbDisabledReason == L["DisabledReasonInPlace"]
 		and controls.energyWidth.trbDisabledReason == nil and controls.energyBorder.trbDisabledReason == nil)
+	check("so that its anchor can't be picked", usable[anchorTo] == false and usable[fillDirection] == true and usable[controls.energyBorder] == true)
 	energy.anchor.barKey = "screen"
 	Click(matchWidth, true)
 	check("Matching works whatever the bar is anchored to", usable[matchWidth] == true and usable[matchHeight] == true and place.width == 300)
 	check("and grays out the width alone", controls.energyWidth.trbDisabledReason ~= nil and controls.energyBorder.trbDisabledReason == nil and fillDirection.trbDisabledReason == nil)
 	Click(matchHeight, true)
-	check("Matching both grays out the border and the fill direction", controls.energyBorder.trbDisabledReason ~= nil and fillDirection.trbDisabledReason ~= nil and place.border == 2)
+	check("Matching both grays out the border and the fill direction", controls.energyBorder.trbDisabledReason ~= nil and fillDirection.trbDisabledReason ~= nil and place.border == 2
+		and usable[controls.energyBorder] == false and usable[fillDirection] == false)
 	Click(inPlace, false)
 	check("Without the place, a bar on the screen matches nothing", not energy.anchor.matchWidth and not energy.anchor.matchHeight and usable[matchWidth] == false)
-	check("and has its own position again", anchorTo.trbDisabledReason == nil and fillDirection.trbDisabledReason == nil and barGroups.standIn == nil and barGroups.energy.isVisible)
+	check("and has its own position again", anchorTo.trbDisabledReason == nil and fillDirection.trbDisabledReason == nil and barGroups.standIn == nil and barGroups.energy.isVisible
+		and usable[anchorTo] == true and usable[fillDirection] == true and usable[controls.energyBorder] == true)
+	Shift(BEAR)
+	Click(inPlace, true)
+	TRB.Data.character.inCombat = true
+	local whileInPlace = SoundsIn(BEAR)
+	Click(inPlace, false)
+	local onItsOwn = SoundsIn(BEAR)
+	check("Its lines sound again at once, also in another form", whileInPlace == 0 and onItsOwn > 0, whileInPlace .. " and " .. onItsOwn)
+	TRB.Data.character.inCombat = false
 end
 
 return hooks
