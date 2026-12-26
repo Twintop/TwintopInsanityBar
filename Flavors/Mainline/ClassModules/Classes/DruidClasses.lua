@@ -802,6 +802,15 @@ TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
 				FinisherMaximum(line)
 			end
 		end,
+		swipe = function(line)
+			-- Void Slash replaces Swipe at a lower cost, so the line moves to what the button costs.
+			if line.state.snapshotData.attributes.voidSlashActive then
+				local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
+				line.resourceAmount = spells.voidSlash:GetPrimaryResourceCost()
+				line.usable = spells.voidSlash:IsUsable()
+			end
+			line:ColorByUsable()
+		end,
 	},
 	steadySpells = {
 		moonfire = function(line)
@@ -811,15 +820,6 @@ TRB.Classes.Mainline.Druid.FeralSpells.thresholdSnowflakes = {
 			else
 				line:ColorByUsable()
 			end
-		end,
-		swipe = function(line)
-			-- Void Slash replaces Swipe at a lower cost, so the line moves to what the button costs.
-			if line.state.snapshotData.attributes.voidSlashActive then
-				local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
-				line.resourceAmount = spells.voidSlash:GetPrimaryResourceCost()
-				line.usable = spells.voidSlash:IsUsable()
-			end
-			line:ColorByUsable()
 		end,
 		frenziedRegeneration = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]

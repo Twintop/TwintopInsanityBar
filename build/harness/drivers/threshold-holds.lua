@@ -956,7 +956,7 @@ function hooks.afterEvents(ctx)
 	local expected = {
 		demonhunter_devourer = "voidRay",
 		demonhunter_havoc = "abyssalGaze eyeBeam",
-		druid_feral = "ferociousBiteMaximum ferociousBiteMinimum ravageMaximum ravageMinimum shred",
+		druid_feral = "ferociousBiteMaximum ferociousBiteMinimum ravageMaximum ravageMinimum shred swipe",
 		hunter_beastMastery = "wailingArrow",
 		hunter_marksmanship = "wailingArrow",
 		hunter_survival = "raptorStrike raptorSwipe",
