@@ -780,9 +780,10 @@ function TRB.Templates.Runtime:Install(className)
 		local casting = TRB.Data.snapshotData.casting.resourceFinal
 		lookupLogic["$casting"] = casting
 		local castingColor
-		-- Not every spec has a Spending color of its own; Use Global text colors supplies one.
 		if archetype.points ~= nil and casting < 0 and textColors.spending ~= nil then
-			castingColor = Color:GetResolvedTextColor("spending", textColors.spending.color)
+			-- With no Spending color of the spec's own, Use Global text colors supplies one, and Color Indicators target Casting.
+			local ownSettings = TRB.Data.settings[className][active.spec.entry.specName]
+			castingColor = Color:GetResolvedTextColor("spending", textColors.spending.color, ownSettings.colors.text.spending == nil and "casting" or nil)
 		else
 			castingColor = Color:GetResolvedTextColor("casting", textColors.casting.color)
 		end
