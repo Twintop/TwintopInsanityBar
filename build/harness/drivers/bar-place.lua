@@ -395,6 +395,38 @@ function hooks.afterEvents(ctx)
 	frame, _, isVisible = BarText:GetAnchorFrame("EnergyBar")
 	check("Its text is on its own frames", frame == own:GetFrame() and isVisible)
 
+	-- The resource bar hangs on the Health bar, and that one on a bar that goes into the place and comes out again.
+	local containers = { [barGroups.health:GetAnchorFrame()] = barGroups.health.containerFrame, [barGroups.energy:GetAnchorFrame()] = barGroups.energy.containerFrame, [primary:GetAnchorFrame()] = primary.containerFrame }
+	local hangsOn, circles = {}, 0
+	for _, group in ipairs({ barGroups.health, barGroups.energy, primary }) do
+		local container = group.containerFrame
+		local SetPoint, ClearAllPoints = container.SetPoint, container.ClearAllPoints
+		container.SetPoint = function(self, point, relativeTo, ...)
+			local target = containers[relativeTo] or relativeTo
+			hangsOn[self] = target
+			for _ = 1, 3 do
+				target = hangsOn[target]
+			end
+			if target ~= nil then
+				circles = circles + 1
+			end
+			return SetPoint(self, point, relativeTo, ...)
+		end
+		container.ClearAllPoints = function(self)
+			hangsOn[self] = nil
+			return ClearAllPoints(self)
+		end
+	end
+	local healthAnchor, ownAnchor, energyAnchor = settings.healthBar.anchor, settings.bar.anchor, energy.anchor
+	local healthKey, ownKey, energyKey = healthAnchor.barKey, ownAnchor.barKey, energyAnchor.barKey
+	Edit(function() energyAnchor.barKey, healthAnchor.barKey, ownAnchor.barKey = "screen", "energy", "health" end)
+	Edit(function() energy.inPlace = true end)
+	check("The resource bar carries what hangs on the bar in its place", barGroups.barKeyToRoot.health == "primary")
+	Edit(function() energy.inPlace = false end)
+	check("and hangs on it again once that bar is out", barGroups.barKeyToRoot.primary == "energy" and hangsOn[primary.containerFrame] == barGroups.health.containerFrame)
+	same("without a circle on the way", circles, 0)
+	Edit(function() energyAnchor.barKey, healthAnchor.barKey, ownAnchor.barKey = energyKey, healthKey, ownKey end)
+
 	-- The options.
 	TRB.Details.addonData.optionsPanelFinished = true
 	TRB.Options:ConstructOptionsPanel()
