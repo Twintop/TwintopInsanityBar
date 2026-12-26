@@ -254,6 +254,24 @@ function hooks.afterEvents(ctx)
 	Pass()
 	Redraws("Leaving combat out of range", function() TRB.Data.character.inCombat = false end, LineColor)
 	Redraws("and entering it again", function() TRB.Data.character.inCombat = true end, LineColor)
+	for _, isShown in ipairs({ true, false }) do
+		Edited(function()
+			colors.outOfRange.show = isShown
+			thresholds.thresholdDictionary[KEY].colors = { outOfRange = { mode = "off", color = "FF77AA44" } }
+		end)()
+		SetRange(true)
+		Pass()
+		local cache = TRB.Data.cache.values.threshold[KEY]
+		local color, isGray = cache.color, frame.icon.texture.trbDesaturated
+		SetRange(false)
+		Pass()
+		check("A line that ignores being out of range looks the same there where the shared setting " .. (isShown and "shows" or "hides") .. " lines",
+			frame:IsShown() == true and cache.color == color and frame.icon.texture.trbDesaturated == isGray, tostring(color) .. " then " .. tostring(cache.color))
+	end
+	Edited(function()
+		colors.outOfRange.show = true
+		thresholds.thresholdDictionary[KEY].colors = nil
+	end)()
 	SetRange(true)
 	Pass()
 	Redraws("Turning shared icons off", Edited(function() icons.enabled = false end), function(cache) return cache.iconShown end)
@@ -652,6 +670,7 @@ function hooks.afterEvents(ctx)
 			inRange = "FF00AAFF", outOfRange = "FF00AAFF" },
 		{ label = "with its own out of range color", colors = { colorMode = "dynamic", outOfRange = ownOutOfRange }, inRange = "FF00FF00", outOfRange = "FF77AA44" },
 		{ label = "that hides out of range", colors = { colorMode = "dynamic", outOfRange = { mode = "hidden" } }, inRange = "FF00FF00" },
+		{ label = "that ignores being out of range", colors = { colorMode = "dynamic", outOfRange = { mode = "off", color = "FF77AA44" } }, inRange = "FF00FF00", outOfRange = "FF00FF00" },
 	}
 	for _, case in ipairs(curveCases) do
 		for _, shared in ipairs({ "shows", "hides" }) do
@@ -731,17 +750,19 @@ function hooks.afterEvents(ctx)
 	for _, case in ipairs({
 		{ "The icon of a Static line stays gray out of range out of combat", nil, false, true },
 		{ "and in combat with its own icon setting off, in color", { enabled = true, desaturated = false }, true, false },
+		{ "The icon of a Dynamic line that ignores being out of range keeps its color, too", { enabled = true, desaturated = true }, true, false,
+			{ colorMode = "dynamic", outOfRange = { mode = "off" } } },
 	}) do
 		TRB.Data.character.inCombat = case[3]
-		local static = OutOfRangeWith({ enabled = true, colors = { colorMode = "static", staticColor = { color = "FF00AAFF" } }, icon = case[2] })
+		local line = OutOfRangeWith({ enabled = true, colors = case[5] or { colorMode = "static", staticColor = { color = "FF00AAFF" } }, icon = case[2] })
 		Edited(function() colors.outOfRange.show = true end)()
 		local grays = {}
 		for pass = 1, 3 do
 			TRB.Functions.CurveMemo.powerVersion = TRB.Functions.CurveMemo.powerVersion + 1
 			Pass()
-			grays[pass] = static.icon.texture.trbDesaturated
+			grays[pass] = line.icon.texture.trbDesaturated
 		end
-		check(case[1], static:IsShown() == true and grays[1] == case[4] and grays[2] == case[4] and grays[3] == case[4], tostring(grays[1]) .. " " .. tostring(grays[2]) .. " " .. tostring(grays[3]))
+		check(case[1], line:IsShown() == true and grays[1] == case[4] and grays[2] == case[4] and grays[3] == case[4], tostring(grays[1]) .. " " .. tostring(grays[2]) .. " " .. tostring(grays[3]))
 	end
 	TRB.Data.character.inCombat = true
 	-- In range, the icon's own curve tints it only where the line's own setting, before the shared one, asks for gray.

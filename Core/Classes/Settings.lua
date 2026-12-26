@@ -208,6 +208,7 @@ TRB.Classes.Settings = TRB.Classes.Settings or {}
 ---@field public enabled boolean? -- Deprecated: backward compat only
 
 ---@class TRB.Classes.Settings.ColorOutOfRangeModeEntry : TRB.Classes.Settings.ColorModeEntry
+---@field public mode string -- Also "off", which keeps the line's color
 ---@field public show boolean? -- Deprecated: legacy backward-compat; replaced by mode="hidden"
 
 ---@class TRB.Classes.Settings.ColorEnabledEntry : TRB.Classes.Settings.ColorEntry
