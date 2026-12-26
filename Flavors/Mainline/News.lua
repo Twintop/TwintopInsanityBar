@@ -37,6 +37,11 @@ TRB.Flavor.newsContent = [====[
 
 - [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
 
+## Priest
+### Holy
+
+- [#1114](#1114) Fix the Holy Words bar never showing after updating from a version older than 12.0.1.3.
+
 ## Rogue
 ### Outlaw
 
