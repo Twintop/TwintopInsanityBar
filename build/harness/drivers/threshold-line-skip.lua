@@ -757,6 +757,32 @@ function hooks.afterEvents(ctx)
 	end
 	Color.SetThresholdColor, Color.SetThresholdColorFromCurve = innerColor, innerCurve
 
+	-- A frame goes to another spell with what the first one's curve and cooldown left on its icon.
+	local OTHER = "lineSkipOther"
+	local handed = node:GetThresholds()[1]
+	local texture = handed.icon.texture
+	local innerTint, tint = texture.SetVertexColor, "gray"
+	texture.SetVertexColor = function(self, r, g, b, a)
+		tint = table.concat({ r, g, b, a }, " ")
+		return innerTint(self, r, g, b, a)
+	end
+	handed.icon:SetAlpha(0)
+	texture.trbVertexWhite = false
+	handed.icon.cooldown.trbStart, handed.icon.cooldown.trbDuration = 100, 8
+	thresholds.thresholdDictionary[OTHER] = { enabled = true }
+	snowflakes.before.plain = function(line)
+		line.color, line.frameLevel = "FF00FF00", levels.thresholdOver
+		return true
+	end
+	Relearned(function()
+		data.thresholdSpells = { setmetatable({ id = ID + 5, settingKey = OTHER, attributes = { plain = true }, GetCacheKey = function() return OTHER end }, { __index = spell }) }
+	end)()
+	check("Another spell's line draws on the frame of the first", Pass() == 1 and node:GetThresholds()[1] == handed and handed:IsShown() == true)
+	check("and shows its icon", handed.icon:GetAlpha() == 1, handed.icon:GetAlpha())
+	check("without the first one's tint", tint == "1 1 1 1", tint)
+	check("or cooldown", handed.icon.cooldown.trbStart == 0 and handed.icon.cooldown.trbDuration == 0,
+		tostring(handed.icon.cooldown.trbStart) .. " " .. tostring(handed.icon.cooldown.trbDuration))
+
 	Threshold.AdjustThresholdDisplay = innerAdjust
 	return errors
 end
