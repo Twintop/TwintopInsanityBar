@@ -1411,6 +1411,12 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			if rootWrapper and primary.containerFrame:GetParent() ~= rootWrapper then
 				primary.containerFrame:SetParent(rootWrapper)
 			end
+			-- The bars it hangs on are anchored again below. Until then they may still hang on it, when one of them comes out of its place.
+			local ancestorKey = effectiveParentOf["primary"]
+			while ancestorKey ~= nil and ancestorKey ~= primaryRootKey do
+				barGroups[ancestorKey].containerFrame:ClearAllPoints()
+				ancestorKey = effectiveParentOf[ancestorKey]
+			end
 			local primaryAnchor = self:GetBarAnchor(settings, "primary")
 			if primaryAnchor and primaryAnchor.barKey and primaryAnchor.barKey ~= "screen" then
 				local anchorGroup = barGroups[primaryAnchor.barKey]
