@@ -14,6 +14,11 @@ TRB.Flavor.newsContent = [====[
 
 - [#1106](#1106) Fix threshold line icons staying gray or in color for Druid, Priest, and Warrior lines whose color follows the current resource. They now also follow the line's own Desaturate setting.
 
+## Evoker
+### Preservation
+
+- [#1109](#1109) Fix the Essence Burst Color Indicator never turning on.
+
 ## Rogue
 ### Outlaw
 
