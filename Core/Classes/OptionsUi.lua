@@ -193,6 +193,7 @@ TRB.Classes.OptionsUi = TRB.Classes.OptionsUi or {}
 ---@field public colorLabel string Localized color picker label (bar-agnostic)
 ---@field public cdm TRB.CdmDependency? Declared Cooldown Manager reliance, shown as a badge on the row. Options-panel only; nothing branches on it at runtime.
 ---@field public barKeys string[]? The only bars its target menu offers; every bar when nil
+---@field public excludesText boolean? Whether a target menu that barKeys limits leaves out text too
 ---@field public custom boolean? A user-defined indicator, built from colors.shared rather than spec code
 
 ---What an indicator row's Edit menu offers under Change Source.

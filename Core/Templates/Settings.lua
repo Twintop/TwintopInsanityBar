@@ -56,13 +56,18 @@ end
 ---A bar's default visibility.
 ---@param startsHidden boolean?
 ---@param smooth boolean?
+---@param hiddenWhen string[]? # the Always Hide Bar When conditions it starts out with
 ---@return table
-local function BarVisibility(startsHidden, smooth)
+local function BarVisibility(startsHidden, smooth, hiddenWhen)
+	local hideConditions = Settings:LoadDefaultBarVisibilityHideConditions()
+	for _, condition in ipairs(hiddenWhen or {}) do
+		hideConditions[condition] = true
+	end
 	return {
 		neverShow = startsHidden == true,
 		alwaysShow = startsHidden ~= true,
 		conditions = {},
-		hideConditions = Settings:LoadDefaultBarVisibilityHideConditions(),
+		hideConditions = hideConditions,
 		smooth = smooth == true,
 		activeAlpha = 100,
 		inactiveAlpha = 0,
@@ -103,14 +108,17 @@ local function SecondaryColors(secondary, resourceColors)
 	return colors
 end
 
----A Color Indicator's default targets: every target of the spec, off unless the row turns it on.
+---A Color Indicator's default targets: everything it can color, off unless the row turns it on.
 ---@param spec TRB.Templates.SpecDefinition
 ---@param declared table<string, table<string, boolean>>?
+---@param onlyBar string? # the one bar it can color; nil is any of them
 ---@return table<string, table<string, boolean>>
-local function IndicatorTargets(spec, declared)
+local function IndicatorTargets(spec, declared, onlyBar)
 	local targets = {}
 	for _, target in ipairs(spec.colorTargets) do
-		targets[target.key] = { bar = false, border = false, background = false }
+		if onlyBar == nil or target.barKey == onlyBar then
+			targets[target.key] = { bar = false, border = false, background = false }
+		end
 	end
 	for key, elements in pairs(declared or {}) do
 		targets[key] = targets[key] or {}
@@ -145,9 +153,8 @@ local function AddIndicators(settings, spec)
 		return entry
 	end
 
-	local resourceTarget = spec.colorTargets[1].key
 	if spec.stealth then
-		add("borderStealth", "FF000000", { targets = { [resourceTarget] = { border = true } } })
+		add("borderStealth", "FF000000", { targets = { [spec.barTargets.primary] = { border = true } } })
 	end
 	for _, indicator in ipairs(spec.indicators or {}) do
 		add(indicator.key, indicator.color, indicator)
@@ -165,16 +172,16 @@ local function AddIndicators(settings, spec)
 		end
 	end
 
-	local overcap = spec.archetype.overcap
-	if overcap ~= nil then
-		local order = secretValues and shared.gradientOrder or shared.nodeOrder
-		order[#order + 1] = "borderOvercap"
-		shared.indicatorColors.borderOvercap = {
-			color = overcap.color,
+	local order = secretValues and shared.gradientOrder or shared.nodeOrder
+	for _, overcap in ipairs(spec.overcaps) do
+		local barKey = overcap.barKey
+		order[#order + 1] = overcap.indicator
+		shared.indicatorColors[overcap.indicator] = {
+			color = overcap.archetype.overcap.color,
 			enabled = true,
 			modifiers = { onlyInCombat = true },
 			isGradient = secretValues or nil,
-			targets = IndicatorTargets(spec, { [resourceTarget] = { border = true } }),
+			targets = IndicatorTargets(spec, { [spec.barTargets[barKey]] = { border = true } }, barKey ~= "primary" and barKey or nil),
 		}
 	end
 end
@@ -203,7 +210,7 @@ local function AddBars(settings, spec, classic)
 		settings.bars[bar.key] = barType:GetDefaultDimensions(classic)
 		settings.colors.bars = settings.colors.bars or {}
 		settings.colors.bars[bar.key] = barType:GetDefaultColors()
-		settings.displayBar[bar.key] = BarVisibility(bar.startsHidden, bar.smooth)
+		settings.displayBar[bar.key] = BarVisibility(bar.startsHidden, bar.smooth, spec.hiddenWhen[bar.key])
 		if bar.textColor ~= nil then
 			settings.colors.text[bar.textColor.key] = { color = bar.textColor.color }
 		end
@@ -223,8 +230,11 @@ local function AddSecondary(settings, spec, classic)
 		return
 	end
 	settings.comboPoints = Settings:DefaultComboPointsDimensions(classic)
+	if spec.secondaryAnchor ~= nil then
+		settings.comboPoints.anchor.barKey = spec.secondaryAnchor
+	end
 	if secondary.colors ~= nil then
-		settings.colors.comboPoints = SecondaryColors(secondary, spec.archetype.colors)
+		settings.colors.comboPoints = SecondaryColors(secondary, spec.secondaryResource.colors)
 	else
 		local barTypeKey = secondary.descriptor.colorsBarKey
 		settings.colors.bars = { [barTypeKey] = TRB.Classes.BarTypeRegistry:GetInstance():Get(barTypeKey):GetDefaultColors() }
@@ -257,11 +267,28 @@ local function AddAudioCues(settings, spec)
 	end
 end
 
----The most of its resource a spec can have, for the options that ask for a value of it.
+---The most of a resource a spec can have, for the options that ask for a value of it.
 ---@param spec TRB.Templates.SpecDefinition
+---@param archetype TRB.Templates.Archetype
 ---@return integer
-function TRB.Templates.Settings:MaxResource(spec)
-	return spec.entry.resources[spec.archetype.variable] or spec.archetype.defaultMax
+function TRB.Templates.Settings:MaxResource(spec, archetype)
+	return spec.entry.resources[archetype.variable] or archetype.defaultMax
+end
+
+---Adds what goes with a resource that can overcap to a spec's default settings, on the bar that shows it.
+---@param settings table
+---@param spec TRB.Templates.SpecDefinition
+---@param overcap TRB.Templates.SpecOvercap
+local function AddOvercap(settings, spec, overcap)
+	local archetype = overcap.archetype
+	local barSettings = overcap.barKey == "primary" and settings or settings.bars[overcap.barKey]
+	local maxResource = TRB.Templates.Settings:MaxResource(spec, archetype)
+	barSettings.maxResource = { value = maxResource, enabled = false }
+	barSettings.overcap = { mode = "relative", relative = 0, fixed = maxResource }
+	if archetype.overcap.textOverThreshold ~= nil then
+		settings.colors.text[overcap.overThresholdText] = { color = "FF00FF00", enabled = false }
+	end
+	settings.colors.text[overcap.overcapText] = { color = archetype.colors.textOvercap or "FFFF0000", enabled = true }
 end
 
 ---Adds default bar text to the nodes of one of a spec's bars, an entry each.
@@ -283,7 +310,7 @@ function TRB.Templates.Settings:AddNodeText(entries, spec, barKey, describe)
 	return entries
 end
 
----A spec's default bar text: its own, its resource's, then what every spec has.
+---A spec's default bar text: its own, its resource's, its power bars', then what every spec has.
 ---@param spec TRB.Templates.SpecDefinition
 ---@param specOptions TRB.Templates.SpecOptions
 ---@param classic boolean?
@@ -292,6 +319,13 @@ function TRB.Templates.Settings:LoadBarText(spec, specOptions, classic)
 	local textSettings = specOptions.barText ~= nil and specOptions.barText(spec, classic) or {}
 	for _, entry in ipairs(Settings:GlobalLoadDefaultBarTextSettings(spec.archetype.defaultText, classic)) do
 		textSettings[#textSettings + 1] = entry
+	end
+	for _, bar in ipairs(spec.bars) do
+		if bar.resource ~= nil then
+			self:AddNodeText(textSettings, spec, bar.key, function()
+				return { text = bar.variables.value, justify = "CENTER", fontSize = 16 }
+			end)
+		end
 	end
 	-- Totems text is the spec's own unless the global list already has it for every spec.
 	if TRB.Classes.BarTypeRegistry:SpecHasTotems(spec.entry.classId, spec.entry.specId) and not TRB.Classes.BarTypeRegistry:HasGlobalTotems() then
@@ -347,9 +381,9 @@ function TRB.Templates.Settings:Load(spec, specOptions, includeBarText, classic)
 			customThresholds = {},
 		},
 		displayBar = {
-			primary = BarVisibility(false, true),
-			secondary = BarVisibility(spec.secondary ~= nil and spec.secondary.startsHidden, spec.secondary ~= nil and spec.secondary.smooth),
-			health = BarVisibility(false, true),
+			primary = BarVisibility(false, true, spec.hiddenWhen.primary),
+			secondary = BarVisibility(spec.secondary ~= nil and spec.secondary.startsHidden, spec.secondary ~= nil and spec.secondary.smooth, spec.hiddenWhen.secondary),
+			health = BarVisibility(false, true, spec.hiddenWhen.health),
 		},
 		bar = Settings:DefaultBarDimensions(classic),
 		healthBar = Settings:DefaultHealthDimensions(classic),
@@ -408,19 +442,12 @@ function TRB.Templates.Settings:Load(spec, specOptions, includeBarText, classic)
 		settings.colors.bar.flashEnabled = true
 	end
 
-	if archetype.overcap ~= nil then
-		local maxResource = self:MaxResource(spec)
-		settings.maxResource = { value = maxResource, enabled = false }
-		settings.overcap = { mode = "relative", relative = 0, fixed = maxResource }
-		if archetype.overcap.textOverThreshold ~= nil then
-			settings.colors.text.overThreshold = { color = "FF00FF00", enabled = false }
-		end
-		settings.colors.text.overcap = { color = colors.textOvercap or "FFFF0000", enabled = true }
-	end
-
 	settings.textures = Textures(spec)
 	AddSecondary(settings, spec, classic)
 	AddBars(settings, spec, classic)
+	for _, overcap in ipairs(spec.overcaps) do
+		AddOvercap(settings, spec, overcap)
+	end
 	AddIndicators(settings, spec)
 	AddAudioCues(settings, spec)
 
@@ -431,6 +458,44 @@ function TRB.Templates.Settings:Load(spec, specOptions, includeBarText, classic)
 		self:ApplyDefaultBarText(settings.displayText, spec, specOptions, classic)
 	end
 	return settings
+end
+
+---Registers the bar type of a power bar: the resource bar's height and border, the shown resource's colors, and threshold
+---lines of its own.
+---@param key string
+---@param archetype TRB.Templates.Archetype
+function TRB.Templates.Settings:RegisterPowerBarType(key, archetype)
+	TRB.Classes.BarTypeRegistry:GetInstance():Register(TRB.Classes.BarTypeDefinition:New({
+		key = key,
+		displayName = archetype.resourceName,
+		isMultiNode = false,
+		maxNodes = 1,
+		hasSameColor = false,
+		-- The runtime ranges it to the power's own maximum, capped by the bar's override.
+		minMaxMode = "custom",
+		hasSpacing = false,
+		hasThresholds = true,
+		powerType = archetype.powerType,
+		visibilityKey = key,
+		-- thresholdMax only sizes the slider; lines place against the live max, capped by the bar's override.
+		thresholdScaleFromLiveMax = true,
+		thresholdMax = archetype.defaultMax,
+		thresholdDecimals = 0,
+		defaultDimensionsFunc = function(classic)
+			local dimensions = Settings:DefaultCustomBarDimensions(classic)
+			local resourceBar = Settings:DefaultBarDimensions(classic)
+			dimensions.height = resourceBar.height
+			dimensions.border = resourceBar.border
+			dimensions.anchor.barKey = "primary"
+			return dimensions
+		end,
+		defaultColorsFunc = function()
+			return Settings:DefaultCustomBarColors(archetype.colors.barBase, archetype.colors.barBorder, archetype.colors.barBackground)
+		end,
+		defaultTexturesFunc = function()
+			return Settings:DefaultCustomBarTextures()
+		end,
+	}))
 end
 
 ---The bar types of a spec's bars besides its resource, secondary, and health bars.

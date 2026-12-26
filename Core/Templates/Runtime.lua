@@ -124,14 +124,21 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public key string # its colors.bars key
 ---@field public target string
 
----One of a spec's bars that shows a power of the character's besides the spec's own, and that power's bar text.
+---One of a spec's bars that shows a power: its resource bar, or one with a power of the character's besides the spec's own.
 ---@class TRB.Templates.PowerBar
 ---@field public key string # bar key
----@field public token string
+---@field public token string? # nil for the resource bar, whose power Core reads into the snapshot
+---@field public powerType integer? # nil for a bar declared without an archetype
+---@field public defaultMax integer # its range before the client reports a maximum
 ---@field public target string? # what Color Indicators call it
 ---@field public variables TRB.Templates.ResourceVariables? # nil without bar text variables of its own
 ---@field public precisionKey string? # its `precision` setting
----@field public textColor string? # its colors.text key
+---@field public textColor string # its colors.text key
+---@field public overcap TRB.Templates.SpecOvercap? # nil when its power can't overcap
+---@field public pausesInStealth boolean # whether its overcap colors pause in stealth
+---@field public thresholdBar TRB.Classes.ThresholdBar
+---@field public ownConditions table<string, boolean> # the condition of its own Overcap gradients
+---@field public ownGradients table<string, table> # the elements those color; refilled each time it is drawn
 
 ---One specialization's side of the runtime. What it doesn't set itself reads through to the class's.
 ---@class TRB.Templates.SpecRuntime : TRB.Templates.ClassRuntime
@@ -144,8 +151,11 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public secondaryBuff TRB.Classes.SnapshotBuff? # the buff whose stacks fill the secondary bar
 ---@field public hasPet boolean # whether it can have the pet bars
 ---@field public coloredBars TRB.Templates.ColoredBar[]
----@field public powerBars TRB.Templates.PowerBar[]
+---@field public resourceBar TRB.Templates.PowerBar
+---@field public powerBars TRB.Templates.PowerBar[] # the others that show a power
+---@field public powerBarKeys table<string, boolean> # their bar keys
 ---@field public powerTokens table<string, boolean>? # the powers those show
+---@field public overcapBars TRB.Templates.PowerBar[] # the bars whose Overcap condition can change, which with secret values only stealth does
 ---@field public indicators TRB.Templates.RuntimeIndicator[]
 ---@field public gates table<string, string|string[]|false>? # what each indicator can't be met without; nil when all of them always can be
 ---@field public buffVariables TRB.Templates.BuffVariable[] # times left first, since reading one ends a buff that ran out
@@ -221,10 +231,14 @@ local function BuildValidVariables(spec, buffVariables, powerBars)
 		end
 	end
 	for _, bar in ipairs(powerBars) do
-		if bar.variables ~= nil then
-			valid[bar.variables.max] = true
+		local powerVariables = bar.variables
+		if powerVariables ~= nil then
+			valid[powerVariables.max] = true
 			if not secretValues then
-				valid[bar.variables.value], valid[bar.variables.percent] = IsAboveZero, IsAboveZero
+				valid[powerVariables.value] = IsAboveZero
+				if powerVariables.percent ~= nil then
+					valid[powerVariables.percent] = IsAboveZero
+				end
 			end
 		end
 	end
@@ -252,30 +266,35 @@ local function BuildBuffVariables(spec)
 	return variables
 end
 
----The bars that show a power besides the spec's own.
+---What the runtime goes by for one bar that shows a power.
 ---@param spec TRB.Templates.SpecDefinition
----@param barTargets table<string, string> # what Color Indicators call each bar
----@return TRB.Templates.PowerBar[]
-local function BuildPowerBars(spec, barTargets)
-	local powerBars = {}
-	for _, bar in ipairs(spec.bars) do
-		if bar.powerToken ~= nil then
-			local variables = nil
-			if bar.variable ~= nil then
-				local value = "$" .. bar.variable
-				variables = { value = value, max = value .. "Max", percent = value .. "Percent" }
-			end
-			powerBars[#powerBars + 1] = {
-				key = bar.key,
-				token = bar.powerToken,
-				target = barTargets[bar.key],
-				variables = variables,
-				precisionKey = bar.variable,
-				textColor = bar.textColor ~= nil and bar.textColor.key or nil,
-			}
+---@param key string
+---@param resource TRB.Templates.Archetype? # nil for a bar declared without an archetype
+---@param bar TRB.Templates.SpecBar? # nil for the resource bar
+---@return TRB.Templates.PowerBar
+local function NewPowerBar(spec, key, resource, bar)
+	local overcap = nil
+	for _, specOvercap in ipairs(spec.overcaps) do
+		if specOvercap.barKey == key then
+			overcap = specOvercap
 		end
 	end
-	return powerBars
+	local textColor = bar ~= nil and bar.textColor or nil
+	return {
+		key = key,
+		token = bar ~= nil and bar.powerToken or nil,
+		powerType = resource ~= nil and resource.powerType or nil,
+		defaultMax = resource ~= nil and resource.defaultMax or 1,
+		target = spec.barTargets[key],
+		variables = bar ~= nil and bar.variables or nil,
+		precisionKey = bar ~= nil and bar.variable or nil,
+		textColor = textColor ~= nil and textColor.key or "current",
+		overcap = overcap,
+		pausesInStealth = spec.stealth == true and overcap ~= nil and overcap.archetype.overcap.pausedInStealth == true,
+		thresholdBar = TRB.Classes.ThresholdBar:New(key),
+		ownConditions = overcap ~= nil and { [overcap.indicator] = true } or {},
+		ownGradients = {},
+	}
 end
 
 ---The built-in Color Indicators that follow a buff, and what each built-in can't be met without.
@@ -332,22 +351,33 @@ end
 ---@param spec TRB.Templates.SpecDefinition
 ---@return TRB.Templates.SpecRuntime
 local function NewSpecRuntime(runtime, spec)
-	local colors, claimed, barTargets = {}, {}, {}
+	local colors, claimed, barTargets = {}, {}, spec.barTargets
 	for _, target in ipairs(spec.colorTargets) do
 		colors[target.key], claimed[target.key] = {}, {}
-		if not target.isNode then
-			barTargets[target.barKey] = target.key
-		end
 	end
-	local coloredBars = {}
+	local resourceBar = NewPowerBar(spec, "primary", spec.archetype)
+	local coloredBars, powerBars, powerBarKeys, powerTokens, overcapBars = {}, {}, {}, {}, {}
+	if resourceBar.overcap ~= nil and (resourceBar.pausesInStealth or not secretValues) then
+		overcapBars[1] = resourceBar
+	end
 	for _, bar in ipairs(spec.bars) do
 		if barTargets[bar.key] ~= nil then
 			coloredBars[#coloredBars + 1] = { key = bar.key, target = barTargets[bar.key] }
 		end
+		if bar.powerToken ~= nil then
+			local powerBar = NewPowerBar(spec, bar.key, bar.resource, bar)
+			powerBars[#powerBars + 1] = powerBar
+			powerBarKeys[bar.key], powerTokens[bar.powerToken] = true, true
+			-- With secret values its Overcap rows stay unmet for the shared resolver, and the bar resolves them itself.
+			if powerBar.overcap ~= nil and not secretValues then
+				overcapBars[#overcapBars + 1] = powerBar
+			end
+		end
 	end
-	local powerBars, powerTokens = BuildPowerBars(spec, barTargets), {}
-	for _, bar in ipairs(powerBars) do
-		powerTokens[bar.token] = true
+	local conditions = { borderStealth = false }
+	if resourceBar.overcap ~= nil then
+		-- With secret values the overcap curve decides, and nothing but stealth ever turns the row off.
+		conditions[resourceBar.overcap.indicator] = secretValues == true
 	end
 	local indicators, gates = BuildIndicators(spec)
 	local buffVariables = BuildBuffVariables(spec)
@@ -359,8 +389,7 @@ local function NewSpecRuntime(runtime, spec)
 		pass = {
 			isStealthed = false,
 			stealthViaBuff = false,
-			-- With secret values the overcap curve decides, and nothing but stealth ever turns the row off.
-			conditions = { borderStealth = false, borderOvercap = secretValues == true },
+			conditions = conditions,
 			colors = colors,
 			claimed = claimed,
 			gateState = Color:NewIndicatorGateState(),
@@ -370,8 +399,11 @@ local function NewSpecRuntime(runtime, spec)
 		secondaryColorsKey = secondaryTraits ~= nil and secondaryTraits.colorsBarKey or nil,
 		hasPet = TRB.Classes.BarTypeRegistry:SpecHasPet(runtime.classDef.classId, spec.entry.specId),
 		coloredBars = coloredBars,
+		resourceBar = resourceBar,
 		powerBars = powerBars,
+		powerBarKeys = powerBarKeys,
 		powerTokens = next(powerTokens) ~= nil and powerTokens or nil,
+		overcapBars = overcapBars,
 		indicators = indicators,
 		gates = next(gates) ~= nil and gates or nil,
 		buffVariables = buffVariables,
@@ -657,13 +689,21 @@ function TRB.Templates.Runtime:Install(className)
 			local primaryNode = barGroups.primary:GetNode(1)
 			if primaryNode then
 				primaryNode:ClearThresholds()
-				for _ = 1, #TRB.Data.cache.thresholdSpells do
+				for _ = 1, TRB.Data.cache.thresholdLineCounts.primary or 0 do
 					local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
 					Threshold:ResetThresholdLine(thresholdFrame, settings, true)
 					primaryNode:RegisterThreshold(thresholdFrame)
 				end
 			end
 			Bar:ConstructBarGroups(settings, barGroups)
+			-- A power bar's lines are made again, in the current settings, as they are first drawn.
+			for _, bar in ipairs(active.powerBars) do
+				local group = barGroups[bar.key]
+				local node = group ~= nil and group:GetNode(1) or nil
+				if node ~= nil then
+					node:ClearThresholds()
+				end
+			end
 		end
 
 		if barGroups and barGroups.secondary then
@@ -700,14 +740,19 @@ function TRB.Templates.Runtime:Install(className)
 		BarVisibility:MarkDirty()
 	end
 
-	---Whether the resource is at or above the spec's overcap threshold, where it can be compared.
-	---@param spec TRB.Templates.SpecDefinition
+	---Whether the power a bar shows is at or above its overcap threshold, where it can be compared.
+	---@param bar TRB.Templates.PowerBar
 	---@param specSettings table # The raw settings: the spec cache's composed copy carries no overcap threshold
 	---@return boolean
-	local function IsOvercapped(spec, specSettings)
-		local maxResource = TRB.Data.character.maxResourceUnmodified
-		return spec.archetype.overcap ~= nil and maxResource ~= nil and maxResource > 0
-			and TRB.Data.snapshotData.attributes.resource >= Color:GetOvercapThreshold(specSettings.overcap, maxResource)
+	local function IsOvercapped(bar, specSettings)
+		local current, max, overcap
+		if bar.token == nil then
+			current, max, overcap = TRB.Data.snapshotData.attributes.resource, TRB.Data.character.maxResourceUnmodified, specSettings.overcap
+		else
+			local power = Character:GetAdditionalPowerValues(bar.token)
+			current, max, overcap = power.current, power.max, specSettings.bars[bar.key].overcap
+		end
+		return max ~= nil and max > 0 and current >= Color:GetOvercapThreshold(overcap, max)
 	end
 
 	---Whether the character has the ability a threshold line is for.
@@ -721,18 +766,93 @@ function TRB.Templates.Runtime:Install(className)
 		return spell.baseline or (talent ~= nil and talent:IsActive())
 	end
 
-	---Whether any enabled threshold ability can be cast right now, for the over-threshold text color.
+	---Whether any enabled threshold ability of a power bar can be cast right now, for its over-threshold text color. An
+	---ability whose line is on a bar that shows no power counts for the resource bar.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
 	---@param settings table
 	---@return boolean
-	local function AnyThresholdUsable(settings)
-		local dictionary = settings.thresholds.thresholdDictionary
+	local function AnyThresholdUsable(active, bar, settings)
+		local dictionary, isResourceBar = settings.thresholds.thresholdDictionary, bar.token == nil
 		for _, spell in ipairs(TRB.Data.cache.thresholdSpells--[=[@as TRB.Classes.SpellThreshold[]]=]) do
-			local dictEntry = dictionary[spell.settingKey]
-			if dictEntry ~= nil and dictEntry.enabled == true and HasThresholdAbility(spell) and spell:IsUsable() then
+			local dictEntry, barKey = dictionary[spell.settingKey], spell.barTarget
+			if dictEntry ~= nil and dictEntry.enabled == true and (barKey == bar.key or (isResourceBar and not active.powerBarKeys[barKey]))
+				and HasThresholdAbility(spell) and spell:IsUsable() then
 				return true
 			end
 		end
 		return false
+	end
+
+	---Whether a bar's text takes its over-threshold color in combat.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param settings table
+	---@return boolean?
+	local function IsOverThreshold(active, bar, settings)
+		if bar.token == nil and active.IsOverThreshold ~= nil then
+			return active.IsOverThreshold(settings)
+		end
+		return AnyThresholdUsable(active, bar, settings)
+	end
+
+	---Reads whether a bar's threshold abilities can be used, if its text shows it, which marks the text when that changed.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	local function ReadThresholdUsability(active, bar)
+		local settings = active.cache.settings
+		local overThreshold = bar.overcap ~= nil and settings.colors.text[bar.overcap.overThresholdText] or nil
+		if overThreshold ~= nil and overThreshold.enabled then
+			IsOverThreshold(active, bar, settings)
+		end
+	end
+
+	---What the text of a bar's power paints with, for Color:WrapText: its own color, or in combat the over-threshold color
+	---while one of the bar's abilities can be used, and on the live value the overcap color over either.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param settings table
+	---@return string|colorRGBA color
+	---@return string|colorRGBA liveColor # the live value's
+	---@return boolean isCurve # whether liveColor follows a curve, so there's no telling if it changed
+	local function GetPowerTextColors(active, bar, settings)
+		local textColors, key = settings.colors.text, bar.textColor
+		if textColors[key] == nil then
+			key = "current"
+		end
+		local color = Color:GetResolvedTextColor(key, textColors[key].color)
+		local overcap, character = bar.overcap, TRB.Data.character
+		if overcap == nil or not character.inCombat then
+			return color, color, false
+		end
+
+		local overThreshold, overcapped = textColors[overcap.overThresholdText], textColors[overcap.overcapText]
+		if overThreshold ~= nil and overThreshold.enabled and IsOverThreshold(active, bar, settings) then
+			color = Color:GetResolvedTextColor(overcap.overThresholdText, overThreshold.color, key)
+		end
+		if overcapped == nil or not overcapped.enabled or (bar.pausesInStealth and character.isStealthed == true) then
+			return color, color, false
+		end
+
+		-- The raw settings: the spec cache's composed copy carries no overcap threshold.
+		local specSettings = TRB.Data.settings[className][active.spec.entry.specName]
+		if not secretValues then
+			return color, IsOvercapped(bar, specSettings) and Color:GetResolvedTextColor(overcap.overcapText, overcapped.color) or color, false
+		end
+		local curve = nil
+		if bar.token == nil then
+			curve = Color:BuildOvercapTextCurve(specSettings, color, overcap.overcapText, overcapped.color)
+		else
+			local max = Character:GetAdditionalPowerValues(bar.token).max
+			-- Without a maximum to read there's no threshold to step at.
+			if not issecretvalue(max) and max ~= nil and max > 0 then
+				curve = Color:BuildResourceThresholdCurve(nil, color, Color:GetResolvedTextColor(overcap.overcapText, overcapped.color), specSettings.bars[bar.key].overcap, max)
+			end
+		end
+		if curve == nil then
+			return color, color, false
+		end
+		return color, UnitPowerPercent("player", bar.powerType, true, curve), true
 	end
 
 	---$casting's text: abbreviated like the resource, or in whole points the way its archetype drops decimals.
@@ -758,32 +878,9 @@ function TRB.Templates.Runtime:Install(className)
 	---@param lookupLogic table
 	---@param prevState table
 	local function RefreshResourceLookupData(active, use, lookup, lookupLogic, prevState)
-		local spec, settings = active.spec, active.cache.settings
-		local archetype, variables = spec.archetype, spec.variables
+		local archetype, variables = active.spec.archetype, active.spec.variables
 		local character, snapshotData = TRB.Data.character, TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local textColors = settings.colors.text
-		local currentColor = Color:GetResolvedTextColor("current", textColors.current.color)
-
-		-- The live value's text takes the overcap color, when one applies, in place of currentColor.
-		local overcapColor, curveColor = nil, nil
-		if archetype.overcap ~= nil and character.inCombat then
-			if textColors.overThreshold ~= nil and textColors.overThreshold.enabled and (active.IsOverThreshold or AnyThresholdUsable)(settings) then
-				currentColor = Color:GetResolvedTextColor("overThreshold", textColors.overThreshold.color, "current")
-			end
-			if textColors.overcap ~= nil and textColors.overcap.enabled and not (spec.stealth and character.isStealthed == true) then
-				-- The raw settings: the spec cache's composed copy carries no overcap threshold.
-				local specSettings = TRB.Data.settings[className][spec.entry.specName]
-				if secretValues then
-					local overcapCurve = Color:BuildOvercapTextCurve(specSettings, currentColor, "overcap", textColors.overcap.color)
-					if overcapCurve ~= nil then
-						curveColor = UnitPowerPercent("player", archetype.powerType, true, overcapCurve)
-					end
-				elseif IsOvercapped(spec, specSettings) then
-					overcapColor = Color:GetResolvedTextColor("overcap", textColors.overcap.color)
-				end
-			end
-		end
-		local valueColor = overcapColor or currentColor
+		local color, liveColor, isCurve = GetPowerTextColors(active, active.resourceBar, active.cache.settings)
 
 		if use.value then
 			local variable = variables.value
@@ -795,8 +892,8 @@ function TRB.Templates.Runtime:Install(className)
 			else
 				resourceFormatted = snapshotData.formatted.resourceAbbrev or ""
 			end
-			if lookupChanged(prevState, variable, resourceFormatted, valueColor, curveColor ~= nil) then
-				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(resourceFormatted) or Color:WrapText(valueColor, resourceFormatted)
+			if lookupChanged(prevState, variable, resourceFormatted, liveColor, isCurve) then
+				local formatted = Color:WrapText(liveColor, resourceFormatted)
 				lookup["$resource"], lookup[variable] = formatted, formatted
 			end
 		end
@@ -806,8 +903,8 @@ function TRB.Templates.Runtime:Install(className)
 			lookupLogic["$resourceMax"], lookupLogic[variables.max] = max, max
 			if archetype.points ~= nil then
 				lookup["$resourceMax"], lookup[variables.max] = max, max
-			elseif lookupChanged(prevState, variables.max, max, currentColor) then
-				local formatted = Color:WrapText(currentColor, TRB.Functions.String:ConvertToAbbreviatedNumber(max))
+			elseif lookupChanged(prevState, variables.max, max, color) then
+				local formatted = Color:WrapText(color, TRB.Functions.String:ConvertToAbbreviatedNumber(max))
 				lookup["$resourceMax"], lookup[variables.max] = formatted, formatted
 			end
 		end
@@ -816,8 +913,8 @@ function TRB.Templates.Runtime:Install(className)
 			local percent = UnitPowerPercent("player", archetype.powerType, false, active.percentLogicCurve)
 			lookupLogic["$resourcePercent"], lookupLogic[variables.percent] = percent, percent
 			local percentFormatted = snapshotData.formatted.resourcePercent or ""
-			if lookupChanged(prevState, variables.percent, percentFormatted, valueColor, curveColor ~= nil) then
-				local formatted = curveColor ~= nil and curveColor:WrapTextInColorCode(percentFormatted) or Color:WrapText(valueColor, percentFormatted)
+			if lookupChanged(prevState, variables.percent, percentFormatted, liveColor, isCurve) then
+				local formatted = Color:WrapText(liveColor, percentFormatted)
 				lookup["$resourcePercent"], lookup[variables.percent] = formatted, formatted
 			end
 		end
@@ -879,22 +976,21 @@ function TRB.Templates.Runtime:Install(className)
 	---@param prevState table
 	local function RefreshPowerLookupData(active, bar, lookup, lookupLogic, prevState)
 		local settings, variables = active.cache.settings, bar.variables --[[@as TRB.Templates.ResourceVariables]]
-		local value, max, percent = variables.value, variables.max, variables.percent --[[@as string]]
-		local textColors, colorKey = settings.colors.text, bar.textColor
-		if colorKey == nil or textColors[colorKey] == nil then
-			colorKey = "current"
-		end
-		local color = Color:GetResolvedTextColor(colorKey, textColors[colorKey].color)
-		local power = Character:GetAdditionalPowerValues(bar.token, settings.precision[bar.precisionKey] or 1)
-		lookupLogic[value], lookupLogic[max], lookupLogic[percent] = power.current, power.max, power.percent
-		if lookupChanged(prevState, value, power.currentFormatted, color) then
-			lookup[value] = Color:WrapText(color, power.currentFormatted)
+		local value, max, percent = variables.value, variables.max, variables.percent
+		local color, liveColor, isCurve = GetPowerTextColors(active, bar, settings)
+		local power = Character:GetAdditionalPowerValues(bar.token --[[@as string]], settings.precision[bar.precisionKey] or 1)
+		lookupLogic[value], lookupLogic[max] = power.current, power.max
+		if lookupChanged(prevState, value, power.currentFormatted, liveColor, isCurve) then
+			lookup[value] = Color:WrapText(liveColor, power.currentFormatted)
 		end
 		if lookupChanged(prevState, max, power.maxFormatted, color) then
 			lookup[max] = Color:WrapText(color, power.maxFormatted)
 		end
-		if lookupChanged(prevState, percent, power.percentFormatted, color) then
-			lookup[percent] = Color:WrapText(color, power.percentFormatted)
+		if percent ~= nil then
+			lookupLogic[percent] = power.percent
+			if lookupChanged(prevState, percent, power.percentFormatted, liveColor, isCurve) then
+				lookup[percent] = Color:WrapText(liveColor, power.percentFormatted)
+			end
 		end
 	end
 
@@ -976,11 +1072,13 @@ function TRB.Templates.Runtime:Install(className)
 				lookup["$inStealth"] = ""
 				lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
 			end
-		elseif use.resource and data.character.inCombat then
-			-- What can be used may change without an event, and only a line on screen reads it by itself. Reading it marks the text.
-			local overThreshold = active.cache.settings.colors.text.overThreshold
-			if overThreshold ~= nil and overThreshold.enabled then
-				(active.IsOverThreshold or AnyThresholdUsable)(active.cache.settings)
+		elseif data.character.inCombat then
+			-- What can be used may change without an event, and only a line on screen reads it by itself.
+			if use.resource then
+				ReadThresholdUsability(active, active.resourceBar)
+			end
+			for i = 1, #use.powers do
+				ReadThresholdUsability(active, use.powers[i])
 			end
 		end
 		if use.secondary and (isDirty ~= false or active.secondaryBuff ~= nil or active.GetSecondaryCount ~= nil) then
@@ -998,7 +1096,6 @@ function TRB.Templates.Runtime:Install(className)
 	-- Reused for every secondary node drawn, so an update allocates nothing.
 	local nodeColors = {}
 
-	local thresholdBar = TRB.Classes.ThresholdBar:New()
 	local thresholdState = TRB.Classes.ThresholdState:New()
 	local thresholdData = TRB.Classes.ThresholdData:New()
 
@@ -1029,10 +1126,12 @@ function TRB.Templates.Runtime:Install(className)
 	---@param pass TRB.Templates.BarPass
 	local function UpdateIndicators(active, pass)
 		local specSettings, conditions = pass.specSettings, pass.conditions
-		if active.spec.stealth or not secretValues then
-			conditions.borderStealth = pass.isStealthed
+		conditions.borderStealth = pass.isStealthed
+		local overcapBars = active.overcapBars
+		for i = 1, #overcapBars do
+			local bar = overcapBars[i]
 			-- Overcap's combat gate is its Only In Combat modifier.
-			conditions.borderOvercap = not pass.isStealthed and (secretValues or IsOvercapped(active.spec, specSettings))
+			conditions[bar.overcap.indicator] = not (bar.pausesInStealth and pass.isStealthed) and (secretValues or IsOvercapped(bar, specSettings))
 		end
 		local indicators = active.indicators
 		for i = 1, #indicators do
@@ -1078,6 +1177,19 @@ function TRB.Templates.Runtime:Install(className)
 		end
 	end
 
+	---Reads what the rules of every bar's threshold lines go by, for the bars drawn after it.
+	---@param active TRB.Templates.SpecRuntime
+	---@param pass TRB.Templates.BarPass
+	local function RefreshThresholdRules(active, pass)
+		thresholdState:Refresh(pass.settings)
+		thresholdState.stance = active.stance
+		thresholdState.stealthViaBuff = pass.stealthViaBuff
+		if active.RefreshThresholdState ~= nil then
+			active.RefreshThresholdState(thresholdState, pass)
+		end
+		thresholdData:Refresh(runtime.talents)
+	end
+
 	---Draws the resource bar: its value, colors, cast overlay, and threshold lines.
 	---@param active TRB.Templates.SpecRuntime
 	---@param pass TRB.Templates.BarPass
@@ -1095,19 +1207,13 @@ function TRB.Templates.Runtime:Install(className)
 		Bar:UpdateCastingResourceOverlay(node, pass.snapshotData, settings)
 
 		-- A secret maximum leaves nothing to place the lines against.
-		if not isMaxSecret and #TRB.Data.cache.thresholdSpells > 0 then
+		if not isMaxSecret and TRB.Data.cache.thresholdLineCounts.primary ~= nil then
 			local thresholdMax, maxSettings = TRB.Data.character.maxResourceUnmodified, settings.maxResource
 			if maxSettings ~= nil and maxSettings.enabled == true and maxSettings.value > 0 then
 				thresholdMax = math.min(maxSettings.value, thresholdMax)
 			end
+			local thresholdBar = active.resourceBar.thresholdBar
 			thresholdBar:Set(node, thresholdMax)
-			thresholdState:Refresh(settings)
-			thresholdState.stance = active.stance
-			thresholdState.stealthViaBuff = pass.stealthViaBuff
-			if active.RefreshThresholdState ~= nil then
-				active.RefreshThresholdState(thresholdState, pass)
-			end
-			thresholdData:Refresh(runtime.talents)
 			Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, active.spec.spellsClass.thresholdSnowflakes)
 		end
 
@@ -1195,21 +1301,85 @@ function TRB.Templates.Runtime:Install(className)
 		Bar:HoldGroup(group, max, current, charged)
 	end
 
-	---Draws a bar that shows a power besides the spec's own.
+	---Colors a power bar. While its own Overcap gradients are met they step at its own power; any others on it step at the
+	---spec's resource, like everything in the shared resolver.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param pass TRB.Templates.BarPass
+	---@param node TRB.Classes.BarNode
+	---@param max number? # its maximum; nil when that is secret
+	---@return boolean followsOwnPower # its colors step at its own power alone
+	local function ColorPowerBar(active, bar, pass, node, max)
+		local target, specSettings = bar.target, pass.specSettings
+		if target == nil then
+			return true
+		end
+		local colors, own = pass.colors[target], bar.ownGradients
+		if not secretValues or max == nil or bar.overcap == nil or (bar.pausesInStealth and pass.isStealthed)
+			or next(Color:ResolveGradientTargets(specSettings.colors.shared, bar.ownConditions, target, own)) == nil then
+			Color:ApplyNodeGradientColors(node, target, colors, Color:GetResolvedGradients(target), active.spec.archetype.powerType, specSettings.overcap)
+			return false
+		end
+		local overcap = specSettings.bars[bar.key].overcap
+		Color:ApplyNodeGradientColors(node, target, colors, own, bar.powerType, overcap, max)
+		if own.endCap ~= nil and node.endCapConfig ~= nil then
+			local curve = Color:BuildResourceThresholdCurve(nil, node.endCapConfig.color, own.endCap.color, overcap, max)
+			if curve ~= nil then
+				node:ApplyEndCapIndicator(nil, UnitPowerPercent("player", bar.powerType, true, curve))
+			end
+		end
+		return true
+	end
+
+	---Draws the value and colors of a bar that shows a power besides the spec's own, and scales its threshold lines.
+	---@param active TRB.Templates.SpecRuntime
+	---@param bar TRB.Templates.PowerBar
+	---@param pass TRB.Templates.BarPass
+	---@param node TRB.Classes.BarNode
+	---@param power TRB.Classes.AdditionalPowerValues
+	---@return boolean followsOwnPower # its colors step at its own power alone
+	local function DrawPowerBar(active, bar, pass, node, power)
+		local key, max, barMax = bar.key, power.max, power.max
+		local isSecret = issecretvalue(max)
+		if not isSecret then
+			if max == nil or max == 0 then
+				max = bar.defaultMax
+			end
+			barMax = Bar:GetCustomBarMaxValue(pass.specSettings.bars[key], max)
+			bar.thresholdBar:Set(node, barMax, bar.powerType, pass.settings.bars[key], max)
+		end
+		-- A secret value goes to the StatusBar as it is, so the range has to be the bar's own maximum.
+		if isSecret or node.rangeMax ~= barMax then
+			node:SetMinMax(0, barMax)
+		end
+		Bar:SetBarNodeValue(pass.settings, key, node, power.current, barMax)
+		return ColorPowerBar(active, bar, pass, node, not isSecret and max or nil)
+	end
+
+	---Updates a power bar, whose value and colors stand until its power, its settings, or an indicator changes.
 	---@param active TRB.Templates.SpecRuntime
 	---@param bar TRB.Templates.PowerBar
 	---@param pass TRB.Templates.BarPass
 	---@param group TRB.Classes.BarGroup
 	local function PaintPowerBar(active, bar, pass, group)
-		local node, target = group:GetNode(1), bar.target
+		local node = group:GetNode(1)
 		if node == nil then
 			return
 		end
-		local power = Character:GetAdditionalPowerValues(bar.token)
-		node:SetMinMax(0, power.max)
-		node:SetValue(power.current)
-		if target ~= nil then
-			Color:ApplyNodeGradientColors(node, target, pass.colors[target], Color:GetResolvedGradients(target), active.spec.archetype.powerType, pass.specSettings.overcap)
+		local power = Character:GetAdditionalPowerValues(bar.token --[[@as string]])
+		-- Stealth and combat decide its own Overcap gradients.
+		local version, isStealthed, inCombat = power.version, pass.isStealthed, TRB.Data.character.inCombat
+		if not Bar:IsGroupHeld(group, 1, version, isStealthed, inCombat) then
+			local followsOwnPower = DrawPowerBar(active, bar, pass, node, power)
+			Bar:HoldGroup(group, 1, version, isStealthed, inCombat)
+			if followsOwnPower then
+				-- The version covers its own power, so another power's event doesn't have to end the hold.
+				group.hold.power = nil
+			end
+		end
+		-- A secret maximum leaves nothing to place the lines against.
+		if TRB.Data.cache.thresholdLineCounts[bar.key] ~= nil and not issecretvalue(power.max) then
+			Threshold:UpdateSpellThresholds(bar.thresholdBar, thresholdState, thresholdData, active.spec.spellsClass.thresholdSnowflakes)
 		end
 	end
 
@@ -1276,6 +1446,9 @@ function TRB.Templates.Runtime:Install(className)
 			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar
 			-- have their own visibility, so they still need coloring when the resource bar is set to Never Show.
 			UpdateIndicators(active, pass)
+			if TRB.Data.cache.thresholdSpells[1] ~= nil then
+				RefreshThresholdRules(active, pass)
+			end
 			if not displayBar.primary.neverShow then
 				UpdatePrimaryBar(active, pass, primaryNode)
 			end

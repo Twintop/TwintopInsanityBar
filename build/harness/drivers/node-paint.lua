@@ -849,16 +849,13 @@ function hooks.afterEvents(ctx)
 		end
 		return a:IsEqualTo(b)
 	end
-	local paintCurvedNode = Bar.PaintCurvedNode
-	Bar.PaintCurvedNode = function(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
-		local before = audit.curves
-		paintCurvedNode(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
-		if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
-			audit.curved = audit.curved + 1
-		end
-		if audit.curves ~= before then
-			return
-		end
+	---Checks that every curve a pass left alone on a node still shows what the resource gives.
+	---@param target TRB.Classes.BarNode
+	---@param fillCurve LuaColorCurveObject?
+	---@param borderCurve LuaColorCurveObject?
+	---@param backgroundCurve LuaColorCurveObject?
+	---@param powerType Enum.PowerType
+	local function AuditHeldCurves(target, fillCurve, borderCurve, backgroundCurve, powerType)
 		for name, curve in pairs({ SetColorCurve = fillCurve, SetBorderColorCurve = borderCurve, SetBackgroundColorCurve = backgroundCurve }) do
 			audit.curvesHeld = audit.curvesHeld + 1
 			local last = worn[target][name]
@@ -867,6 +864,30 @@ function hooks.afterEvents(ctx)
 				audit.late = audit.late or (target.name .. " still wears an old " .. name)
 			end
 		end
+	end
+	local paintCurvedNode = Bar.PaintCurvedNode
+	Bar.PaintCurvedNode = function(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		local before = audit.curves
+		paintCurvedNode(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
+			audit.curved = audit.curved + 1
+		end
+		if audit.curves == before then
+			AuditHeldCurves(target, fillCurve, borderCurve, backgroundCurve, powerType)
+		end
+	end
+	-- Nor do the nodes of a bar left alone as a whole.
+	local isGroupHeld = Bar.IsGroupHeld
+	Bar.IsGroupHeld = function(self, group, max, ...)
+		local isHeld = isGroupHeld(self, group, max, ...)
+		for x = 1, isHeld and max or 0 do
+			local node = group:GetNode(x)
+			local record = node ~= nil and node.painted or nil
+			if record ~= nil and record.curved then
+				AuditHeldCurves(node, record.fillCurve, record.borderCurve, record.backgroundCurve, record.powerType)
+			end
+		end
+		return isHeld
 	end
 	-- A node whose rows, colors, and resource all stand never reaches the two above, so they are asked here instead.
 	local applyNodeGradientColors = Color.ApplyNodeGradientColors
@@ -988,6 +1009,7 @@ function hooks.afterEvents(ctx)
 			-- The default curves step at a full bar.
 			power = power == 100 and 40 or 100
 			CurveMemo:Clear()
+			Character:InvalidateAdditionalPowerValues()
 			Update()
 		end
 		check(label .. ": a pass resolved before every paint", audit.unpassed == 0, audit.unpassed)

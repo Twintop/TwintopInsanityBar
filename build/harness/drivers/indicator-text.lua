@@ -429,6 +429,7 @@ function hooks.afterEvents(ctx)
 		-- A template Druid's form bars: Over Threshold and Overcap color that form's power in combat.
 		if isTemplate and isDruid then
 			local druidText = TRB.Data.settings[entry.className][entry.specName].colors.text
+			local thresholdDictionary = TRB.Data.specCache[entry.compositeKey].settings.thresholds.thresholdDictionary
 			local saved = {
 				inCombat = TRB.Data.character.inCombat, thresholdSpells = TRB.Data.cache.thresholdSpells, overThreshold = druidText.rageOverThreshold.enabled,
 				overcap = druidText.rageOvercap.enabled, targetsA = shared.indicatorColors.driverA.targets, targetsB = shared.indicatorColors.driverB.targets,
@@ -439,6 +440,7 @@ function hooks.afterEvents(ctx)
 			desktop.UnitPower = function() return formPower end
 			TRB.Data.character.inCombat = true
 			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", barTarget = "rage", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			thresholdDictionary.driverUsable = { enabled = true }
 			druidText.rageOverThreshold.enabled = true
 			druidText.rageOvercap.enabled = true
 			shared.indicatorColors.driverA.targets = { text = { rageOverThreshold = true } }
@@ -453,6 +455,7 @@ function hooks.afterEvents(ctx)
 			formPower = 0
 			TRB.Data.character.inCombat = saved.inCombat
 			TRB.Data.cache.thresholdSpells = saved.thresholdSpells
+			thresholdDictionary.driverUsable = nil
 			druidText.rageOverThreshold.enabled = saved.overThreshold
 			druidText.rageOvercap.enabled = saved.overcap
 			shared.indicatorColors.driverA.targets = saved.targetsA
@@ -602,7 +605,7 @@ function hooks.afterEvents(ctx)
 				targetsB = shared.indicatorColors.driverB.targets, unitPower = desktop.UnitPower,
 			}
 			TRB.Data.character.inCombat = true
-			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", barTarget = "primary", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
 			thresholdDictionary.driverUsable = { enabled = true }
 			textColors.overThreshold.enabled = true
 			textColors.overcap.enabled = true

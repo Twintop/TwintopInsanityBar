@@ -251,6 +251,9 @@ TRB.Data.cache.values = {
 }
 ---@type TRB.Classes.SpellThreshold[]
 TRB.Data.cache.thresholdSpells = {}
+-- How many of those lines each bar has, by barTarget; nil for a bar without any.
+---@type table<string, integer>
+TRB.Data.cache.thresholdLineCounts = {}
 -- The learned lines by settingKey, rebuilt by Character:RefreshThresholdSpellsLearned.
 ---@type table<string, TRB.Classes.SpellThreshold>
 TRB.Data.cache.thresholdSpellsByKey = {}

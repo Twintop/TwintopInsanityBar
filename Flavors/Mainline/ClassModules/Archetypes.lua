@@ -119,6 +119,7 @@ TRB.Templates.Archetypes = {
 			textOverThresholdTooltip = L["CheckboxThresholdOverTooltip"],
 			textOvercap = L["RogueColorPickerOvercap"],
 			textOvercapTooltip = L["RogueCheckboxThresholdOvercapTooltip"],
+			pausedInStealth = true,
 		},
 		colors = { textCurrent = "FFFFFF00", textCasting = "FFFFFFFF", textPassive = "FFD59900", barBase = "FFFFFF00", barBorder = "FFFFD300", barBackground = "66000000" },
 	},
