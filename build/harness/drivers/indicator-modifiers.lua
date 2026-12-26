@@ -1,13 +1,13 @@
 -- Checks Color Indicator modifiers and the Edit menu: Not Active flips a row's condition (an unreadable custom source
--- stays off), Only In Combat keeps a row off out of combat, every specialization's real update honors both and reads its
--- own talents, and Change Source re-points built-in rows in place.
+-- stays off), Only In Combat keeps a row off out of combat, every specialization's real update honors both and asks no
+-- other specialization's talents, and Change Source re-points built-in rows in place.
 local desktop = _G --[[@as table<string, any>]]
 local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
 
 local hooks = {}
 -- Colors painted during a draw, the conditions forced, and what the options built.
-local drv = { borders = {}, fills = {}, curves = {}, force = nil, gateTalents = nil, groups = {}, panels = {}, menus = {}, popups = {}, editButtons = {} }
+local drv = { borders = {}, fills = {}, curves = {}, force = nil, talentsAsked = {}, groups = {}, panels = {}, menus = {}, popups = {}, editButtons = {} }
 
 ---A menu description that records what it was asked to draw.
 local function newDesc(label, kind)
@@ -96,12 +96,17 @@ function hooks.afterLoad(ctx)
 	-- The harness has no talents or spellbook; a forced condition stands for a learned spell.
 	local getUnavailable = Color.GetUnavailableIndicators
 	local noneUnavailable = {}
-	Color.GetUnavailableIndicators = function(self, state, gates, spells, talents)
-		drv.gateTalents = talents
+	Color.GetUnavailableIndicators = function(...)
 		if drv.force ~= nil then
 			return noneUnavailable
 		end
-		return getUnavailable(self, state, gates, spells, talents)
+		return getUnavailable(...)
+	end
+	local Talents = TRB.Classes.Talents
+	local isTalentActive = Talents.IsTalentActive
+	Talents.IsTalentActive = function(self, spell)
+		drv.talentsAsked[self] = true
+		return isTalentActive(self, spell)
 	end
 
 	local Tabs = TRB.Functions.OptionsUi.Tabs
@@ -971,6 +976,7 @@ function hooks.afterEvents(ctx)
 	-- Each live Druid specialization draws its own bars only in its form.
 	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 
+	local asksTalents = false
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
 		if TRB.Data.character.compositeKey ~= entry.compositeKey then
@@ -985,9 +991,17 @@ function hooks.afterEvents(ctx)
 			TRB.Data.character.currentShapeshiftFormId = form[1]
 			TRB.Data.character.currentShapeshiftForm = form[2]
 		end
-		drv.gateTalents = nil
+		-- A draw only looks up which Color Indicators are learned again once the spellbook has changed.
+		stubs.fireEventWith("SPELLS_CHANGED")
+		wipe(drv.talentsAsked)
 		Draw()
-		check(label .. ": its own talents decide which Color Indicators are unlearned", drv.gateTalents == nil or drv.gateTalents == TRB.Data.talents)
+		local others = {}
+		for compositeKey, specCache in pairs(TRB.Data.specCache) do
+			if drv.talentsAsked[specCache.talents] then
+				if compositeKey == label then asksTalents = true else others[#others + 1] = compositeKey end
+			end
+		end
+		check(label .. ": a draw asks no other specialization's talents" .. (#others > 0 and " (asks " .. table.concat(others, " ") .. ")" or ""), #others == 0)
 		local specSettings = TRB.Data.settings[entry.className][entry.specName]
 		local shared = specSettings.colors.shared
 		local backup = Table:DeepCopy(shared)
@@ -1097,6 +1111,7 @@ function hooks.afterEvents(ctx)
 			end
 		end
 	end
+	check("the talents a draw asks are seen on Mainline", asksTalents or TRB.Flavor.id ~= "mainline")
 
 	return errors
 end
