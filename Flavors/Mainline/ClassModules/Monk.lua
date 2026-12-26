@@ -83,7 +83,6 @@ local function AddBrew(key, name, hasCharges)
 	for _, anchor in ipairs(brew.anchors) do
 		brewAnchorNodes[anchor] = false
 	end
-	brewmaster.pass.colors[brew.target], brewmaster.pass.claimed[brew.target] = {}, {}
 end
 AddBrew("purifyingBrew", "PurifyingBrew", true)
 AddBrew("celestialBrew", "CelestialBrew", true)
