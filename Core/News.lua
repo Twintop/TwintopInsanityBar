@@ -32,7 +32,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1101](#1101) Improve bar visibility update performance, primarily when a cast starts or ends.
 - [#1102](#1102) Improve buff tracking update performance, primarily for buffs that aren't active.
 - [#1103](#1103) Improve bar visibility update performance, primarily while bars fade out.
-- Fix saved settings being replaced with the defaults on logout after an error stopped them from loading.
+- [#1115](#1115) Fix saved settings being replaced with the defaults on logout after an error stopped them from loading.
 
 ## Edit Mode
 
