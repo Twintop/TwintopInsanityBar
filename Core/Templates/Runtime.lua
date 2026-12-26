@@ -1513,7 +1513,8 @@ function TRB.Templates.Runtime:Install(className)
 	function TRB.Functions.Class:IsValidVariableForSpec(var)
 		local valid = BarText:IsValidVariableBase(var)
 		if valid then return valid end
-		local active = Active()
+		-- Every condition in the text comes through here on every redraw, so this looks the specialization up itself.
+		local active = specsById[TRB.Data.character.specId]
 		if active == nil then return false end
 		local check = active.validVariables[var]
 		if check == true then
