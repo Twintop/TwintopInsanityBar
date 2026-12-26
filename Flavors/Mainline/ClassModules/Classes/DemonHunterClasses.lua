@@ -496,8 +496,34 @@ local devourerSnowflakes = {
 -- Havoc and Vengeance have the same Color Indicators.
 ---@type TRB.Templates.SpecIndicator[]
 local metamorphosisIndicators = {
-	{ key = "metamorphosisEnd", buff = "metamorphosis", endOf = { key = "metamorphosis" }, gate = true },
-	{ key = "metamorphosis", buff = "metamorphosis", gate = true },
+	{
+		key = "metamorphosisEnd",
+		buff = "metamorphosis",
+		gate = true,
+		color = "FFFF0000",
+		targets = { furyBar = { bar = true } },
+		label = L["DemonHunterHavocColorPickerMetamorphosisEnd"],
+		tooltip = L["DemonHunterHavocIndicatorMetamorphosisEndTooltip"],
+		colorLabel = L["DemonHunterHavocIndicatorMetamorphosisEndColor"],
+		endOf = {
+			key = "metamorphosis",
+			sectionHeader = L["DemonHunterHavocEndOfMetamorphosisConfigurationHeader"],
+			gcdRadioLabel = L["DemonHunterHavocCheckboxMetamorphosisGcds"],
+			gcdSliderLabel = L["DemonHunterHavocMetamorphosisGcds"],
+			timeRadioLabel = L["DemonHunterHavocCheckboxMetamorphosisTime"],
+			timeSliderLabel = L["DemonHunterHavocMetamorphosisTime"],
+		},
+	},
+	{
+		key = "metamorphosis",
+		buff = "metamorphosis",
+		gate = true,
+		color = "FF67F100",
+		targets = { furyBar = { bar = true } },
+		label = L["DemonHunterHavocCheckboxMetamorphosis"],
+		tooltip = L["DemonHunterHavocIndicatorMetamorphosisTooltip"],
+		colorLabel = L["DemonHunterHavocIndicatorMetamorphosisColor"],
+	},
 }
 
 TRB.Templates.Classes:DefineClass("demonhunter", {
@@ -531,13 +557,25 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 		secondary = {
 			resourceType = "SoulFragments",
 			name = L["ResourceSoulFragments"],
+			colorLabels = {
+				header = L["DemonHunterVengeanceHeaderSoulFragmentColors"],
+				border = L["DemonHunterVengeanceColorPickerSoulFragmentBorder"],
+				background = L["DemonHunterVengeanceColorPickerUnfilledSoulFragmentBackground"],
+			},
+			borderColor = "FF4C0065",
+			colors = {
+				{ key = "base", color = "FF9800D4" },
+				{ key = "penultimate", label = L["DemonHunterVengeanceColorPickerSoulFragmentPenultimate"] },
+				{ key = "final", label = L["DemonHunterVengeanceColorPickerSoulFragmentFinal"] },
+			},
+			smooth = true,
 			nodeLabels = { L["SoulFragment1"], L["SoulFragment2"], L["SoulFragment3"], L["SoulFragment4"], L["SoulFragment5"], L["SoulFragment6"] },
 			maxNodes = 6,
 			variable = "soulFragments",
 			aliases = { "comboPoints" },
 			labels = { value = L["DemonHunterVengeanceBarTextVariable_soulFragments"], max = L["DemonHunterVengeanceBarTextVariable_soulFragmentsMax"] },
 			secret = true,
-			colorTarget = "soulFragmentsBar",
+			colorTarget = { key = "soulFragmentsBar", elements = { "bar", "border", "background" }, plainFill = true },
 			-- The count is secret, so every node gets it and shows its own step of the range.
 			descriptor = { minMaxMode = "stepped" },
 			-- A custom threshold line can't follow a secret count, so it keeps one color.
@@ -555,19 +593,64 @@ TRB.Templates.Classes:DefineClass("demonhunter", {
 		barTextValues = DevourerBarTextValues,
 		buffs = { "metamorphosis", "soulFragments", "collapsingStar", "rollingTorment" },
 		indicators = {
-			{ key = "voidMetamorphosisReady", gate = true },
-			{ key = "collapsingStarReady", gate = "collapsingStar" },
-			{ key = "voidMetamorphosis", buff = "metamorphosis", gate = true },
-			{ key = "voidRayReady", gate = "voidRay" },
+			{
+				key = "voidMetamorphosisReady",
+				gate = true,
+				color = "FF431863",
+				targets = { soulFragmentsBar = { bar = true } },
+				label = L["DemonHunterDevourerCheckboxVoidMetamorphosisReady"],
+				tooltip = L["DemonHunterDevourerIndicatorVoidMetamorphosisReadyTooltip"],
+				colorLabel = L["DemonHunterDevourerIndicatorVoidMetamorphosisReadyColor"],
+			},
+			{
+				key = "collapsingStarReady",
+				gate = "collapsingStar",
+				color = "FF431863",
+				targets = { soulFragmentsBar = { bar = true } },
+				label = L["DemonHunterDevourerCheckboxCollapsingStarReady"],
+				tooltip = L["DemonHunterDevourerIndicatorCollapsingStarReadyTooltip"],
+				colorLabel = L["DemonHunterDevourerIndicatorCollapsingStarReadyColor"],
+			},
+			{
+				key = "voidMetamorphosis",
+				buff = "metamorphosis",
+				gate = true,
+				color = "FF431863",
+				targets = { furyBar = { bar = true } },
+				label = L["DemonHunterDevourerCheckboxVoidMetamorphosis"],
+				tooltip = L["DemonHunterDevourerIndicatorVoidMetamorphosisTooltip"],
+				colorLabel = L["DemonHunterDevourerIndicatorVoidMetamorphosisColor"],
+			},
+			{
+				key = "voidRayReady",
+				gate = "voidRay",
+				color = "FF008B8B",
+				targets = { furyBar = { bar = true } },
+				label = L["DemonHunterDevourerCheckboxVoidRayReady"],
+				tooltip = L["DemonHunterDevourerIndicatorVoidRayReadyTooltip"],
+				colorLabel = L["DemonHunterDevourerIndicatorVoidRayReadyColor"],
+			},
 		},
 		tickProfiles = DevourerTickProfiles,
 		thresholdSnowflakes = devourerSnowflakes,
 		secondary = {
 			resourceType = "SoulFragments",
 			name = L["ResourceSoulFragments"],
+			tabLabel = L["TabSoulFragmentsCollapsingStar"],
+			colorLabels = {
+				header = L["DemonHunterDevourerHeaderSoulFragmentColors"],
+				border = L["DemonHunterDevourerColorPickerSoulFragmentBorder"],
+				background = L["DemonHunterDevourerColorPickerUnfilledSoulFragmentBackground"],
+			},
+			borderColor = "FF660088",
+			colors = {
+				{ key = "base", color = "FF9800FF" },
+				{ key = "collapsingStar", color = "FF443FAD", label = L["ResourceCollapsingStar"] },
+			},
+			smooth = true,
 			nodeLabels = { L["SoulFragments"] },
 			maxNodes = 1,
-			colorTarget = "soulFragmentsBar",
+			colorTarget = { key = "soulFragmentsBar", plainFill = true },
 			descriptor = { minMaxMode = "resource" },
 			configuration = {
 				-- Soul Fragments normally, and Collapsing Star's stacks while its buff is up. Custom thresholds target either one.
