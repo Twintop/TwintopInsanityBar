@@ -191,7 +191,7 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
-# 12.1.7.2-release (2026-12-24)
+# 12.1.7.2-release (2026-12-27)
 ## General
 
 - [#1114](#1114) Fix a Lua error on login, and every setting being reset on the next one, when updating from a version older than 12.0.5.0.
@@ -199,6 +199,12 @@ TRB.Flavor.newsContent = [====[
 ### Bar Text
 
 - [#1111](#1111) List the Bone Shield, Coagulating Blood, Runic Corruption, and Ebon Might variables, and the charges or stacks of Fire Blast, Power Word: Radiance, Holy Words, and Lightweaver, under Resources instead of Abilities in the bar text variables list.
+- [#1117](#1117) Fix some of the default bar text being added twice on Priests, Fury Warriors, and Elemental Shamans.
+- [#1117](#1117) Fix importing a Shadow or Elemental profile setting the Mana bar to Never Show.
+
+### Edit Mode
+
+- [#1117](#1117) Fix an error when opening Edit Mode or Preview Mode on a character without a specialization.
 
 ### Thresholds
 
@@ -214,6 +220,12 @@ TRB.Flavor.newsContent = [====[
 ## Druid
 
 - [#1113](#1113) Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
+
+### Restoration
+
+- [#1118](#1118) Add the time that Reforestation grants to `$incarnationTime` and the Incarnation Color Indicators.
+- [#1118](#1118) Fix the Incarnation Color Indicators requiring Cenarius' Guidance.
+- [#1118](#1118) Fix the Incarnation and Efflorescence Color Indicators ending late.
 
 ## Evoker
 ### Preservation
