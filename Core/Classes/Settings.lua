@@ -98,6 +98,7 @@ TRB.Classes.Settings = TRB.Classes.Settings or {}
 ---@field public iconSourceType string # "spell", "item", "icon", or "none"
 ---@field public iconSourceId number
 ---@field public iconTexture string|number?
+---@field public freeColorMode string? # The Color Mode from before its bar allowed Static only
 
 ---@class TRB.Classes.Settings.ThresholdDictionaryEntry
 ---@field public enabled boolean

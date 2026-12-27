@@ -2486,6 +2486,7 @@ end
 ---@field public thresholdMin number? # Optional custom-threshold slider min for this sub-target. Defaults to 0.
 ---@field public thresholdDecimals integer? # Optional decimal precision for this sub-target's value slider. Defaults to 0.
 ---@field public thresholdRechargeFunc (fun(): integer?, number?, number?)? # For a charge recharge run: returns the recharging node's index within the run, seconds elapsed, and the recharge length. Custom thresholds then sit on that node in seconds; a nil index (every charge up) means the run's last node.
+---@field public usesSecretValue boolean? # True if this node's live value is secret in combat, while the bar's other nodes are plain
 ---@field public cdm TRB.CdmDependency? # Declared Cooldown Manager reliance for this node alone (e.g. Ignore Pain's absorb pool but not its timer). Options-panel badge only.
 
 ---@class TRB.Classes.BarTypeDefinition
