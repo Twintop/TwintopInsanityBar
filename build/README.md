@@ -114,7 +114,7 @@ saved-variables replay and golden-snapshot options used to verify refactors.
 | Check that Core has no class/spec leakage | `.\build\lint-core.ps1` |
 | Check that locale strings are only added at the end | `.\build\locale-check.ps1 [-Base <ref>]` (defaults to `origin/main`; a stacked branch passes the branch below it) |
 | Smoke-load every flavor for every class | `.\build\smoke.ps1 -Lua <lua5.1>` |
-| Run the 24 harness drivers: every options tab, then each feature's behavior checks | `.\build\drivers.ps1 -Lua <lua5.1> [-Driver <name>] [-Flavor <f>]` |
+| Run the harness drivers: every options tab, then each feature's behavior checks | `.\build\drivers.ps1 -Lua <lua5.1> [-Driver <name>] [-Flavor <f>]` |
 | Type-check with LuaLS against the baseline | `.\build\luals-check.ps1` (finds the VS Code extensions; `-UpdateBaseline` rewrites it) |
 | Compare what every bar text shows through a scripted scenario with another build | `.\build\render-compare.ps1 -Lua <lua5.1> [-Ref main] [-Saved <file>] [-SaveEntriesOnly]` |
 | Compare every bar text font with another build | `.\build\font-compare.ps1 -Lua <lua5.1> [-Ref main] [-Saved <file> -EdgeCases]` |

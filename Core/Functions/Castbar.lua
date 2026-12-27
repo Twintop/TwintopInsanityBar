@@ -27,6 +27,10 @@ TRB.Functions = TRB.Functions or {}
 ---@field private _cachedIdleAlpha number? # Resting alpha from the last idle visibility pass
 ---@field private _castForceHidden boolean? # Whether the last visibility pass hid the bar
 ---@field private _renderedFrame StatusBar? # Node frame the current cast was drawn on, so a rebuilt group redraws
+---@field private _renderedWidth number? # The node's size, border, and fill direction then, so a resize redraws
+---@field private _renderedHeight number?
+---@field private _renderedBorder number?
+---@field private _renderedFillDirection trbFillDirection?
 ---@field private _renderedIndicatorVersion integer?
 ---@field private _renderedTargetColor string?
 ---@field private _renderedDurationVersion integer?
@@ -1215,10 +1219,14 @@ function CastbarRenderer:ApplyVisibleState(group, node, colors, model, barSettin
 	-- Segmented empower is laid out once per setup, so switching it mid-cast takes the full rebuild.
 	local segmented = model.state == "empower" and barSettings ~= nil and barSettings.empowerSegmentedFill == true
 	local frameChanged = self._renderedFrame ~= node.frame
+	local resized = self._renderedWidth ~= node.width or self._renderedHeight ~= node.height
+		or self._renderedBorder ~= node.border or self._renderedFillDirection ~= node.fillDirection
 	-- The icon and shield only change with a new cast, a rebuilt frame, settings, or a layout pass hiding the group.
 	local steady = not frameChanged and self._renderedHideVersion == group.hideVersion and self._renderedBarSettings == barSettings
-	if frameChanged or self._renderedIndicatorVersion ~= indicatorVersion or self._renderedSegmented ~= segmented then
+	if frameChanged or resized or self._renderedIndicatorVersion ~= indicatorVersion or self._renderedSegmented ~= segmented then
 		self._renderedFrame = node.frame
+		self._renderedWidth, self._renderedHeight = node.width, node.height
+		self._renderedBorder, self._renderedFillDirection = node.border, node.fillDirection
 		self._renderedIndicatorVersion = indicatorVersion
 		self._renderedTargetColor = targetColor
 		self._renderedSegmented = segmented

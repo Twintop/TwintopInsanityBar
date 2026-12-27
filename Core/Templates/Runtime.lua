@@ -280,7 +280,7 @@ end
 ---The built-in Color Indicators that follow a buff, and what each built-in can't be met without.
 ---@param spec TRB.Templates.SpecDefinition
 ---@return TRB.Templates.RuntimeIndicator[]
----@return table<string, string|string[]|false>
+---@return table<string, string|(string|TRB.IndicatorSetGate)[]|false>
 local function BuildIndicators(spec)
 	local indicators, endingIndicators, gates = {}, {}, {}
 	for _, indicator in ipairs(spec.indicators or {}) do
@@ -1466,11 +1466,19 @@ function TRB.Templates.Runtime:Install(className)
 		end
 	end
 
+	-- The specialization that was last found turned off, while it is the one played.
+	local turnedOffSpecName = nil
+
 	function TRB.Functions.Class:EventRegistration()
 		local active = Active()
 		local spec = active ~= nil and active.spec or nil
 		if active ~= nil and spec ~= nil and TRB.Data.settings.core.enabled[className][spec.entry.specName] == true then
 			ListenToEvents(active)
+			-- Nothing heard a proc end while the specialization was off.
+			if turnedOffSpecName == spec.entry.specName then
+				TRB.Functions.Class:ResetProcsOnDeath()
+			end
+			turnedOffSpecName = nil
 			TRB.Data.specSupported = true
 			TRB.Data.resource = spec.archetype.powerType
 			TRB.Data.resourceFactor = spec.archetype.resourceFactor or 1
@@ -1484,6 +1492,7 @@ function TRB.Templates.Runtime:Install(className)
 			TRB.Data.additionalPowerTokens = active.powerTokens
 		else
 			ListenToEvents(nil)
+			turnedOffSpecName = spec ~= nil and spec.entry.specName or nil
 			TRB.Data.specSupported = false
 			TRB.Data.additionalPowerTokens = nil
 		end

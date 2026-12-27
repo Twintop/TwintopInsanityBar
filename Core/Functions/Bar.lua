@@ -381,6 +381,16 @@ function TRB.Functions.Bar:UpdateSanityCheckValues(settings)
 	end
 end
 
+-- The limits come from the screen's size, which changes with the UI scale and the resolution.
+local screenSizeFrame = CreateFrame("Frame")
+screenSizeFrame:RegisterEvent("UI_SCALE_CHANGED")
+screenSizeFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+screenSizeFrame:SetScript("OnEvent", function()
+	if TRB.Data.barConstructedForSpec ~= nil and TRB.Data.barConstructedForSpec ~= "" then
+		TRB.Functions.Bar:UpdateSanityCheckValues(TRB.Functions.Class:GetActiveDisplaySettings())
+	end
+end)
+
 ---Shows the resource bar by ensuring event registration and then delegating to HideResourceBar for visibility evaluation
 function TRB.Functions.Bar:ShowResourceBar()
 	if TRB.Details.addonData.registered == false then
@@ -1827,6 +1837,17 @@ local function HealthOverlayUnchanged(slot, colorEntry, texture, healthNode)
 	return false
 end
 
+---Keeps a health overlay at the fill's edge, whose border correction changes with how full the bar is.
+---@param slot TRB.Classes.OverlaySlot
+local function FollowFillEdge(slot)
+	if slot.appendedOverlayReady then
+		slot:ReanchorAppendedOverlay()
+	end
+	if slot.insetOverlayReady then
+		slot:ReanchorInsetOverlay()
+	end
+end
+
 ---Updates the absorb shield overlay on the health bar node.
 ---Lazily creates the overlay, sets min/max/value, applies texture and color, and shows/hides.
 ---Supports four display modes:
@@ -1902,6 +1923,7 @@ function TRB.Functions.Bar:UpdateHealthBarAbsorbOverlay(healthNode, snapshotData
 			absorbSlot:SetAppendedOverlayColor(settings.colors.healthBar.absorb.color)
 		end
 
+		FollowFillEdge(absorbSlot)
 		if hasAbsorb then
 			absorbSlot:ShowAppendedOverlay()
 		else
@@ -1922,6 +1944,7 @@ function TRB.Functions.Bar:UpdateHealthBarAbsorbOverlay(healthNode, snapshotData
 			absorbSlot:SetInsetOverlayColor(settings.colors.healthBar.absorb.color)
 		end
 
+		FollowFillEdge(absorbSlot)
 		if hasAbsorb then
 			absorbSlot:ShowInsetOverlay()
 		else
@@ -2024,6 +2047,7 @@ function TRB.Functions.Bar:UpdateHealthBarIncomingHealOverlay(healthNode, snapsh
 			incomingHealSlot:SetAppendedOverlayColor(settings.colors.healthBar.incomingHeal.color)
 		end
 
+		FollowFillEdge(incomingHealSlot)
 		if hasIncomingHeal then
 			incomingHealSlot:ShowAppendedOverlay()
 		else
@@ -2044,6 +2068,7 @@ function TRB.Functions.Bar:UpdateHealthBarIncomingHealOverlay(healthNode, snapsh
 			incomingHealSlot:SetInsetOverlayColor(settings.colors.healthBar.incomingHeal.color)
 		end
 
+		FollowFillEdge(incomingHealSlot)
 		if hasIncomingHeal then
 			incomingHealSlot:ShowInsetOverlay()
 		else
@@ -2146,6 +2171,7 @@ function TRB.Functions.Bar:UpdateHealthBarHealAbsorbOverlay(healthNode, snapshot
 			healAbsorbSlot:SetAppendedOverlayColor(settings.colors.healthBar.healAbsorb.color)
 		end
 
+		FollowFillEdge(healAbsorbSlot)
 		if hasHealAbsorb then
 			healAbsorbSlot:ShowAppendedOverlay()
 		else
@@ -2166,6 +2192,7 @@ function TRB.Functions.Bar:UpdateHealthBarHealAbsorbOverlay(healthNode, snapshot
 			healAbsorbSlot:SetInsetOverlayColor(settings.colors.healthBar.healAbsorb.color)
 		end
 
+		FollowFillEdge(healAbsorbSlot)
 		if hasHealAbsorb then
 			healAbsorbSlot:ShowInsetOverlay()
 		else
@@ -4085,6 +4112,26 @@ function TRB.Functions.Bar:BuildAnchorForest(settings, barGroups, collapseHidden
 		}
 		if not isRoot and anchor then
 			parentOf[barKey] = anchor.barKey
+		end
+	end
+
+	-- Bars anchored in a circle, as an import can bring, have no root: the resource bar or else the first of them becomes one.
+	for _, barKey in ipairs(allKeys) do
+		local visited, current = {}, barKey --[[@as string?]]
+		while current ~= nil and not visited[current] do
+			visited[current] = true
+			current = parentOf[current]
+		end
+		if current ~= nil then
+			local member, breakAt = current, current
+			repeat
+				if member == "primary" then
+					breakAt = member
+				end
+				member = parentOf[member]
+			until member == current
+			parentOf[breakAt] = nil
+			nodes[breakAt].anchor = nil
 		end
 	end
 

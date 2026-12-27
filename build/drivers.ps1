@@ -114,13 +114,16 @@
 	bar-text-seeds checks that default bar text a specialization gained over time comes to an older list once, and that a
 	list that starts with it or already has it keeps it once; it runs once per class.
 	forms checks the shapeshift form watcher and the classes that follow it; it runs once per class.
+	settings-edges checks bars anchored in a circle, position limits after a change of UI scale, a threshold line's own Out of
+	Range and Unusable choices, a class set that opens a Color Indicator, and a specialization turned off and on; it runs
+	once per flavor.
 	See build\harness\README.md.
 
 .PARAMETER Lua
 	Lua 5.1 interpreter to use. Defaults to "lua5.1" on the PATH.
 
 .PARAMETER Driver
-	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, hidden-bars, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, failed-load, bar-text-seeds, forms). Default: all.
+	Restrict to one driver (options-tabs, media-pickup, colors, threshold-behavior, range-checks, aura-conditions, swing-timers, five-second-rule, combat-conditions, classic-overcap, totems, preview-mode, indicator-copies, indicator-modifiers, bartext-conformance, inner-fire, dark-inspiration, shadowform, slice-and-dice, brews, arcane-blast, spell-data, custom-bars, eclipse, elemental-shield, timer-precision, mounted-conditions, bartext-display-list, bartext-refresh, buff-text, spell-usable, finisher-lines, shatter-charges, prayer-of-mending, roll-the-bones, indicator-text, indicator-timer-bars, threshold-line-plans, threshold-line-skip, threshold-holds, custom-line-skip, indicator-pass-skip, node-paint, bar-holds, hidden-bars, castbar-frames, update-tick, visibility-holds, buff-rest, secret-counts, old-settings, settings-edges, failed-load, bar-text-seeds, forms). Default: all.
 
 .PARAMETER Flavor
 	Restrict to one flavor (mainline, forever, classic, tbc). Default: all.
@@ -198,6 +201,7 @@ $drivers = @(
 	[pscustomobject]@{ Name = "buff-rest"; EveryClass = $false },
 	[pscustomobject]@{ Name = "secret-counts"; EveryClass = $true },
 	[pscustomobject]@{ Name = "old-settings"; EveryClass = $false },
+	[pscustomobject]@{ Name = "settings-edges"; EveryClass = $false },
 	[pscustomobject]@{ Name = "failed-load"; EveryClass = $true },
 	[pscustomobject]@{ Name = "bar-text-seeds"; EveryClass = $true },
 	[pscustomobject]@{ Name = "forms"; EveryClass = $true }
