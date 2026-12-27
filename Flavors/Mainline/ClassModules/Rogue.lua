@@ -45,20 +45,6 @@ function subtlety.HasStealthBuff(pass)
 	return runtime.HasStealthBuff(pass) or pass.snapshots[spells.shadowDance.id].buff.isActive
 end
 
----Whether any threshold ability can be cast, even one whose line is turned off.
----@return boolean
-local function IsAnyAbilityUsable()
-	for _, spell in ipairs(TRB.Data.cache.thresholdSpells--[=[@as TRB.Classes.SpellThreshold[]]=]) do
-		local talent = runtime.talents.talents[spell.id]
-		if (spell.baseline or (talent ~= nil and talent:IsActive())) and spell:IsUsable() then
-			return true
-		end
-	end
-	return false
-end
-assassination.IsOverThreshold = IsAnyAbilityUsable
-subtlety.IsOverThreshold = IsAnyAbilityUsable
-
 ---@param spells TRB.Classes.Mainline.Rogue.AssassinationSpells
 function assassination.OnSpecLoaded(spells)
 	spells.shiv:ResetPrimaryResourceCost()
