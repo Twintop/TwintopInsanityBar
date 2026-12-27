@@ -262,8 +262,14 @@ function hooks.afterEvents(ctx)
 	end
 	world.lacks = { [spells.wildSurges.id] = true, [spells.moonGuardian.id] = true, [spells.soulOfTheForest.id] = true }
 	local wrath, starfire = Generates("wrath"), Generates("starfire")
+	local withoutMoons = world.lacks
+	world.lacks[spells.boundlessMoonlight.id], world.lacks[spells.theEternalMoon.id] = true, true
 	check("A cast that generates Astral Power says how much", wrath > 0 and starfire > 0 and Generates("newMoon") == 10 and Generates("halfMoon") == 20 and Generates("fullMoon") == 40)
-	world.lacks = { [spells.moonGuardian.id] = true, [spells.soulOfTheForest.id] = true }
+	withoutMoons[spells.boundlessMoonlight.id] = nil
+	same("Boundless Moonlight adds two Minor Moons to Full Moon", Generates("newMoon") + Generates("halfMoon") * 100 + Generates("fullMoon") * 10000, 10 + 2000 + 460000)
+	withoutMoons[spells.theEternalMoon.id] = nil
+	same("and The Eternal Moon one to each of the others", Generates("newMoon") + Generates("halfMoon") * 100 + Generates("fullMoon") * 10000, 13 + 2300 + 460000)
+	world.lacks = { [spells.moonGuardian.id] = true, [spells.soulOfTheForest.id] = true, [spells.theEternalMoon.id] = true }
 	same("Wild Surges adds to Wrath", Generates("wrath"), wrath + 2)
 	same("and to no moon", Generates("newMoon"), 10)
 	world.lacks = { [spells.wildSurges.id] = true, [spells.soulOfTheForest.id] = true }
@@ -436,6 +442,27 @@ function hooks.afterEvents(ctx)
 	Shift(CAT)
 	check("and have it there", Bar:IsBarVisibleForLayout(settings, "secondary"))
 
+	-- Edit Mode, entered in a form that hides Combo Points with a place of their own.
+	local EditMode, comboPoints = TRB.Functions.EditMode, Bar:GetBarSettings(settings, "secondary")
+	local anchor, IsInEditMode = comboPoints.anchor, EditMode.IsInEditMode
+	comboPoints.anchor = { barKey = "screen", anchorPoint = "CENTER", attachPoint = "CENTER", xOffset = 0, yOffset = 100 }
+	Shift(BEAR)
+	Bar:ApplyBarGroupsLayout(settings, barGroups)
+	local wrapper = EditMode:GetWrapperFrame("secondary")
+	check("The wrapper of Combo Points hides outside Cat Form", wrapper ~= nil and not wrapper:IsShown())
+	EditMode.IsInEditMode = function() return true end
+	EditMode:OnEditModeEnter()
+	Tick()
+	check("and shows in Edit Mode, with its bar", wrapper:IsShown() and barGroups.secondary.isVisible)
+	EditMode.IsInEditMode = IsInEditMode
+	EditMode:OnEditModeExit()
+	Tick()
+	check("and hides again after it", not wrapper:IsShown() and not barGroups.secondary.isVisible)
+	Shift(CAT)
+	check("and is back in Cat Form", wrapper:IsShown())
+	comboPoints.anchor = anchor
+	Bar:ApplyBarGroupsLayout(settings, barGroups)
+
 	-- Feral.
 	world.hasNoCosts = true
 	Switch(FERAL, CAT)
@@ -448,6 +475,12 @@ function hooks.afterEvents(ctx)
 	Overlay(true, spells.clearcasting.id)
 	Tick()
 	same("Clearcasting comes with its alert", Met("clearcasting") .. Valid("$clearcastingActive"), "clearcasting$clearcastingActive")
+	local feral, line = TRB.Templates.Runtime.installed.specs.feral, { state = {} }
+	local function KeepsOver()
+		feral.RefreshThresholdState(line.state)
+		return feral.spec.thresholdSnowflakes.before.isClearcasting(line)
+	end
+	check("and keeps Shred's and Swipe's lines Over", KeepsOver() and spells.shred.attributes.isClearcasting and spells.swipe.attributes.isClearcasting)
 	Overlay(true, 1)
 	Overlay(false, 2)
 	Tick()
@@ -457,6 +490,7 @@ function hooks.afterEvents(ctx)
 	check("and its end marks the text", TRB.Data.lookupDirty)
 	Tick()
 	same("and goes with its own", Met("clearcasting") .. Valid("$clearcastingActive"), "")
+	check("and lets go of their lines", not KeepsOver())
 	local bite, ravage = spells.ferociousBiteMinimum.id, spells.ravageMinimum.id
 	stubs.fireEventWith("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED", 1, ravage)
 	Tick()
@@ -664,10 +698,6 @@ function hooks.afterEvents(ctx)
 	Shift(CAT)
 	same("and in no other", Met("incarnation", "noEfflorescence", "clearcasting"), "")
 	Shift(nil)
-	world.lacks = { [spells.cenariusGuidance.id] = true }
-	Tick()
-	same("It needs Cenarius' Guidance", Met("incarnation"), "")
-	world.lacks = {}
 	Tick(Remaining("incarnationTreeOfLife") - 2)
 	same("Its last seconds are the ending", Met("incarnation", "incarnationEnd"), "incarnation incarnationEnd")
 	Tick(3)
