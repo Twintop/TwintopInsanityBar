@@ -3455,6 +3455,29 @@ local function BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
 	return plan
 end
 
+---Readies a line that a class places and colors itself: gives it its own width, and reads what decides whether it shows.
+---@param spell TRB.Classes.SpellThreshold
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@return boolean # Whether the rule for having no target lets the line show
+---@return boolean # Whether it is in Static color mode
+---@return string? # The color it always has there
+function TRB.Functions.Threshold:PrepareClassLine(spell, settings)
+	local pass, key = self:BeginDisplayPass(settings), spell.settingKey
+	local dictEntry, cache = pass.dictionary[key], GetThresholdCache(key)
+	local plan = cache.plan
+	if plan == nil or plan.epoch ~= pass.epoch or plan.dictEntry ~= dictEntry or plan.overrides ~= dictEntry then
+		plan = BuildLinePlan(cache, pass, dictEntry, dictEntry)
+	end
+	cache.lineThickness = plan.lineWidth or pass.lineWidth
+	if plan.hasOverlapBorder then
+		cache.overlapBorder = plan.overlapBorder
+	else
+		cache.overlapBorder = pass.overlapBorder
+	end
+	local isHidden = HidesInNoTargetMode(plan.noTarget, pass.inCombat, pass.sharedHidesNoTarget) and spell:HasNoValidTarget()
+	return not isHidden, plan.isStatic, plan.staticColor
+end
+
 ---What a custom line's last draw read. While all of it holds, the line is left alone.
 ---@class TRB.Classes.CustomThresholdRecord
 ---@field public frameKey string
