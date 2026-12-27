@@ -68,6 +68,26 @@ checks[5] = function(env)
 	drv.now = drv.now + 100
 	buff:GetRemainingTime(drv.now)
 	check("so the buff runs out", not buff.isActive)
+
+	-- Two pauses, the second one past what the first left of the limit, seen on a tick or only as it ends.
+	for _, isSeen in ipairs({ true, false }) do
+		buff:Reset(true)
+		buff:SetPauseMaxDuration(20)
+		buff:InitializeCustom(10)
+		local ends = buff.endTime
+		buff:EnterPauseMode()
+		drv.now = drv.now + 15
+		buff:ExitPauseMode()
+		check("A pause moves a buff's end by its length", math.abs(buff.endTime - ends - 15) < 0.001, buff.endTime - ends)
+		buff:EnterPauseMode()
+		drv.now = drv.now + 8
+		if isSeen then
+			buff:GetRemainingTime(drv.now)
+		end
+		buff:ExitPauseMode()
+		check("and two move it by no more than the limit", math.abs(buff.endTime - ends - 20) < 0.001, buff.endTime - ends)
+		check("so it goes on from there", buff.isActive and math.abs(buff:GetRemainingTime(drv.now) - 7) < 0.001, buff:GetRemainingTime(drv.now))
+	end
 end
 
 checks[7] = function(env)
