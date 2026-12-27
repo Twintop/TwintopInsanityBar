@@ -37,6 +37,7 @@ TRB.Flavor.newsContent = [====[
 ## Druid
 
 - [#1113](#1113) Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
+
 ### Restoration
 
 - [#1118](#1118) Add the time that Reforestation grants to `$incarnationTime` and the Incarnation Color Indicators.
