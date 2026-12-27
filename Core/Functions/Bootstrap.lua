@@ -144,6 +144,18 @@ local function StartDeferredSetup(module, classEntry)
 	end)
 end
 
+---Says in chat that the settings didn't load, when they didn't.
+---@return boolean # Whether the addon is off for the session because of it
+function TRB.Functions.Bootstrap:WarnNotLoaded()
+	if TRB.Details.addonData.loaded then
+		return false
+	end
+	print(TRB.Localization["SettingsNotLoadedChatMessage"])
+	return true
+end
+
+local warnedNotLoaded = false
+
 local function OnEvent(_, event, arg1, ...)
 	-- Wrong game version for this build: halt before anything reads or writes settings.
 	if TRB.Functions.VersionGate:IsBlocked() then
@@ -180,6 +192,9 @@ local function OnEvent(_, event, arg1, ...)
 			TRB.Details.addonData.loaded = true
 			savedWithoutProfiles = nil
 		end
+	elseif event == "PLAYER_ENTERING_WORLD" and not warnedNotLoaded then
+		warnedNotLoaded = true
+		TRB.Functions.Bootstrap:WarnNotLoaded()
 	end
 
 	if event == "PLAYER_LOGOUT" then

@@ -75,7 +75,7 @@ local function ShowProc(key, isShow, duration)
 		buff:Reset()
 	elseif duration == nil then
 		buff:InitializeCustomSimple(false)
-	elseif not buff.isActive then
+	elseif not buff.isActive or buff.attributes.endTime == nil then
 		StartProcTimer(key, duration)
 	end
 	UpdateNow()
@@ -278,7 +278,7 @@ local CLEARCASTING_CUES = {
 	{ id = "clearcasting2", threshold = 2 },
 	{ id = "clearcasting3", threshold = 3 },
 }
-local ARCANE_SURGE_WARNING = "|cFFFF8800TRB:|r Could not read Arcane Surge's duration from its spell description; using %d sec. Please run /trb arcanesurge and report the output."
+local ARCANE_SURGE_WARNING = "|cFFFF8800TRB:|r Could not read Arcane Surge's duration from its spell description; using %d sec."
 
 -- When Arcane Missiles' glow last counted Clearcasting's first stack, whose own gain event must not count it again.
 ---@type number?
@@ -557,11 +557,13 @@ local function RefreshFireBlast()
 	return cooldown
 end
 
----How many charges Fire Blast has at most: the last known maximum while the client keeps it secret.
+---How many charges Fire Blast has at most: the last known maximum while the client keeps it secret, and none while it isn't learned.
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return integer
 local function GetMaxCharges(cooldown)
-	if issecretvalue(cooldown.maxCharges) then
+	if cooldown.isUnknown then
+		return 0
+	elseif issecretvalue(cooldown.maxCharges) then
 		return TRB.Data.character.maxResource2 or 1
 	end
 	return cooldown.maxCharges

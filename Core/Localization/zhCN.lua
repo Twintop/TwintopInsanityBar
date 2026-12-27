@@ -2173,7 +2173,6 @@ if locale == "zhCN" then
     L["EvokerAugmentationBarTextVariable_essenceBurstTime"] = "精华迸发增益效果的剩余持续时间。因底层数值未公开，用于布尔逻辑时结果为真或假。"
     L["EvokerAugmentationBarTextVariable_essenceBurstStacks"] = "当前可用的精华迸发层数。因底层数值未公开，用于布尔逻辑时结果为真或假。"
     L["PaladinBarTextVariable_divinePurposeStacks"] = "当前可用的神圣意志层数。因底层数值未公开，用于布尔逻辑时结果为真或假。"
-    L["PaladinBarTextVariable_divinePurposeTime"] = "神圣意志增益效果的剩余持续时间。因底层数值未公开，用于布尔逻辑时结果为真或假。"
 
 	-- Use Global Copy menu (per-spec and bulk-toggle "Copy..." button)
     L["CopyMenuButton"] = "复制..."

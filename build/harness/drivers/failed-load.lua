@@ -84,16 +84,21 @@ function hooks.afterLoad(ctx)
 				error("a step that fails")
 			end
 			-- The errors of these sessions are what they are about, so they are counted instead of printed.
-			local basePrint, raised = desktop.print, {}
+			local basePrint, raised, warnings = desktop.print, {}, 0
+			local warning = TRB.Localization["SettingsNotLoadedChatMessage"]
 			desktop.print = function(text)
 				if tostring(text):match("^EVENT ERROR") or tostring(text):match("^TIMER ERROR") then
 					raised[#raised + 1] = tostring(text)
+				elseif text == warning then
+					warnings = warnings + 1
 				end
 			end
 			session, form = session + 1, form == 1 and 5 or 1
 			TRB.Data.character.specId = (session - 1) % #classEntry.specs + 1
 			ctx.stubs.fireEvents("ADDON_LOADED", ctx.addonName)
 			ctx.stubs.fireEvents(LATER, ctx.addonName)
+			local loginWarnings = warnings
+			TRB.Options.OptionsFrame:Show()
 			desktop.print = basePrint
 			Settings[name] = base
 
@@ -101,6 +106,9 @@ function hooks.afterLoad(ctx)
 				print("    " .. raised[i]:sub(1, 400))
 			end
 			check(label .. "it is the only one", #raised == 1 and raised[1]:find("a step that fails", 1, true) ~= nil)
+			-- The login's line comes once per session of the client, which all of these share.
+			check(label .. "the first login says so", loginWarnings == (session == 1 and 1 or 0))
+			check(label .. "the options window says so and stays closed", warnings == loginWarnings + 1 and not TRB.Options.OptionsFrame:IsShown())
 			check(label .. "nothing else starts", not TRB.Details.addonData.loaded and not TRB.Details.addonData.optionsPanelStarted)
 			-- Once there are profiles, the next login takes every setting from them again.
 			local left = TRB.Flavor.GetSavedVariables() or {}

@@ -405,9 +405,16 @@ function TRB.Classes.SnapshotBuff:SetTickData(hasTicks, resourcePerTick, tickRat
 	self.tickRate = tickRate
 end
 
----Sets the maximum pause duration for this buff. Resets pauseElapsedTime when called.
+---Sets the maximum pause duration for this buff. Resets pauseElapsedTime when called, but a pause under way goes on.
 ---@param maxDuration number? # Maximum pause duration in seconds. Set to nil to disable pause functionality.
 function TRB.Classes.SnapshotBuff:SetPauseMaxDuration(maxDuration)
+	if self.isPaused then
+		if maxDuration ~= nil then
+			self.pauseMaxDuration = maxDuration
+			return
+		end
+		self:ExitPauseMode()
+	end
 	self.pauseMaxDuration = maxDuration
 	self.pauseElapsedTime = 0
 	self.pauseStartTime = nil
@@ -1342,6 +1349,7 @@ end
 ---@field public isActive boolean # For charge-based spells, mirrors the API's active recharge state.
 ---@field public charges integer
 ---@field public maxCharges integer
+---@field public isUnknown boolean? # Whether the client has no charges for the spell, as for one that isn't learned
 ---@field public castCount integer
 ---@field private isCustom boolean
 ---@field private retryForceTime number?
@@ -1675,6 +1683,7 @@ function TRB.Classes.SnapshotCooldown:Refresh(force, retryForce)
 			if spellCharges ~= nil then
 				self.charges = spellCharges.currentCharges
 				self.maxCharges = spellCharges.maxCharges
+				self.isUnknown = false
 				self.isActive = spellCharges["isActive"] == true
 				startTime = spellCharges.cooldownStartTime
 				duration = spellCharges.cooldownDuration
@@ -1684,6 +1693,7 @@ function TRB.Classes.SnapshotCooldown:Refresh(force, retryForce)
 					self.durationObject = nil
 				end
 			else
+				self.isUnknown = true
 				self.isActive = false
 				self.durationObject = nil
 				startTime = 0

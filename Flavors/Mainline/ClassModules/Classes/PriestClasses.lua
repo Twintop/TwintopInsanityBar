@@ -177,10 +177,11 @@ end
 ---@param values table[]
 ---@return table[]
 local function AddAngelicFeatherValues(values)
+	local varCategory = TRB.Functions.BarText.VariableCategory
 	for _, entry in ipairs({
 		{ variable = "$afTime", description = L["PriestBarTextVariable_afTime"], printInSettings = true, color = false },
-		{ variable = "$afCharges", description = L["PriestBarTextVariable_afCharges"], printInSettings = true, color = false },
-		{ variable = "$afMaxCharges", description = L["PriestBarTextVariable_afMaxCharges"], printInSettings = true, color = false },
+		{ variable = "$afCharges", description = L["PriestBarTextVariable_afCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$afMaxCharges", description = L["PriestBarTextVariable_afMaxCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 	}) do
 		values[#values + 1] = entry
 	end

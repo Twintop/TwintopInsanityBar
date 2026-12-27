@@ -289,7 +289,6 @@ local function DestructionBarTextValues()
 		{ variable = "$castingFragments", description = L["WarlockDestructionBarTextVariable_castingFragments"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$castingShards", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$castingSoulShards", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceTotal", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$soulShardsPlusCasting", description = L["WarlockDestructionBarTextVariable_soulShardsPlusCasting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$comboPointsPlusCasting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$infernalBoltTime", timer = "infernalBolt", description = L["WarlockDestructionBarTextVariable_infernalBoltTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },

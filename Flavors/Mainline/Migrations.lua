@@ -7958,12 +7958,24 @@ function TRB.Flavor.PortForwardSettings(settings)
 		end
 	end
 
+	---Whether a specialization has Color Indicators to add to. One that was never played gets its defaults later, in their own order.
+	---@param className string
+	---@param specName string
+	---@return boolean
+	local function HasIndicators(className, specName)
+		local class = TwintopInsanityBarSettings and TwintopInsanityBarSettings[className]
+		local spec = class and class[specName]
+		local shared = spec and spec.colors and spec.colors.shared
+		return shared ~= nil and shared.indicatorColors ~= nil and next(shared.indicatorColors) ~= nil
+	end
+	local hasDemonologyIndicators = HasIndicators("warlock", "demonology")
+
 	-- Backfill Warlock Demonology dominionOfArgusEnd indicator (Dominion of Argus ending-soon color).
 	-- Runs before defaults are merged in, so for users who already have a saved nodeOrder the new
 	-- entry must be inserted here (index-based merge would otherwise drop it). Top priority.
 	if TwintopInsanityBarSettings and TwintopInsanityBarSettings.warlock and TwintopInsanityBarSettings.warlock.demonology then
 		local spec = TwintopInsanityBarSettings.warlock.demonology
-		if spec.colors and spec.colors.shared and spec.colors.shared.indicatorColors
+		if hasDemonologyIndicators
 		and spec.colors.shared.indicatorColors.dominionOfArgusEnd == nil then
 			-- Mirror the user's existing Dominion of Argus indicator visibility (enabled state and
 			-- targeted bars/elements) so the ending-soon indicator shows where they configured it,
@@ -8006,7 +8018,7 @@ function TRB.Flavor.PortForwardSettings(settings)
 	-- indicator (no paired "active" sibling), so it gets default visibility. Bottom priority.
 	if TwintopInsanityBarSettings and TwintopInsanityBarSettings.warlock and TwintopInsanityBarSettings.warlock.demonology then
 		local spec = TwintopInsanityBarSettings.warlock.demonology
-		if spec.colors and spec.colors.shared and spec.colors.shared.indicatorColors
+		if hasDemonologyIndicators
 		and spec.colors.shared.indicatorColors.infernalBolt == nil then
 			spec.colors.shared.indicatorColors.infernalBolt = {
 				color = "FFFF00FF",
@@ -8036,7 +8048,7 @@ function TRB.Flavor.PortForwardSettings(settings)
 	-- indicator (no paired "active" sibling), so it gets default visibility. Bottom priority.
 	if TwintopInsanityBarSettings and TwintopInsanityBarSettings.warlock and TwintopInsanityBarSettings.warlock.demonology then
 		local spec = TwintopInsanityBarSettings.warlock.demonology
-		if spec.colors and spec.colors.shared and spec.colors.shared.indicatorColors
+		if hasDemonologyIndicators
 		and spec.colors.shared.indicatorColors.ruination == nil then
 			spec.colors.shared.indicatorColors.ruination = {
 				color = "FFBBFFAA",
@@ -8237,7 +8249,7 @@ function TRB.Flavor.PortForwardSettings(settings)
 	-- Add halazzisFury (Midnight S2 2pc) indicator at the bottom of the Feral priority list for existing users
 	if TwintopInsanityBarSettings and TwintopInsanityBarSettings.druid and TwintopInsanityBarSettings.druid.feral then
 		local spec = TwintopInsanityBarSettings.druid.feral
-		if spec.colors and spec.colors.shared and spec.colors.shared.indicatorColors
+		if HasIndicators("druid", "feral")
 		and spec.colors.shared.indicatorColors.halazzisFury == nil then
 			spec.colors.shared.indicatorColors.halazzisFury = {
 				color = "FF00FFFF",
@@ -8745,7 +8757,7 @@ function TRB.Flavor.PortForwardSettings(settings)
 	do
 		local demonology = TwintopInsanityBarSettings ~= nil and TwintopInsanityBarSettings.warlock ~= nil and TwintopInsanityBarSettings.warlock.demonology or nil
 		local shared = demonology ~= nil and demonology.colors ~= nil and demonology.colors.shared or nil
-		if shared ~= nil and type(shared.nodeOrder) == "table" then
+		if shared ~= nil and type(shared.nodeOrder) == "table" and #shared.nodeOrder > 0 then
 			local hasDemonicArt = false
 			local demonicCorePosition = nil
 			for x, v in ipairs(shared.nodeOrder) do

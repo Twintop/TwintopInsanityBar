@@ -69,6 +69,21 @@ function hooks.afterEvents(ctx)
 	check("A login with classes that were never played keeps a setting", TRB.Data.settings.core.dataRefreshRate, 7)
 	check("and gives every specialization its Health bar and texts", table.concat(bare, ", "), "")
 
+	local reordered = {}
+	for _, classEntry in pairs(TRB.Data.classRegistryByIds) do
+		local defaults = TRB.Options[classEntry.classModuleName].LoadDefaultSettings(true)[classEntry.className]
+		for _, specEntry in ipairs(classEntry.specs) do
+			for _, list in ipairs({ "nodeOrder", "gradientOrder" }) do
+				local loaded = Read(TRB.Data.settings, classEntry.className, specEntry.specName, "colors", "shared", list)
+				local default = Read(defaults, specEntry.specName, "colors", "shared", list)
+				if table.concat(loaded or {}, " ") ~= table.concat(default or {}, " ") then
+					reordered[#reordered + 1] = classEntry.className .. " " .. specEntry.specName .. " " .. list
+				end
+			end
+		end
+	end
+	check("and its Color Indicators in a new install's order", table.concat(reordered, ", "), "")
+
 	---@param save table
 	---@param ... string # Where the setting is that has to arrive
 	---@return any

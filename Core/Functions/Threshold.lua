@@ -1869,8 +1869,7 @@ end
 ---curve-evaluate. Such targets are restricted to the static color mode and have no over/under
 ---trigger. The flag is declared either on the registry BarTypeDefinition (custom bars like Bone
 ---Shield) or on the spec's GetSpecConfiguration block (secondary bars like Soul Fragments / Fire
----Blast). A target key may be a sub-target like "secondary:soulFragments"; the flag lives on the
----base bar.
+---Blast). A sub-target such as "defensives:ignorePainAbsorb" can carry the flag on its own nodeColors entry.
 ---@param barTarget string
 ---@param classId integer?
 ---@param specId integer?
@@ -1879,10 +1878,17 @@ function TRB.Functions.Threshold:BarTargetUsesSecretValue(barTarget, classId, sp
 	if barTarget == nil then
 		return false
 	end
-	local baseKey = ParseBarTarget(barTarget)
+	local baseKey, nodeKey = ParseBarTarget(barTarget)
 	local barTypeDef = GetBarTypeDefinition(baseKey)
-	if barTypeDef ~= nil and barTypeDef.usesSecretValue == true then
-		return true
+	if barTypeDef ~= nil then
+		if barTypeDef.usesSecretValue == true then
+			return true
+		end
+		for _, nodeEntry in ipairs(nodeKey and barTypeDef.nodeColors or {}) do
+			if nodeEntry.key == nodeKey and nodeEntry.usesSecretValue == true then
+				return true
+			end
+		end
 	end
 	local config = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	if config ~= nil and config[baseKey] ~= nil and config[baseKey].usesSecretValue == true then
@@ -3317,6 +3323,7 @@ end
 ---@field public dictionary table<string, table>
 ---@field public sharedHidesNoTarget boolean
 ---@field public showsOutOfRange boolean?
+---@field public ownOutOfRange boolean? # Whether a line's own Out of Range choice counts while the shared one is off
 ---@field public lineWidth number
 ---@field public overlapBorder boolean?
 ---@field public desaturated boolean?
@@ -3357,6 +3364,7 @@ function TRB.Functions.Threshold:BeginDisplayPass(settings)
 		pass.dictionary = thresholds.thresholdDictionary
 		pass.sharedHidesNoTarget = SharedHidesWithoutTarget(thresholds.behavior, inCombat)
 		pass.showsOutOfRange = inCombat and self:ShouldShowOutOfRangeThresholds(settings)
+		pass.ownOutOfRange = inCombat and colors.threshold.outOfRange ~= nil
 		pass.lineWidth = thresholds.properties.width
 		pass.overlapBorder = thresholds.properties.overlapBorder
 		pass.desaturated = thresholds.icons.desaturated
@@ -3449,6 +3457,29 @@ local function BuildLinePlan(cache, pass, dictEntry, thresholdOverrides)
 		end
 	end
 	return plan
+end
+
+---Readies a line that a class places and colors itself: gives it its own width, and reads what decides whether it shows.
+---@param spell TRB.Classes.SpellThreshold
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@return boolean # Whether the rule for having no target lets the line show
+---@return boolean # Whether it is in Static color mode
+---@return string? # The color it always has there
+function TRB.Functions.Threshold:PrepareClassLine(spell, settings)
+	local pass, key = self:BeginDisplayPass(settings), spell.settingKey
+	local dictEntry, cache = pass.dictionary[key], GetThresholdCache(key)
+	local plan = cache.plan
+	if plan == nil or plan.epoch ~= pass.epoch or plan.dictEntry ~= dictEntry or plan.overrides ~= dictEntry then
+		plan = BuildLinePlan(cache, pass, dictEntry, dictEntry)
+	end
+	cache.lineThickness = plan.lineWidth or pass.lineWidth
+	if plan.hasOverlapBorder then
+		cache.overlapBorder = plan.overlapBorder
+	else
+		cache.overlapBorder = pass.overlapBorder
+	end
+	local isHidden = HidesInNoTargetMode(plan.noTarget, pass.inCombat, pass.sharedHidesNoTarget) and spell:HasNoValidTarget()
+	return not isHidden, plan.isStatic, plan.staticColor
 end
 
 ---What a custom line's last draw read. While all of it holds, the line is left alone.
@@ -3818,6 +3849,21 @@ function TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
 	)
 end
 
+---Whether any line has its own Out of Range color or hides out of range, which counts with the shared color off too.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@return boolean
+function TRB.Functions.Threshold:HasOwnOutOfRangeLine(settings)
+	if settings.colors.threshold.outOfRange == nil or settings.thresholds == nil then
+		return false
+	end
+	for _, dictEntry in pairs(settings.thresholds.thresholdDictionary or {}) do
+		if dictEntry.colors ~= nil and GetOorMode(dictEntry.colors.outOfRange) ~= "shared" then
+			return true
+		end
+	end
+	return false
+end
+
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@return boolean
 function TRB.Functions.Threshold:ShouldShowUnusableThresholds(settings)
@@ -3960,7 +4006,8 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 	local isStatic = colors ~= nil and colors.colorMode == "static"
 
 	-- Check if we're out of range
-	if TRB.Data.character.inCombat and TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) then
+	if TRB.Data.character.inCombat and (TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
+		or (settings.colors.threshold.outOfRange ~= nil and colors ~= nil and GetOorMode(colors.outOfRange) ~= "shared")) then
 		local shared = settings.colors.threshold.outOfRange
 		if outOfRange and not shared.show then
 			-- The plain draw hides the line, or shows it in its own color with its own Hide and icon choices.
@@ -4202,7 +4249,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		local oorMode = plan.oorMode
 		local outOfRangeOverride = plan.oorOverride
 
-		if pass.showsOutOfRange then
+		if pass.showsOutOfRange or (pass.ownOutOfRange and oorMode ~= "shared") then
 			if oorMode == "hidden" then
 				if outOfRange and threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
@@ -4233,7 +4280,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		
 		-- Check if the threshold is unusable 
 		if frameLevel == frameLevels.thresholdUnusable then
-			if not TRB.Functions.Threshold:ShouldShowUnusableThresholds(settings) then
+			if plan.unusableColor == nil and not TRB.Functions.Threshold:ShouldShowUnusableThresholds(settings) then
 				if threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
 				end

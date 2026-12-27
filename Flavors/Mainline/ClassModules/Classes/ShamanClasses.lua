@@ -599,7 +599,7 @@ TRB.Templates.Classes:DefineClass("shaman", {
 				colorLabel = L["ShamanIndicatorTempestColor"],
 			},
 		},
-		castingLabel = false,
+		castingLabel = "",
 		barTextValues = EnhancementBarTextValues,
 		tickProfiles = EnhancementTickProfiles,
 		secondary = {

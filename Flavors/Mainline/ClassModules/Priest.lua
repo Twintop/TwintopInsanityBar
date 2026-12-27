@@ -658,7 +658,11 @@ function runtime.OnSpellCastSucceeded(spellId)
 	end
 end
 
+-- Whether Voidform was up when Shadow last looked. Its text can see the end first and take the buff down.
+local wasVoidformUp = false
+
 function TRB.Functions.Class:ResetProcsOnDeath()
+	wasVoidformUp = false
 	local tracker = ActiveTracker()
 	if tracker == nil then
 		return
@@ -1631,7 +1635,11 @@ end
 ---@param currentTime number
 local function RefreshVoidform(currentTime)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	if HasRunOut(shadowBuffs.voidform, currentTime) then
+	shadowBuffs.voidform:GetRemainingTime(currentTime)
+	local hasRunOut = wasVoidformUp and not shadowBuffs.voidform.isActive
+	wasVoidformUp = shadowBuffs.voidform.isActive
+	if hasRunOut then
+		TRB.Data.lookupDirty = true
 		if runtime.talents:IsTalentActive(spells.crushingVoid) then
 			AddVoidVolleyCharges(spells.voidVolley.attributes.crushingVoidCharges)
 		else
@@ -1649,6 +1657,7 @@ function shadow.OnSpecLoaded(spells)
 	-- Setting the limit would hold one that has run out in another specialization or behind a loading screen.
 	RefreshVoidform(currentTime)
 	SetPauseLimit(shadowBuffs.voidform, spells.sustainedPotency)
+	wasVoidformUp = shadowBuffs.voidform.isActive
 end
 
 ---What a Halo gives. Manifested Power's Mind Flay: Insanity isn't here, since it arrives as a count event of its own.
@@ -1672,6 +1681,7 @@ end
 ---@param currentTime number
 local function CastVoidform(spells, currentTime)
 	StartEmpowerment(shadowBuffs, "voidform", spells.voidform.duration, spells.sustainedPotency, currentTime)
+	wasVoidformUp = true
 	shadowBuffs.voidform.attributes.swmCasts = 0
 	AddVoidVolleyCharges(spells.voidVolley.attributes.voidformCharges)
 	CreateHalos(spells, currentTime, ApplyShadowHalo)

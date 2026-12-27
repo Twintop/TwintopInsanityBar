@@ -715,7 +715,15 @@ function TRB.Functions.OptionsUi.CustomThresholds:GenerateCustomThresholdsPanel(
 				return TRB.Functions.Bar:GetBarTargetSection(target.barKey, classId, specId)
 			end, function(menu, target)
 				menu:CreateRadio(target.label, function(value) return value == (line.barTarget or "primary") end, function(value)
+					local wasStaticOnly = IsTargetStaticColorOnly(line.barTarget)
 					line.barTarget = value
+					local isStaticOnly = IsTargetStaticColorOnly(value)
+					if isStaticOnly and not wasStaticOnly then
+						line.freeColorMode = dictColors.colorMode or "dynamic"
+					elseif wasStaticOnly and not isStaticOnly then
+						dictColors.colorMode = line.freeColorMode or "dynamic"
+						line.freeColorMode = nil
+					end
 					local newMin, newMax = GetBarTargetRange(GetCurrentSpec() or spec, value, classId, specId)
 					local newDecimals = GetBarTargetDecimals(GetCurrentSpec() or spec, value, classId, specId)
 					-- Percent targets are absolute-only: fold an offset back to absolute first.
@@ -965,7 +973,9 @@ function TRB.Functions.OptionsUi.CustomThresholds:GenerateCustomThresholdsPanel(
 		local _, _, _, dictIcon = GetSelectedDictEntrySections()
 		if dictIcon == nil then return end
 		dictIcon.show = self:GetChecked()
-		TRB.Functions.OptionsUi.Primitives:ToggleCheckboxEnabled(iconDesaturateCheckbox, dictIcon.show ~= false)
+		local line = GetSelectedLine()
+		local staticColorOnly = line ~= nil and IsTargetStaticColorOnly(line.barTarget)
+		TRB.Functions.OptionsUi.Primitives:ToggleCheckboxEnabled(iconDesaturateCheckbox, dictIcon.show ~= false and not staticColorOnly)
 		RefreshRuntime()
 	end)
 	iconDesaturateCheckbox:SetScript("OnClick", function(self)

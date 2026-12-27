@@ -219,6 +219,8 @@ function TRB.Functions.Class:OnPlayerUnitAura()
 	if rage >= shieldSlamRage * 1.4 then
 		buff:InitializeCustom(spells.violentOutburst.duration, GetTime())
 		TRB.Data.lookupDirty = true
+		-- The bar text can have seen the last one run out before the bar did.
+		AudioCues:ResetLatch(snapshotData, "violentOutburst")
 		AudioCues:FireOnEvent(TRB.Data.settings.warrior.protection, snapshotData, "violentOutburst")
 	end
 end

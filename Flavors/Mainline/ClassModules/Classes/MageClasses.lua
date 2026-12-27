@@ -131,8 +131,9 @@ local function ArcaneTickProfiles()
 	}
 end
 
--- Key the Midnight Season 2 Arcane set is registered under at the bottom of this file.
+-- Keys the sets are registered under at the bottom of this file.
 local arcaneMidnightSeason2SetKey = "mage_arcane_midnightSeason2"
+local midnightSeason1SetKey = "mage_midnightSeason1"
 
 ---Gets built-in castbar tick modifiers for Arcane (talent/set/buff-conditional bonus ticks), keyed by
 ---channel spell id. Fresh tables each call.
@@ -357,10 +358,11 @@ end
 ---Frost's own bar text values.
 ---@return table[]
 local function FrostBarTextValues()
+	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
 		-- Stack count exists only on the Cooldown Manager's item for Shatter; the max is spell data.
-		{ variable = "$shatterStacks", description = L["MageFrostBarTextVariable_shatterStacks"], printInSettings = true, color = false, secret = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-		{ variable = "$shatterStacksMax", description = L["MageFrostBarTextVariable_shatterStacksMax"], printInSettings = true, color = false },
+		{ variable = "$shatterStacks", description = L["MageFrostBarTextVariable_shatterStacks"], printInSettings = true, color = false, secret = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, category = varCategory.RESOURCES },
+		{ variable = "$shatterStacksMax", description = L["MageFrostBarTextVariable_shatterStacksMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		-- Tracked in Lua off SPELL_UPDATE_USES, so these stay plain numbers rather than secrets.
 		{ variable = "$fingersOfFrostStacks", description = L["MageFrostBarTextVariable_fingersOfFrostStacks"], printInSettings = true, color = false, stacks = "fingersOfFrost" },
 		{ variable = "$fingersOfFrostStacksMax", description = L["MageFrostBarTextVariable_fingersOfFrostStacksMax"], printInSettings = true, color = false },
@@ -391,6 +393,14 @@ TRB.Data.itemSetRegistry[arcaneMidnightSeason2SetKey] = {
 	chestId = 271567,
 	handId = 271565,
 	legId = 271563,
+}
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[midnightSeason1SetKey] = {
+	headId = 250060,
+	shoulderId = 250058,
+	chestId = 250063,
+	handId = 250061,
+	legId = 250059,
 }
 
 ---@type TRB.Classes.AudioCueCounterSource
@@ -476,8 +486,8 @@ local frostfireEmpowermentCue = {
 	tooltip = L["MageAudioCheckboxFrostfireEmpowermentTooltip"],
 }
 
--- Flash Freeze, Everlasting Frost, and Crystalline Refraction grant charges of their own.
-local fingersOfFrostGate = { "fingersOfFrost", "flashFreeze", "everlastingFrost", "crystallineRefraction" }
+-- Flash Freeze, Everlasting Frost, Crystalline Refraction, and two pieces of the Season 1 set grant charges of their own.
+local fingersOfFrostGate = { "fingersOfFrost", "flashFreeze", "everlastingFrost", "crystallineRefraction", { setBonus = midnightSeason1SetKey, pieces = 2 } }
 
 ---@type TRB.Templates.SpecIndicator
 local frostfireEmpowermentIndicator = {

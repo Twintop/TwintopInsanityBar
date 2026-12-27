@@ -1,6 +1,9 @@
 local _, TRB = ...
 local L = TRB.Localization
 
+-- Key the Midnight Season 2 set is registered under at the bottom of this file.
+local midnightSeason2SetKey = "evoker_midnightSeason2"
+
 -- Evoker (Mainline): Mana and Essence, with a Dragonrage bar for Devastation and an Ebon Might bar for Augmentation.
 
 ---@class TRB.Classes.Mainline.Evoker.DevastationSpells : TRB.Classes.SpecializationSpellsBase
@@ -155,6 +158,7 @@ end
 ---@field public ebonMight TRB.Classes.SpellBase
 ---@field public essenceBurst TRB.Classes.SpellBase
 ---@field public anachronism TRB.Classes.SpellBase
+---@field public divertedPower TRB.Classes.SpellBase
 
 ---Adds the Augmentation abilities to a new spell set.
 ---@param spells TRB.Classes.Mainline.Evoker.AugmentationSpells
@@ -174,6 +178,11 @@ local function FillAugmentationSpells(spells)
         id = 407869,
         isTalent = true
     })
+    -- Scalecommander: Bombardments can grant Essence Burst.
+    spells.divertedPower = TRB.Classes.SpellBase:New({
+        id = 441219,
+        isTalent = true
+    })
 
     spells.ebonMight = TRB.Classes.SpellBase:New({
         id = 395296,
@@ -190,7 +199,7 @@ local function AugmentationBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
 		{ variable = "$essenceRegenTime", description = L["EvokerAugmentationBarTextVariable_essenceRegenTime"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$ebonMightTime", timer = "ebonMight", description = L["EvokerAugmentationBarTextVariable_ebonMightTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED, category = varCategory.RESOURCES },
+		{ variable = "$ebonMightTime", timer = "ebonMight", description = L["EvokerAugmentationBarTextVariable_ebonMightTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		-- The button glow says the proc is up but carries no numbers; these render "??".
 		{ variable = "$essenceBurstTime", timer = "essenceBurst", description = L["EvokerAugmentationBarTextVariable_essenceBurstTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
 		{ variable = "$essenceBurstStacks", stacks = "essenceBurst", description = L["EvokerAugmentationBarTextVariable_essenceBurstStacks"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
@@ -353,7 +362,7 @@ TRB.Templates.Classes:DefineClass("evoker", {
 			{
 				key = "essenceBurst",
 				buff = "essenceBurst",
-				gate = { "essenceBurst", "sparkOfInsight", "essenceWell" },
+				gate = { "essenceBurst", "sparkOfInsight", "essenceWell", { setBonus = midnightSeason2SetKey, pieces = 4 } },
 				color = "FFFCE58E",
 				targets = { manaBar = { border = true } },
 				label = L["EvokerEssenceBurst"],
@@ -387,7 +396,7 @@ TRB.Templates.Classes:DefineClass("evoker", {
 			{
 				key = "essenceBurst",
 				buff = "essenceBurst",
-				gate = { "essenceBurst", "anachronism" },
+				gate = { "essenceBurst", "anachronism", "divertedPower" },
 				color = "FFFCE58E",
 				targets = { manaBar = { border = true } },
 				label = L["EvokerEssenceBurst"],
@@ -414,3 +423,14 @@ TRB.Templates.Classes:DefineClass("evoker", {
 })
 
 TRB.Classes.SpecDescriptor:DeclareForClass("evoker", { empowerCastbar = true })
+
+-- Class sets whose bonuses the addon reacts to; Functions\Item.lua counts the equipped pieces of each.
+TRB.Data.itemSetRegistry = TRB.Data.itemSetRegistry or {}
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[midnightSeason2SetKey] = {
+	headId = 271501,
+	shoulderId = 271499,
+	chestId = 271504,
+	handId = 271502,
+	legId = 271500,
+}

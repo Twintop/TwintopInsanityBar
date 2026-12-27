@@ -171,13 +171,21 @@ local function FireTempestCues(pass)
 	AudioCues:FireValueGroup(pass.specSettings, pass.snapshotData, "tempestStacks", tempest.stacks or 1, tempestCues)
 end
 
+local TEMPEST_TIME_VARIABLES = { "$tempestTime" }
+
+---Whether Tempest's time left is known.
+---@return boolean
+local function HasTempestTime()
+	return tempest.isActive and (tempest.remaining ~= nil or tempest.remainingText ~= nil)
+end
+
 for _, spec in ipairs({ elemental, enhancement }) do
 	spec.events = { "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" }
 	spec.OnEvent = OnOverrideUpdated
-	spec.HasClassTimers = function() return tempest.isActive end
+	spec.HasClassTimers = function() return HasTempestTime() and BarText:IsAnyInUse(TRB.Data.activeVariables, TEMPEST_TIME_VARIABLES) end
 	spec.validVariables["$tempestStacks"] = function() return (tempest.stacks or 0) > 0 end
 	spec.validVariables["$tempestStacksMax"] = true
-	spec.validVariables["$tempestTime"] = function() return tempest.isActive and (tempest.remaining ~= nil or tempest.remainingText ~= nil) end
+	spec.validVariables["$tempestTime"] = HasTempestTime
 end
 
 

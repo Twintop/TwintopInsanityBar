@@ -88,10 +88,13 @@ local setPieceSlotIds = {
 -- changes; reads are a table lookup and never touch the inventory. Module-local rather than on
 -- TRB.Data.character because that table is swapped out wholesale whenever a spec cache is loaded.
 local setPieceCounts = {}
+-- Bumped on every recount, so whoever keeps an answer built from the counts knows when to ask again.
+local setPieceGeneration = 0
 
 ---Recomputes equipped piece counts for every registered class set. Only called on a gear change.
 local function RefreshSetPieceCounts()
 	wipe(setPieceCounts)
+	setPieceGeneration = setPieceGeneration + 1
 	local registry = TRB.Data.itemSetRegistry
 	if registry == nil then
 		return
@@ -132,4 +135,10 @@ end
 ---@return boolean
 function TRB.Functions.Item:HasSetBonus(setKey, pieces)
 	return self:GetEquippedSetPieceCount(setKey) >= (pieces or 2)
+end
+
+---A number that changes whenever the equipped pieces are counted again.
+---@return integer
+function TRB.Functions.Item:GetSetPieceGeneration()
+	return setPieceGeneration
 end

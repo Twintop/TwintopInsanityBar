@@ -69,6 +69,12 @@ function havoc.InitializeCache(_, spells)
 	end
 end
 
+---Reads whether Abyssal Gaze is in Eye Beam's place, which a loading screen doesn't announce again.
+---@param spells TRB.Classes.Mainline.DemonHunter.HavocSpells
+function havoc.OnSpecLoaded(spells)
+	TRB.Data.snapshotData.attributes.eyeBeamOverride = C_Spell.GetOverrideSpell(spells.eyeBeam.id) == spells.abyssalGaze.id
+end
+
 havoc.events = { "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" }
 
 ---@param _ string
@@ -122,7 +128,7 @@ function havoc.OnSpellCast(event, spellId)
 	end
 	if runtime.talents:IsTalentActive(spells.demonic) then
 		local metamorphosis = GetMetamorphosis()
-		if isAbyssalGaze and not metamorphosis.isActive then
+		if not metamorphosis.isActive then
 			snapshotData.attributes.shatteredDestinyFury = 0
 		end
 		local channelTime = (casting.endTime or 0) - (casting.startTime or 0)
@@ -403,12 +409,12 @@ function devourer.UpdateClassSnapshot(currentTime)
 	end
 end
 
----Any channel is taken for Void Ray, and Consume shows the Fury it generates.
+---Void Ray shows its channel, and Consume the Fury it generates.
 ---@param event trbSpellCastType
 ---@param spellId integer
 function devourer.OnSpellCast(event, spellId)
 	local spells, casting = GetDevourerSpells(), TRB.Data.snapshotData.casting
-	if event == "UNIT_SPELLCAST_CHANNEL_START" and casting.spellId ~= spells.voidRay.id then
+	if event == "UNIT_SPELLCAST_CHANNEL_START" and spellId == spells.voidRay.id and casting.spellId ~= spellId then
 		SnapshotChannel(spells.voidRay)
 	elseif event == "UNIT_SPELLCAST_START" and spellId == spells.consume.id then
 		local fury = spells.consume.resource
@@ -466,15 +472,16 @@ local function PaintCollapsingStarLine(pass, node, max)
 
 	local isUsable = pass.conditions.collapsingStarReady
 	local colorKey = isUsable and "over" or "under"
-	local colorMode = Threshold:GetColorMode(dictEntry.colors[colorKey])
-	if colorMode == "hidden" then
+	local isShown, isStatic, staticColor = Threshold:PrepareClassLine(spell, settings)
+	local colorMode = isStatic and "shared" or Threshold:GetColorMode(dictEntry.colors[colorKey])
+	if not isShown or colorMode == "hidden" then
 		Threshold:Hide(spell.settingKey, line)
 		return
 	end
 	local colors = colorMode == "override" and dictEntry.colors or settings.colors.threshold
 	line:SetFrameLevel(isUsable and frameLevels.thresholdOver or frameLevels.thresholdUnder)
 	Threshold:Show(spell.settingKey, line)
-	Color:SetThresholdColor(line, colors[colorKey].color, true)
+	Color:SetThresholdColor(line, staticColor or colors[colorKey].color, true)
 	Threshold:RepositionThreshold(settings, spell.settingKey, line, true, node:GetFrame(), GetCollapsingStarCost(spells), max)
 end
 

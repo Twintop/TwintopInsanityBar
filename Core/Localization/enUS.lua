@@ -2184,7 +2184,6 @@ L["EvokerPreservationBarTextVariable_essenceBurstStacks"] = "Number of Essence B
 L["EvokerAugmentationBarTextVariable_essenceBurstTime"] = "Time remaining on your Essence Burst buff. When used for Boolean logic, it is TRUE or FALSE due to the underlying values being secret in nature."
 L["EvokerAugmentationBarTextVariable_essenceBurstStacks"] = "Number of Essence Burst charges currently available. When used for Boolean logic, it is TRUE or FALSE due to the underlying values being secret in nature."
 L["PaladinBarTextVariable_divinePurposeStacks"] = "Number of Divine Purpose stacks currently available. When used for Boolean logic, it is TRUE or FALSE due to the underlying values being secret in nature."
-L["PaladinBarTextVariable_divinePurposeTime"] = "Time remaining on your Divine Purpose buff. When used for Boolean logic, it is TRUE or FALSE due to the underlying values being secret in nature."
 
 -- Use Global Copy menu (per-spec and bulk-toggle "Copy..." button)
 L["CopyMenuButton"] = "Copy..."
@@ -4142,3 +4141,5 @@ L["TemplateColorPickerCastingResource"] = "%s spent by the current cast"
 L["TemplateIndicatorStealth"] = "Stealth"
 L["TemplateIndicatorStealthTooltip"] = "Changes to this color when you are stealthed."
 L["TemplateIndicatorStealthColor"] = "Stealthed"
+L["PaladinBarTextVariable_divinePurposeTime"] = "Time remaining on your Divine Purpose buff"
+L["SettingsNotLoadedChatMessage"] = "|cFFFF0000Twintop's Resource Bar did not load:|r an error stopped it from loading your settings. Your saved settings are kept. Please report the error."

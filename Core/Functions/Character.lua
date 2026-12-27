@@ -921,6 +921,7 @@ end
 ---@return boolean
 local function LinesReadRange(settings)
 	return TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings) or TRB.Functions.Threshold:HidesAnyLineWithoutTarget(settings)
+		or TRB.Functions.Threshold:HasOwnOutOfRangeLine(settings)
 end
 
 ---Whether a spec needs range checks: its threshold lines read range, or a threshold Color Indicator does.
@@ -2364,6 +2365,8 @@ function TRB.Functions.Character:EventRegistration()
 				-- for an unrelated power type don't trigger unnecessary updates.
 				TRB.Data.resource2Token = nil
 			end
+		else
+			TRB.Data.resource2Token = nil
 		end
 		TRB.Functions.Character:UpdateResourceValues()
 		TRB.Functions.Character:UpdateHealthValues()

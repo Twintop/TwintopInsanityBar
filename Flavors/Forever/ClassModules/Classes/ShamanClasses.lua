@@ -35,9 +35,10 @@ end
 ---The shield bar text values, appended to the mana archetype's.
 ---@return table[]
 local function BarTextValues()
+	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
-		{ variable = "$shieldOrbs", description = L["ForeverShamanBarTextVariable_shieldOrbs"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$shieldOrbsMax", description = L["ForeverShamanBarTextVariable_shieldOrbsMax"], printInSettings = true, color = false, logicType = "number" },
+		{ variable = "$shieldOrbs", description = L["ForeverShamanBarTextVariable_shieldOrbs"], printInSettings = true, color = false, logicType = "number", booleanCheck = true, category = varCategory.RESOURCES },
+		{ variable = "$shieldOrbsMax", description = L["ForeverShamanBarTextVariable_shieldOrbsMax"], printInSettings = true, color = false, logicType = "number", category = varCategory.RESOURCES },
 		{ variable = "$shieldTime", description = L["ForeverShamanBarTextVariable_shieldTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
 	}
 end
