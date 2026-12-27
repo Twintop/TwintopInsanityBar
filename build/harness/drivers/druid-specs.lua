@@ -703,6 +703,47 @@ function hooks.afterEvents(ctx)
 	Tick(3)
 	same("and it ends", Met("incarnation", "incarnationEnd"), "")
 
+	-- What Reforestation grants comes with the form, and without a cast.
+	local granted, lengthened = spells.reforestation.duration, spells.potentEnchantments.attributes.durationMod
+	world.lacks = { [spells.potentEnchantments.id] = true }
+	Shift(TREE)
+	same("Reforestation's Incarnation shows", Met("incarnation"), "incarnation")
+	same("for its own time", math.floor(Remaining("incarnationTreeOfLife") + 0.1), granted)
+	Tick(4)
+	Shift(nil)
+	Tick(1)
+	Shift(TREE)
+	check("and taking the form again doesn't start it over", Remaining("incarnationTreeOfLife") < granted - 5, Remaining("incarnationTreeOfLife"))
+	Tick(granted)
+	same("so it ends", Met("incarnation"), "")
+	stubs.fireEventWith("UPDATE_SHAPESHIFT_FORM")
+	Tick()
+	same("also while the form stays", Met("incarnation"), "")
+	Shift(nil)
+	world.lacks = {}
+	Shift(TREE)
+	same("Potent Enchantments lengthens it", math.floor(Remaining("incarnationTreeOfLife") + 0.1), granted + lengthened)
+	Tick(granted + lengthened)
+	Shift(nil)
+	-- The form can come before its cast is reported.
+	Shift(TREE)
+	Cast(spells.incarnationTreeOfLife.castId)
+	same("A cast has its whole time", math.floor(Remaining("incarnationTreeOfLife") + 0.1), spells.incarnationTreeOfLife.duration)
+	Tick(spells.incarnationTreeOfLife.duration)
+	Shift(nil)
+	world.lacks = { [spells.reforestation.id] = true }
+	Shift(TREE)
+	same("Without Reforestation, the form grants nothing", Met("incarnation"), "")
+	Shift(nil)
+	world.lacks = {}
+	world.formId = TREE
+	Switch(GUARDIAN, TREE)
+	Switch(RESTORATION, TREE)
+	stubs.fireEventWith("UPDATE_SHAPESHIFT_FORM")
+	Tick()
+	same("Nor does one that was already there", Met("incarnation"), "")
+	Shift(nil)
+
 	-- Guardian.
 	Switch(GUARDIAN, BEAR)
 	same("Guardian's $resource is Mana in Moonkin Form", Resources(), "$energy $rage $mana $mana")

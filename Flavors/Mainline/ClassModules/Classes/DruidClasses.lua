@@ -615,6 +615,7 @@ end
 ---@field public lifebloom TRB.Classes.SpellBase
 ---@field public incarnationTreeOfLife TRB.Classes.SpellBase
 ---@field public reforestation TRB.Classes.SpellBase
+---@field public potentEnchantments TRB.Classes.SpellBase
 ---@field public clearcasting TRB.Classes.SpellBase
 ---@field public omenOfClarity TRB.Classes.SpellBase
 
@@ -652,7 +653,14 @@ local function FillRestorationSpells(spells)
     -- Every few Swiftmends grant Incarnation: Tree of Life.
     spells.reforestation = TRB.Classes.SpellBase:New({
         id = 392356,
-        isTalent = true
+        isTalent = true,
+        duration = 10
+    })
+    -- Lengthens what Reforestation grants.
+    spells.potentEnchantments = TRB.Classes.SpellBase:New({
+        id = 429420,
+        isTalent = true,
+        durationMod = 6
     })
     spells.clearcasting = TRB.Classes.SpellBase:New({
         id = 16870
