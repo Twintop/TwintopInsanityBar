@@ -4,40 +4,59 @@ local _, TRB = ...
 -- first. Titles name the Live, Forever, Classic, and TBC releases; the tab keeps only the running flavor's.
 TRB.Details.coreNewsContent = [====[
 
-# Live 12.1.7.2-release / Forever 1.60.1.24-release / Classic 1.15.9.9-release / TBC 2.5.6.7-release (2026-12-02)
+# Live 12.1.7.2-release / Forever 1.60.1.24-release / Classic 1.15.9.9-release / TBC 2.5.6.7-release (2026-12-27)
 ## General
 
-- [#1057](#1057) Improve threshold line update performance, primarily for specializations with many lines.
-- [#1058](#1058) Improve threshold line update performance, primarily with When Threshold Icons Overlap set to Stagger into rows or Show highest priority only.
-- [#1059](#1059) Improve threshold line update performance, primarily for lines that aren't changing.
-- [#1060](#1060) Improve bar text update performance, primarily for text on hidden bars.
-- [#1061](#1061) Improve Color Indicator update performance while no indicator is changing.
-- [#1063](#1063) Improve bar text update performance for text on showing bars.
-- [#1065](#1065) Improve resource bar update performance while no Border Glow is active.
 - [#1083](#1083) Update LibEditMode to version 20.
-- [#1087](#1087) Improve bar text update performance, primarily in combat for text whose values aren't changing.
-- [#1088](#1088) Improve bar text update performance, primarily while no cast bar, Timer Bar, pet, or totem is active.
-- [#1089](#1089) Improve threshold line update performance, primarily for lines that are hidden or turned off.
-- [#1090](#1090) Improve bar update performance, primarily for bars whose colors aren't changing.
-- [#1091](#1091) Improve bar update performance, primarily for segmented bars and for bars with an Overcap color.
-- [#1092](#1092) Improve threshold line update performance, primarily for custom threshold lines.
-- [#1093](#1093) Improve cast bar update performance, primarily for the player and pet cast bars.
-- [#1094](#1094) Improve bar text update performance, primarily each time your resource changes.
-- [#1095](#1095) Improve overall update performance, primarily while nothing is changing.
-- [#1096](#1096) Improve bar update performance, primarily for bars of points, charges, stacks, or runes that aren't changing.
-- [#1097](#1097) Improve threshold line update performance, primarily for lines whose ability is on cooldown.
-- [#1098](#1098) Improve threshold line update performance, primarily with Hide while on cooldown enabled.
-- [#1099](#1099) Improve Color Indicator update performance, primarily for specializations with several bars.
-- [#1100](#1100) Improve threshold line update performance, primarily for custom threshold lines on bars of charges, stacks, and timers.
-- [#1101](#1101) Improve bar visibility update performance, primarily when a cast starts or ends.
-- [#1102](#1102) Improve buff tracking update performance, primarily for buffs that aren't active.
-- [#1103](#1103) Improve bar visibility update performance, primarily while bars fade out.
 - [#1115](#1115) Fix saved settings being replaced with the defaults on logout after an error stopped them from loading.
 
 ## Edit Mode
 
 - [#1083](#1083) Bars dragged in Edit Mode follow Edit Mode's own Snap setting.
 - [#1083](#1083) Remove Snap to Grid and Snap to Frames from each bar's Edit Mode settings.
+
+## Performance
+
+Faster updates in each of these cases.
+
+### General
+
+- [#1095](#1095) Every update while nothing is changing.
+- [#1102](#1102) Tracking of buffs that aren't active.
+
+### Bar Text
+
+- [#1060](#1060) Text on hidden bars.
+- [#1063](#1063) Text on showing bars.
+- [#1087](#1087) In combat, text whose values aren't changing.
+- [#1088](#1088) All text while no cast bar, Timer Bar, pet, or totem is active.
+- [#1094](#1094) All text each time your resource changes.
+
+### Bars
+
+- [#1065](#1065) Resource bars while no Border Glow is active.
+- [#1090](#1090) Bars whose colors aren't changing.
+- [#1091](#1091) Segmented bars and bars with an Overcap color.
+- [#1093](#1093) The player and pet cast bars.
+- [#1096](#1096) Bars of points, charges, stacks, or runes that aren't changing.
+- [#1101](#1101) Bar visibility when a cast starts or ends.
+- [#1103](#1103) Bar visibility while bars fade out.
+
+### Color Indicators
+
+- [#1061](#1061) While no indicator is changing.
+- [#1099](#1099) Specializations with several bars.
+
+### Threshold Lines
+
+- [#1057](#1057) Specializations with many lines.
+- [#1058](#1058) Icons with When Threshold Icons Overlap set to Stagger into rows or Show highest priority only.
+- [#1059](#1059) Lines that aren't changing.
+- [#1089](#1089) Lines that are hidden or turned off.
+- [#1092](#1092) Custom threshold lines.
+- [#1097](#1097) Lines whose ability is on cooldown.
+- [#1098](#1098) Lines with Hide while on cooldown enabled.
+- [#1100](#1100) Custom threshold lines on bars of charges, stacks, and timers.
 
 ## Thresholds
 

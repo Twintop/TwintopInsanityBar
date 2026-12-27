@@ -18,9 +18,9 @@
 ## Title-zhTW: Twintop 的資源欄
 ## Author: Twintop
 ## X-AuthorServer: Frostmourne-US/OCE
-## Version: 12.1.7.1
+## Version: 12.1.7.2
 ## X-ReleaseType: release
-## X-ReleaseDate: 2026-12-02
+## X-ReleaseDate: 2026-12-27
 ## SavedVariables: TwintopInsanityBarSettings
 ## IconTexture: Interface\AddOns\TwintopInsanityBar\Images\Icon.blp
 ## DefaultState: enabled
