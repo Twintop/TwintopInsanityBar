@@ -1456,6 +1456,29 @@ function TRB.Functions.Settings:LoadDefaultPetCastBarTextSettings()
 	return self:LoadDefaultTargetFocusCastBarTextSettings("PetCastBar", L["ResourcePetCastbar"], "$petCastSpellName", "$petCastTimeRemaining", "$petCastTime", 12, 10)
 end
 
+---Adds default bar text that came after a specialization's list was saved. Flagged so deleted entries stay deleted; the
+---scan skips a text that its frame already has.
+---@param displayText TRB.Classes.Settings.DisplayText
+---@param flag string # The displayText.migrations key that marks it as added
+---@param loadEntries fun(): TRB.Classes.Settings.DisplayTextEntry[]
+function TRB.Functions.Settings:SeedBarText(displayText, flag, loadEntries)
+	displayText.migrations = displayText.migrations or {}
+	if not displayText.migrations[flag] then
+		local shown = {}
+		for _, entry in ipairs(displayText.barText) do
+			if entry.position ~= nil then
+				shown[tostring(entry.position.relativeToFrame) .. tostring(entry.text)] = true
+			end
+		end
+		for _, entry in ipairs(loadEntries()) do
+			if not shown[entry.position.relativeToFrame .. entry.text] then
+				table.insert(displayText.barText, entry)
+			end
+		end
+	end
+	displayText.migrations[flag] = true
+end
+
 ---Seeds the Pet bars' default text into saved global bar text, from each flavor's PortForwardSettings.
 ---Flagged so deleted entries stay deleted; the scan skips any pet frame that already has text.
 ---@param core table? # The saved core settings
