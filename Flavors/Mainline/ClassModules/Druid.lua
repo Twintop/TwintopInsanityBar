@@ -418,6 +418,8 @@ local druidPowerFrame = CreateFrame("Frame")
 -- The form ID of Tree of Life.
 local TREE_OF_LIFE_FORM = 2
 local wasTreeOfLife = false
+-- Events this close belong to one cast; the global cooldown keeps two casts further apart.
+local ONE_CAST = 0.5
 -- The stacks since the last grant, nil while they aren't known, and when the latest stack, grant, and undecided Swiftmend came.
 local reforestation = { stacks = nil, stackTime = 0, grantTime = 0, pendingTime = nil }
 
@@ -1665,12 +1667,12 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 			elseif spellId == spells.incarnationTreeOfLife.castId then
 				snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff:InitializeCustom(spells.incarnationTreeOfLife.duration, currentTime)
 				-- Its form came first and looked like a grant, so the stacks are still there.
-				if reforestation.grantTime == currentTime then
+				if currentTime - reforestation.grantTime < ONE_CAST then
 					reforestation.stacks = nil
 				end
 			elseif spellId == spells.swiftmend.castId then
 				-- One that leaves no stack is the one that grants. Its stack can come before or after the cast, so a later update decides.
-				if reforestation.stackTime ~= currentTime and talents:IsTalentActive(spells.reforestation)
+				if currentTime - reforestation.stackTime >= ONE_CAST and talents:IsTalentActive(spells.reforestation)
 					and (reforestation.stacks == nil or reforestation.stacks >= spells.reforestation.maxStacks) then
 					reforestation.pendingTime = currentTime
 				end
@@ -1822,7 +1824,7 @@ local function UpdateSnapshot_Restoration()
 	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
 	local currentTime = GetTime()
 
-	if reforestation.pendingTime ~= nil and currentTime > reforestation.pendingTime then
+	if reforestation.pendingTime ~= nil and currentTime - reforestation.pendingTime > 0.04 then
 		GrantIncarnation()
 	end
 	snapshotData.snapshots[spells.efflorescence.id].buff:GetRemainingTime(currentTime)

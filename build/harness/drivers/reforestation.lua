@@ -91,7 +91,8 @@ function hooks.afterEvents(ctx)
 		end
 		Tick()
 	end
-	local function Added(order)
+	local function Added(order, isClose)
+		Tick(isClose and 0 or 1)
 		local before = buff:GetRemainingTime(world.now)
 		Swiftmend(order)
 		return math.floor(buff:GetRemainingTime(world.now) - before + 0.5)
@@ -99,6 +100,7 @@ function hooks.afterEvents(ctx)
 	local function Stack()
 		for i = 1, maxStacks do
 			Swiftmend(i % 2 == 0 and "before" or "after")
+			Tick(1)
 		end
 	end
 	---Out of the form, and past the end of any Incarnation.
@@ -166,9 +168,22 @@ function hooks.afterEvents(ctx)
 	same("and leaves the stacks alone", Added(), granted)
 	Rest()
 
+	Stack()
+	world.formId = TREE
+	stubs.fireEventWith("UPDATE_SHAPESHIFT_FORM")
+	world.now = world.now + 0.02
+	Cast(spells.incarnationTreeOfLife.castId)
+	Tick(1)
+	same("also when the form comes a frame earlier", Added(), granted)
+	Rest()
+
 	-- The stacks aren't known after a death.
 	Class:ResetProcsOnDeath()
 	Cast(spells.incarnationTreeOfLife.castId)
+	stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", spells.reforestation.buffId)
+	world.now = world.now + 0.02
+	same("Without known stacks, a stack a frame before its cast adds nothing", Added(nil, true), 0)
+	Tick(1)
 	same("Without known stacks, one that leaves a stack adds nothing", Added("after"), 0)
 	same("and one that leaves none does", Added(), granted)
 	Rest()
