@@ -76,6 +76,7 @@ local secretValues = TRB.Flavor.secretValues
 ---@field public RefreshThresholdState fun(state: TRB.Classes.ThresholdState, pass: TRB.Templates.BarPass)? # what the spec's threshold snowflakes read
 ---@field public IsFlashing fun(pass: TRB.Templates.BarPass): boolean? # whether the resource bar's flash, when it's turned on, applies
 ---@field public GetSecondaryCount fun(snapshotData: TRB.Classes.SnapshotData): integer # how many of the secondary bar's nodes are filled, when neither its power nor its buff says
+---@field public GetCounterValue fun(snapshotData: TRB.Classes.SnapshotData): number # what the secondary bar's sounds go by, when it isn't the number of filled nodes
 ---@field public GetNodeFill fun(ownColors: table, place: integer, max: integer): table? # a filled secondary node's own color by its place, in place of Penultimate and Final; nil is the bar's
 ---@field public PaintSecondary fun(pass: TRB.Templates.BarPass, count: integer)? # draws the secondary bar in place of the template
 ---@field public UpdateClassAudio fun(pass: TRB.Templates.BarPass)? # every bar update, hidden bars or not: the class's own audio cues
@@ -1309,7 +1310,8 @@ function TRB.Templates.Runtime:Install(className)
 		Threshold:UpdateSpellThresholdAudio(settings, snapshotData, nil, active.thresholdAudioTarget)
 
 		if secondaryShown and spec.secondaryCounterId ~= nil then
-			AudioCues:UpdateCounter(specSettings, snapshotData, spec.secondaryCounterId, secondaryCount)
+			AudioCues:UpdateCounter(specSettings, snapshotData, spec.secondaryCounterId,
+				active.GetCounterValue ~= nil and active.GetCounterValue(snapshotData) or secondaryCount)
 		end
 		if active.UpdateClassAudio ~= nil then
 			active.UpdateClassAudio(pass)
@@ -1472,13 +1474,15 @@ function TRB.Templates.Runtime:Install(className)
 	function TRB.Functions.Class:EventRegistration()
 		local active = Active()
 		local spec = active ~= nil and active.spec or nil
+		local wasTurnedOn = false
 		if active ~= nil and spec ~= nil and TRB.Data.settings.core.enabled[className][spec.entry.specName] == true then
 			ListenToEvents(active)
-			-- Nothing heard a proc end while the specialization was off.
-			if turnedOffSpecName == spec.entry.specName then
+			wasTurnedOn = turnedOffSpecName == spec.entry.specName
+			turnedOffSpecName = nil
+			if wasTurnedOn then
+				-- Nothing heard a proc end while the specialization was off.
 				TRB.Functions.Class:ResetProcsOnDeath()
 			end
-			turnedOffSpecName = nil
 			TRB.Data.specSupported = true
 			TRB.Data.resource = spec.archetype.powerType
 			TRB.Data.resourceFactor = spec.archetype.resourceFactor or 1
@@ -1498,6 +1502,10 @@ function TRB.Templates.Runtime:Install(className)
 		end
 
 		Character:EventRegistration()
+		-- Off since login, its bars never got their lines and what the class adds to them.
+		if wasTurnedOn and active ~= nil and spec ~= nil and TRB.Data.barConstructedForSpec == spec.entry.compositeKey then
+			ConstructResourceBar(active.cache.settings)
+		end
 	end
 
 	function TRB.Functions.Class:HideResourceBar(force)
