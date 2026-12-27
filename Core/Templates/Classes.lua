@@ -228,7 +228,7 @@ local L = TRB.Localization
 ---@field public key string # indicatorColors and nodeOrder key
 ---@field public buff string? # spell field name, one of the spec's buffs
 ---@field public stacks integer? # how many stacks of the buff it takes; nil is any
----@field public gate string|string[]|boolean|nil # spell field names of what it can't be met without, any of them; nil is its buff, true nothing, and false keeps it from ever being met
+---@field public gate string|(string|TRB.IndicatorSetGate)[]|boolean|nil # spell field names or class set pieces it can't be met without, any of them; nil is its buff, true nothing, and false keeps it from ever being met
 ---@field public color string? # default color; it and the rest of a row's options are nil while the flavor lists its own
 ---@field public targets table<string, table<string, boolean>>? # default targets; none when nil
 ---@field public modifiers TRB.IndicatorModifiers? # default modifiers

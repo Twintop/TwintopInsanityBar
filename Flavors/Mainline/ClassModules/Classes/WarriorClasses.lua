@@ -404,8 +404,9 @@ end
 ---Fury's own bar text values.
 ---@return table[]
 local function FuryBarTextValues()
+	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
-		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false, stacks = "improvedWhirlwind" },
+		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false, stacks = "improvedWhirlwind", category = varCategory.RESOURCES },
 		{ variable = "$whirlwindCharges", description = "", printInSettings = false, color = false, stacks = "improvedWhirlwind" },
 		{ variable = "$wwTime", description = L["WarriorFuryBarTextVariable_wwTime"], printInSettings = true, color = false, timer = "improvedWhirlwind" },
 		{ variable = "$whirlwindTime", description = "", printInSettings = false, color = false, timer = "improvedWhirlwind" },

@@ -1291,6 +1291,11 @@ spellbookFrame:SetScript("OnEvent", function()
 	spellbookGeneration = spellbookGeneration + 1
 end)
 
+---A class set bonus as one of the things an indicator's gate accepts.
+---@class TRB.IndicatorSetGate
+---@field setBonus string # A TRB.Data.itemSetRegistry key
+---@field pieces integer
+
 ---What a spec's indicator gates were last resolved against, and the result.
 ---@class TRB.IndicatorGateState
 ---@field unavailable table<string, boolean> # Built-in keys whose spell isn't learned, and the spec's own marks
@@ -1299,6 +1304,7 @@ end)
 ---@field spells table?
 ---@field talentTable table? # The talents object's table at build time; GetTalents replaces it on every refresh
 ---@field generation integer?
+---@field setPieces integer? # Which count of the equipped set pieces it was built from
 
 ---A new, empty gate state for a spec to keep.
 ---@return TRB.IndicatorGateState
@@ -1322,7 +1328,7 @@ end
 ---The built-in indicators whose spell isn't learned, for an indicator pass. Rebuilt only when the talents, the
 ---spellbook, the spell set, or the gates change.
 ---@param state TRB.IndicatorGateState
----@param gates table<string, string|string[]|false> # Built-in key -> the `spells` key it can't be met without, a list of which any one will do, or false for never
+---@param gates table<string, string|(string|TRB.IndicatorSetGate)[]|false> # Built-in key -> the `spells` key it can't be met without, a list of keys and class sets of which any one will do, or false for never
 ---@param spells table
 ---@param talents TRB.Classes.Talents?
 ---@return table<string, boolean>
@@ -1335,7 +1341,9 @@ function TRB.Functions.Color:GetUnavailableIndicators(state, gates, spells, tale
 		state.gates = nil
 		return unavailable
 	end
-	if state.gates == gates and state.spells == spells and state.talentTable == talents.talents and state.generation == spellbookGeneration then
+	local setPieces = TRB.Functions.Item:GetSetPieceGeneration()
+	if state.gates == gates and state.spells == spells and state.talentTable == talents.talents and state.generation == spellbookGeneration
+		and state.setPieces == setPieces then
 		return unavailable
 	end
 	wipe(unavailable)
@@ -1346,8 +1354,12 @@ function TRB.Functions.Color:GetUnavailableIndicators(state, gates, spells, tale
 			learned = false
 		elseif type(gate) == "table" then
 			learned = false
-			for i = 1, #gate do
-				learned = learned or IsGateSpellLearned(spells[gate[i]], talents)
+			for _, source in ipairs(gate) do
+				if type(source) == "table" then
+					learned = learned or TRB.Functions.Item:HasSetBonus(source.setBonus, source.pieces)
+				else
+					learned = learned or IsGateSpellLearned(spells[source], talents)
+				end
 			end
 		else
 			learned = IsGateSpellLearned(spells[gate], talents)
@@ -1358,6 +1370,7 @@ function TRB.Functions.Color:GetUnavailableIndicators(state, gates, spells, tale
 		end
 	end
 	state.gates, state.spells, state.talentTable, state.generation = gates, spells, talents.talents, spellbookGeneration
+	state.setPieces = setPieces
 	return unavailable
 end
 

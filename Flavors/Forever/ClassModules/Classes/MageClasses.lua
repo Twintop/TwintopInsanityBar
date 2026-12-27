@@ -50,9 +50,10 @@ end
 ---The Arcane Blast bar text values, appended to the mana archetype's.
 ---@return table[]
 local function BarTextValues()
+	local varCategory = TRB.Functions.BarText.VariableCategory
 	return {
-		{ variable = "$arcaneBlastStacks", description = L["ForeverMageBarTextVariable_arcaneBlastStacks"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
-		{ variable = "$arcaneBlastStacksMax", description = L["ForeverMageBarTextVariable_arcaneBlastStacksMax"], printInSettings = true, color = false, logicType = "number" },
+		{ variable = "$arcaneBlastStacks", description = L["ForeverMageBarTextVariable_arcaneBlastStacks"], printInSettings = true, color = false, logicType = "number", booleanCheck = true, category = varCategory.RESOURCES },
+		{ variable = "$arcaneBlastStacksMax", description = L["ForeverMageBarTextVariable_arcaneBlastStacksMax"], printInSettings = true, color = false, logicType = "number", category = varCategory.RESOURCES },
 		{ variable = "$arcaneBlastTime", description = L["ForeverMageBarTextVariable_arcaneBlastTime"], printInSettings = true, color = false, logicType = "number", booleanCheck = true },
 	}
 end

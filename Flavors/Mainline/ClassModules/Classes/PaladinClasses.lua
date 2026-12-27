@@ -1,6 +1,9 @@
 local _, TRB = ...
 local L = TRB.Localization
 
+-- Key the Midnight Season 2 set is registered under at the bottom of this file.
+local midnightSeason2SetKey = "paladin_midnightSeason2"
+
 -- Paladin (Mainline): Mana and Holy Power.
 
 TRB.Classes.Mainline.Paladin = TRB.Classes.Mainline.Paladin or {}
@@ -72,6 +75,7 @@ local function HolyBarTextValues()
 end
 
 ---@class TRB.Classes.Mainline.Paladin.ProtectionSpells : TRB.Classes.SpecializationSpellsBase
+---@field infusionOfLight TRB.Classes.SpellBase
 ---@field flashOfLight TRB.Classes.SpellBase
 ---@field divinePurpose TRB.Classes.SpellBase
 ---@field divinePurposeAlt TRB.Classes.SpellBase
@@ -82,6 +86,12 @@ local function FillProtectionSpells(spells)
 	spells.flashOfLight = TRB.Classes.SpellBase:New({
 		id = 19750,
 		baseline = true
+	})
+	-- The talent that makes Flash of Light instant.
+	spells.infusionOfLight = TRB.Classes.SpellBase:New({
+		id = 54149,
+		talentId = 53576,
+		isTalent = true
 	})
 
 	spells.divinePurpose = TRB.Classes.SpellBase:New({
@@ -300,7 +310,7 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		indicators = {
 			{
 				key = "infusionOfLight",
-				gate = { "infusionOfLight", "layingDownArms" },
+				gate = { "infusionOfLight", "layingDownArms", { setBonus = midnightSeason2SetKey, pieces = 4 } },
 				color = "FFFCE58E",
 				targets = { manaBar = { border = true } },
 				label = L["PaladinHolyInfusionOfLight"],
@@ -330,7 +340,7 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		indicators = {
 			{
 				key = "infusionOfLight",
-				gate = true,
+				gate = "infusionOfLight",
 				color = "FFFCE58E",
 				targets = { manaBar = { border = true } },
 				label = L["PaladinProtectionCheckboxInfusionOfLight"],
@@ -435,3 +445,14 @@ TRB.Templates.Classes:DefineClass("paladin", {
 		},
 	},
 })
+
+-- Class sets whose bonuses the addon reacts to; Functions\Item.lua counts the equipped pieces of each.
+TRB.Data.itemSetRegistry = TRB.Data.itemSetRegistry or {}
+---@type TRB.Classes.ItemSetDefinition
+TRB.Data.itemSetRegistry[midnightSeason2SetKey] = {
+	headId = 271465,
+	shoulderId = 271463,
+	chestId = 271468,
+	handId = 271466,
+	legId = 271464,
+}
