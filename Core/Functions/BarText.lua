@@ -4646,8 +4646,12 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 	end
 
 	local className, specName = TRB.Functions.Character:GetClassAndSpecializationNames(classId, specId, true)
-	local compositeKey = TRB.Functions.Character:GetCompositeKey(className, specName)
-	local settings = TRB.Data.specCache[compositeKey].settings
+	local cache = TRB.Data.specCache[TRB.Functions.Character:GetCompositeKey(className, specName)]
+	-- A character without a specialization has no bar text.
+	if cache == nil then
+		return
+	end
+	local settings = cache.settings
 	self:ApplyDisplayedBoundText(settings.displayText)
 
 	---@type TRB.Classes.BarTextFrame[]

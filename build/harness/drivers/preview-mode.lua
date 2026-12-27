@@ -350,6 +350,18 @@ function hooks.afterEvents(ctx)
 				and limits.barMaxWidth == math.floor(desktop.GetScreenWidth()) and limits.barMaxHeight == math.floor(desktop.GetScreenHeight()))
 		end
 	end
+
+	-- What the client reports until a character is old enough to choose.
+	desktop.GetSpecialization = function() return 5 end
+	desktop.C_SpecializationInfo.GetSpecialization = desktop.GetSpecialization
+	stubs.fireEvents("PLAYER_SPECIALIZATION_CHANGED", ctx.addonName)
+	Drain("NO_SPEC")
+	check("Edit Mode and Preview Mode open and close on a character without a specialization", (pcall(function()
+		EditMode:OnEditModeEnter()
+		EditMode:OnEditModeExit()
+		Preview:SetActive(true)
+		Preview:SetActive(false)
+	end)))
 	print(string.format("DRIVER preview-mode: %d failures", errors))
 end
 
