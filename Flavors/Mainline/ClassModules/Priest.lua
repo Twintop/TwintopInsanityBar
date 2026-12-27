@@ -554,7 +554,11 @@ function runtime.OnSpellCastSucceeded(spellId)
 	end
 end
 
+-- Whether Voidform was up when Shadow last looked. Its text can see the end first and take the buff down.
+local wasVoidformUp = false
+
 function TRB.Functions.Class:ResetProcsOnDeath()
+	wasVoidformUp = false
 	local tracker = ActiveTracker()
 	if tracker == nil then
 		return
@@ -1513,7 +1517,11 @@ end
 ---@param currentTime number
 local function RefreshVoidform(currentTime)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	if HasRunOut(shadowBuffs.voidform, currentTime) then
+	shadowBuffs.voidform:GetRemainingTime(currentTime)
+	local hasRunOut = wasVoidformUp and not shadowBuffs.voidform.isActive
+	wasVoidformUp = shadowBuffs.voidform.isActive
+	if hasRunOut then
+		TRB.Data.lookupDirty = true
 		if runtime.talents:IsTalentActive(spells.crushingVoid) then
 			AddVoidVolleyCharges(spells.voidVolley.attributes.crushingVoidCharges)
 		else
@@ -1526,6 +1534,7 @@ end
 function shadow.OnSpecLoaded(spells)
 	runtime.OnSpecLoaded(spells)
 	SetPauseLimit(shadowBuffs.voidform, spells.sustainedPotency)
+	wasVoidformUp = shadowBuffs.voidform.isActive
 end
 
 ---What Halo and each pulse Power Surge adds to it give.
@@ -1567,6 +1576,7 @@ end
 ---@param currentTime number
 local function CastVoidform(spells, currentTime)
 	StartEmpowerment(shadowBuffs, "voidform", spells.voidform.duration, spells.sustainedPotency, currentTime)
+	wasVoidformUp = true
 	shadowBuffs.voidform.attributes.swmCasts = 0
 	local volley = spells.voidVolley.attributes
 	AddVoidVolleyCharges(volley.voidformCharges + (runtime.talents:IsTalentActive(spells.improvedVoidform) and volley.improvedVoidformCharges or 0))
