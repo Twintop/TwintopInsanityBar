@@ -1566,6 +1566,15 @@ function TRB.Functions.Bar:RefreshWrapperPositioning()
 	TRB.Functions.EditMode:RefreshFormWrapperVisibility(layoutSettings, forest)
 end
 
+---Puts the health curve's last color back on the health bar's fill, which new textures may reset.
+---@param healthNode TRB.Classes.BarNode
+local function ReapplyHealthColor(healthNode)
+	local snapshotData = TRB.Data.snapshotData
+	if snapshotData ~= nil then
+		TRB.Functions.Character:FlushHealthValues()
+		healthNode:SetColorCurve(snapshotData.attributes.healthColor)
+	end
+end
 
 ---Applies textures/colors to existing bar groups (OOP system only).
 ---This is intentionally separate from layout so moving/resizing doesn't inadvertently reset bar colors.
@@ -1687,7 +1696,17 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 		end
 	end
 
-	if barGroups.secondary and hasComboPointSettings then
+	local secondaryColors, secondaryFill = nil, nil
+	if hasComboPointSettings then
+		secondaryColors = effectiveSettings.colors.comboPoints
+		secondaryFill = secondaryColors.base
+	elseif secondaryColorsBarKey ~= nil and settings.colors and settings.colors.bars and settings.colors.bars[secondaryColorsBarKey] and settings.textures then
+		-- A secondary bar drawn with a custom bar's colors gets them here, so options changes reach its nodes.
+		secondaryColors = settings.colors.bars[secondaryColorsBarKey]
+		secondaryFill = secondaryColors.nodeColors[TRB.Classes.BarTypeRegistry:GetInstance():Get(secondaryColorsBarKey).nodeColors[1].key]
+	end
+
+	if barGroups.secondary and secondaryColors ~= nil then
 		local secondaryMinMaxMode = self:GetSecondaryMinMaxMode()
 		for i = 1, barGroups.secondary.maxNodes do
 			local node = barGroups.secondary:GetNode(i)
@@ -1705,33 +1724,11 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 					-- Stepped secret counts: the highest progressed node is unknowable, so no end cap
 					node:ApplyEndCap(nil)
 				else
-					node:ApplyEndCap(effectiveSettings.colors.comboPoints.endCap, effectiveSettings.colors.comboPoints.border.color)
+					node:ApplyEndCap(secondaryColors.endCap, secondaryColors.border.color)
 				end
-				node:SetBorderColor(effectiveSettings.colors.comboPoints.border.color)
-				node:SetBackgroundColorFromString(effectiveSettings.colors.comboPoints.background.color)
-				TRB.Functions.Color:ApplyFillColor(node, effectiveSettings.colors.comboPoints.base)
-				node:SetFrameLevel(self:GetBarFrameLevel("secondary"))
-			end
-		end
-	elseif barGroups.secondary and not hasComboPointSettings and secondaryColorsBarKey ~= nil
-		and settings.colors and settings.colors.bars and settings.colors.bars[secondaryColorsBarKey]
-		and settings.textures then
-		-- A secondary bar drawn with a custom bar's colors gets them here, so options changes reach its nodes.
-		local barColors = settings.colors.bars[secondaryColorsBarKey]
-		local firstNodeKey = TRB.Classes.BarTypeRegistry:GetInstance():Get(secondaryColorsBarKey).nodeColors[1].key
-		for i = 1, barGroups.secondary.maxNodes do
-			local node = barGroups.secondary:GetNode(i)
-			if node then
-				node:SetTextures(
-					settings.textures.comboPointsBar,
-					settings.textures.comboPointsBorder,
-					settings.textures.comboPointsBackground
-				)
-				node:SetMinMax(0, 1)
-				node:ApplyEndCap(barColors.endCap, barColors.border.color)
-				node:SetBorderColor(barColors.border.color)
-				node:SetBackgroundColorFromString(barColors.background.color)
-				TRB.Functions.Color:ApplyFillColor(node, barColors.nodeColors[firstNodeKey])
+				node:SetBorderColor(secondaryColors.border.color)
+				node:SetBackgroundColorFromString(secondaryColors.background.color)
+				TRB.Functions.Color:ApplyFillColor(node, secondaryFill)
 				node:SetFrameLevel(self:GetBarFrameLevel("secondary"))
 			end
 		end
@@ -1749,12 +1746,7 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 			healthNode:ApplyEndCap(settings.colors.healthBar.endCap, settings.colors.healthBar.border.color)
 			healthNode:SetBorderColor(settings.colors.healthBar.border.color)
 			healthNode:SetBackgroundColorFromString(settings.colors.healthBar.background.color)
-			-- SetTextures may reset the fill, which only the health curve colors, so reapply its last result.
-			local snapshotData = TRB.Data.snapshotData
-			if snapshotData ~= nil then
-				TRB.Functions.Character:FlushHealthValues()
-				healthNode:SetColorCurve(snapshotData.attributes.healthColor)
-			end
+			ReapplyHealthColor(healthNode)
 			healthNode:SetFrameLevel(self:GetBarFrameLevel("health"))
 
 			-- Apply absorb overlay appearance via named slot (if it exists)
@@ -2481,6 +2473,24 @@ function TRB.Functions.Bar:PaintNode(node, barKey, fill, border, background, end
 	painted.curved = false
 	painted.valid = not HasLiveIndicator(node, barKey, endCapElement)
 	return false
+end
+
+---The color a secondary bar's settings give a filled node by its place, for a bar with colors for its last four places.
+---@param ownColors table # the bar's saved colors
+---@param place integer
+---@param max integer
+---@return table? fill # nil for the bar's base color
+function TRB.Functions.Bar:GetPlaceFill(ownColors, place, max)
+	if place == max then
+		return ownColors.final
+	elseif place == max - 1 then
+		return ownColors.penultimate
+	elseif place == max - 2 then
+		return ownColors.third
+	elseif place == max - 3 then
+		return ownColors.second
+	end
+	return nil
 end
 
 ---PaintNode for a node some of whose elements a curve colors from the player's resource, such as an Overcap gradient.
@@ -4714,6 +4724,10 @@ function TRB.Functions.Bar:ConstructHealthBarGroup(settings, primaryGroup, healt
 	}
 
 	self:ConstructAnchoredBarGroup(settings, primaryGroup, healthGroup, config, applyAppearance)
+	local healthNode = healthGroup:GetNode(1)
+	if applyAppearance and healthNode ~= nil then
+		ReapplyHealthColor(healthNode)
+	end
 end
 
 ---Applies layout to one non-primary anchored bar group.

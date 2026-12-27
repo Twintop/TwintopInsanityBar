@@ -35,4 +35,5 @@
 	<Script file="Classes\OptionsUi.lua"/>
 	<Script file="Init.lua"/>
 	<Script file="Functions\AudioCues.lua"/>
+	<Script file="Templates\Classes.lua"/>
 </Ui>

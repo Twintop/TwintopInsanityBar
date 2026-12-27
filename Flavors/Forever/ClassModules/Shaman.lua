@@ -4,7 +4,7 @@ if TRB.Data.character.classId ~= 7 then -- Only do this if we are on a Shaman!
 end
 
 -- Shaman runtime (World of Warcraft: Forever): the template's runtime, with elemental shield tracking layered on top.
-local runtime = TRB.Forever.Templates.Runtime:Install("shaman")
+local runtime = TRB.Templates.Runtime:Install("shaman")
 
 local lookupChanged = TRB.Functions.BarText.LookupChanged
 

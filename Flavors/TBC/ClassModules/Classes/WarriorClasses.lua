@@ -370,7 +370,7 @@ local function FillSpells(spells)
 	})
 end
 
-TRB.TBC.Templates.Classes:DefineClass("warrior", {
+TRB.Templates.Classes:DefineClass("warrior", {
 	general = {
 		archetype = "rage",
 		icons = {

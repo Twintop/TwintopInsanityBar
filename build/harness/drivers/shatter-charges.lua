@@ -9,8 +9,8 @@ local SHATTER, POLISHED_FOCUS = 1246769, 1261082
 -- A string, so the bar text's format of the count still runs.
 local SECRET = "\1secretShatterStacks"
 
--- The test clock, the Shatter count the Cooldown Manager reports (nil when untracked), and the options tab groups.
-local drv = { now = 1000, stacks = nil, groups = {} }
+-- The test clock, the Shatter count the Cooldown Manager reports (nil when untracked), and the options tab groups with their name prefixes.
+local drv = { now = 1000, stacks = nil, groups = {}, prefixes = {} }
 
 function hooks.afterInstall(ctx)
 	-- Frost for a Mage only: another class's third specialization may not finish its deferred setup in the stubs.
@@ -30,9 +30,10 @@ function hooks.afterLoad(ctx)
 	TRB.Functions.News.Init = function() end
 	local Tabs = TRB.Functions.OptionsUi.Tabs
 	local buildTabGroup = Tabs.BuildTabGroup
-	Tabs.BuildTabGroup = function(self, parent, ...)
-		local r = buildTabGroup(self, parent, ...)
+	Tabs.BuildTabGroup = function(self, parent, namePrefix, ...)
+		local r = buildTabGroup(self, parent, namePrefix, ...)
 		drv.groups[#drv.groups + 1] = parent
+		drv.prefixes[parent] = namePrefix
 		return r
 	end
 end
@@ -394,7 +395,7 @@ function hooks.afterEvents(ctx)
 	-- 12.2 refuses Arcane Salvo's cast count, so there that bar is hidden outright and its tab left out of Arcane's options.
 	local arcaneGroups, salvoTabs = 0, 0
 	for _, parent in ipairs(drv.groups) do
-		if parent.tabConstructors ~= nil and parent.tabConstructors.arcaneChargesBar ~= nil then
+		if parent.tabConstructors ~= nil and string.lower(drv.prefixes[parent]) == "mage_arcane" then
 			arcaneGroups = arcaneGroups + 1
 			salvoTabs = salvoTabs + (parent.tabConstructors.arcaneSalvoBar ~= nil and 1 or 0)
 		end

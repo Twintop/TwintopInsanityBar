@@ -6,4 +6,4 @@ end
 -- Shaman runtime (World of Warcraft Classic). The runtime template installs the resource, health,
 -- combo point, bar text and spec-switching behavior for the archetypes declared in Classes\ShamanClasses.lua;
 -- ability tracking specific to this class is layered on top of the returned runtime table.
-local runtime = TRB.Classic.Templates.Runtime:Install("shaman")
+local runtime = TRB.Templates.Runtime:Install("shaman")

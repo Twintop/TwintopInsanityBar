@@ -331,7 +331,7 @@ local function FillSpells(spells)
 	})
 end
 
-TRB.Forever.Templates.Classes:DefineClass("warrior", {
+TRB.Templates.Classes:DefineClass("warrior", {
 	general = {
 		archetype = "rage",
 		icons = {

@@ -734,9 +734,7 @@ TRB.Classes.FormSync.__index = TRB.Classes.FormSync
 function TRB.Classes.FormSync:New(getSnapshot)
 	local instance = setmetatable({}, TRB.Classes.FormSync) --[[@as TRB.Classes.FormSync]]
 	instance.getSnapshot = getSnapshot
-	local frame = CreateFrame("Frame")
-	frame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-	frame:SetScript("OnEvent", function()
+	TRB.Functions.Forms:OnEvent(function()
 		instance:Sync()
 	end)
 	return instance
@@ -1820,6 +1818,8 @@ end
 ---@param maxCharges integer # Maximum charges for this spell
 ---@param currentCharges integer? # Starting charge count. If nil, attempts to read from API; defaults to maxCharges if secret.
 function TRB.Classes.SnapshotCooldown:InitializeManualCharges(maxCharges, currentCharges)
+	-- A recharge that has run out, such as in another specialization, would add its charge to the new count.
+	self:SettleExpiredCharges()
 	self.useManualCharges = true
 	self.manualMaxCharges = maxCharges
 	-- A hasted spell's recharge is rescaled when haste changes; see RescaleManualRecharge.
@@ -2350,6 +2350,20 @@ function TRB.Classes.SnapshotCasting:Reset()
 	self.gcdLockLastUpdate = nil
 	self.costSpell = nil
 	self.costDontReturnLastNonZero = nil
+end
+
+---Takes on a cast that has just begun, for the casting overlay and $casting.
+---@param spell TRB.Classes.SpellBase
+---@param amount number # what it generates, or its cost as a negative amount
+function TRB.Classes.SnapshotCasting:SnapshotKnownSpell(spell, amount)
+	self.startTime = GetTime()
+	-- Adding 0 keeps a free cast's negated cost from reading as -0.
+	self.resourceRaw, self.resourceFinal = amount, amount + 0
+	self.spellId, self.icon = spell.id, spell.icon
+	if self.costSpell ~= spell then
+		-- Left by an earlier cast whose end was never heard; RefreshCost would price this one with it.
+		self.costSpell = nil
+	end
 end
 
 ---Reads a hardcast's cost and remembers the spell so RefreshCost can re-price it before it is spent.

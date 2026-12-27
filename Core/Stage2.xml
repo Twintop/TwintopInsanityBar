@@ -9,6 +9,7 @@
 	<Script file="Functions\BarText.lua"/>
 	<Script file="Classes\BarVisibility.lua"/>
 	<Script file="Functions\Character.lua"/>
+	<Script file="Functions\Forms.lua"/>
 	<Script file="Functions\Color.lua"/>
 	<Script file="Functions\Glow.lua"/>
 	<Script file="Functions\EditMode.lua"/>
@@ -66,4 +67,7 @@
 	<Script file="Options\OptionsUiTabs.lua"/>
 	<Script file="Options\OptionsFrame.lua"/>
 	<Script file="Options\Options.lua"/>
+	<Script file="Templates\Runtime.lua"/>
+	<Script file="Templates\Settings.lua"/>
+	<Script file="Templates\Options.lua"/>
 </Ui>

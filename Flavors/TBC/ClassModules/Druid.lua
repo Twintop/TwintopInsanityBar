@@ -41,26 +41,20 @@ local formBars = {
 
 -- Form ids from the client's SpellShapeshiftForm table: Cat 1, Travel 3, Aquatic 4, Bear 5, Dire Bear 8, Swift Flight 27,
 -- Flight 29, and Moonkin 31. Tree of Life (2) counts as humanoid, since it spends Mana.
----@param formId integer?
----@return string
-local function GetShapeshiftFormName(formId)
-	if formId == 1 then
-		return "cat"
-	elseif formId == 5 or formId == 8 then
-		return "bear"
-	elseif formId == 3 then
-		return "travel"
-	elseif formId == 4 then
-		return "aquatic"
-	elseif formId == 27 then
-		return "swiftFlight"
-	elseif formId == 29 then
-		return "flight"
-	elseif formId ~= nil and formId >= 31 and formId <= 35 then
-		return "moonkin"
-	end
-	return "humanoid"
-end
+TRB.Functions.Forms:SetNames({
+	[1] = "cat",
+	[3] = "travel",
+	[4] = "aquatic",
+	[5] = "bear",
+	[8] = "bear",
+	[27] = "swiftFlight",
+	[29] = "flight",
+	[31] = "moonkin",
+	[32] = "moonkin",
+	[33] = "moonkin",
+	[34] = "moonkin",
+	[35] = "moonkin",
+}, "humanoid")
 
 local function FillSpecializationCache()
 	Global_TwintopResourceBar = { resource = { resource = 0, casting = 0 } }
@@ -273,6 +267,7 @@ local function RefreshLookupData()
 	end
 
 	if not activeVars or activeVars["$inStealth"] then
+		lookup["$inStealth"] = ""
 		lookupLogic["$inStealth"] = TRB.Data.character.isStealthed == true
 	end
 
@@ -430,26 +425,15 @@ local function UpdateResourceBar()
 	TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
 end
 
----Re-reads the shapeshift form; a change re-evaluates the form hide conditions and re-parents the bar text.
-local function UpdateShapeshiftForm()
-	local formId = GetShapeshiftFormID()
-	if formId == TRB.Data.character.currentShapeshiftFormId and TRB.Data.character.currentShapeshiftForm ~= nil then
-		return
-	end
-	TRB.Data.character.currentShapeshiftFormId = formId
-	TRB.Data.character.currentShapeshiftForm = GetShapeshiftFormName(formId)
-
+-- A new form re-evaluates the form hide conditions and re-parents the bar text.
+TRB.Functions.Forms:OnChange(function()
 	TRB.Functions.BarVisibility:MarkDirty()
 	if TRB.Data.barConstructedForSpec == nil or TRB.Data.snapshotData == nil or TRB.Data.snapshotData.snapshots == nil then
 		return
 	end
 	TRB.Functions.Class:TriggerResourceBarUpdates()
 	TRB.Functions.Castbar:SyncEnabledState()
-end
-
-local shapeshiftFrame = CreateFrame("Frame")
-shapeshiftFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-shapeshiftFrame:SetScript("OnEvent", UpdateShapeshiftForm)
+end)
 
 local function SwitchSpec()
 	TRB.Data.prevLookupState = {}
@@ -463,7 +447,7 @@ local function SwitchSpec()
 		cache.talents:GetTalents()
 		FillSpellData()
 		Character:LoadFromSpecializationCache(cache)
-		UpdateShapeshiftForm()
+		TRB.Functions.Forms:Refresh()
 
 		---@type TRB.Classes.TargetData
 		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
@@ -627,8 +611,11 @@ function TRB.Functions.Class:IsValidVariableForSpec(var)
 	local valid = TRB.Functions.BarText:IsValidVariableBase(var)
 	if valid then return valid end
 	if var == "$resourceMax" or var == "$manaMax" or var == "$rageMax" or var == "$energyMax"
-		or var == "$comboPoints" or var == "$comboPointsMax" or var == "$inStealth" then
+		or var == "$comboPoints" or var == "$comboPointsMax" then
 		return true
+	end
+	if var == "$inStealth" then
+		return TRB.Data.character.isStealthed == true
 	end
 	if liveResourceVariables[var] then
 		local value = TRB.Data.lookupLogic[var]

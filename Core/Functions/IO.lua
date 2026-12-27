@@ -79,11 +79,6 @@ local function ShouldExportSecondaryBar(classId, specId, settings)
 		return false
 	end
 
-	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
-	if descriptor ~= nil and descriptor.secondary ~= nil and descriptor.secondary.exportable == true then
-		return true
-	end
-
 	local specConfiguration = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	return specConfiguration ~= nil and specConfiguration.secondary ~= nil
 end

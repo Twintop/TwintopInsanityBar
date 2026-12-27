@@ -44,7 +44,7 @@ if (-not (Test-Path $flavorsDir)) { throw "Flavors directory not found at $flavo
 $coreFiles = Get-ChildItem -Path $coreDir -Recurse -Filter *.lua | Where-Object { $_.FullName -notmatch "[\\/]Core[\\/]Localization[\\/]" }
 $flavorFiles = Get-ChildItem -Path $flavorsDir -Recurse -Filter *.lua
 # Descriptors and bar group configurations: the only files whose *Attribute values name snapshot attributes.
-$classFiles = $flavorFiles | Where-Object { $_.FullName -match "[\\/]ClassModules[\\/](Classes|Templates)[\\/]" }
+$classFiles = $flavorFiles | Where-Object { $_.FullName -match "[\\/]ClassModules[\\/](Classes[\\/]|Archetypes\.lua$)" }
 
 # The text between the braces of every "<name> = { ... }" table in a file.
 function Get-TableBodies([string]$text, [string]$name) {

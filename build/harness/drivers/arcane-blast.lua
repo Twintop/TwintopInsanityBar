@@ -160,7 +160,7 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	local runtime = (TRB.Flavor.id == "forever" and TRB.Forever or TRB.TBC).Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	---The Arcane Blast snapshot's buff, read fresh after a spec switch.
 	local function Buff()
 		local spell = TRB.Data.spellsData.spells.arcaneBlast

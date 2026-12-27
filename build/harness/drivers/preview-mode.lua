@@ -326,7 +326,21 @@ function hooks.afterEvents(ctx)
 	check("bar text rises with the bars in Edit Mode", TextStrataIs("DIALOG"))
 	rawset(EditMode, "IsInEditMode", isInEditMode)
 	rawset(EditMode, "IsLayoutEnabled", layoutEnabled)
+	-- New textures can take the fill's color away, and only the next tick would bring it back.
+	local healthNode = TRB.Frames.barGroups.health:GetNode(1) --[[@as TRB.Classes.BarNode]]
+	local isTextured, isColored = false, false
+	rawset(healthNode, "SetTextures", function(...)
+		isTextured, isColored = true, false
+		return TRB.Classes.BarNode.SetTextures(...)
+	end)
+	rawset(healthNode, "SetColorCurve", function(...)
+		isColored = true
+		return TRB.Classes.BarNode.SetColorCurve(...)
+	end)
 	EditMode:OnEditModeExit()
+	rawset(healthNode, "SetTextures", nil)
+	rawset(healthNode, "SetColorCurve", nil)
+	check("the health bar keeps its color as Edit Mode closes", isTextured and isColored)
 	Drain("EDITMODE_EXIT")
 	anyHandleShown = false
 	for _, handle in pairs(BarHandles()) do

@@ -13,19 +13,19 @@ local namePrefix = "Druid_General"
 local fullLabel = L["DruidGeneralFull"]
 local formBars = {
 	{ key = "rage", tabKey = "rageBar", label = L["TabRage"], resourceName = L["ResourceRage"], frame = "RageBar", frameName = L["RageBar"], variable = "$rage",
-		indicator = "rageBar", overcapKey = "rageOvercap", keySuffix = "Rage", archetype = TRB.TBC.Archetypes.rage },
+		indicator = "rageBar", overcapKey = "rageOvercap", keySuffix = "Rage", archetype = TRB.Templates.Archetypes.rage },
 	{ key = "energy", tabKey = "energyBar", label = L["TabEnergy"], resourceName = L["ResourceEnergy"], frame = "EnergyBar", frameName = L["EnergyBar"], variable = "$energy",
-		indicator = "energyBar", overcapKey = "energyOvercap", keySuffix = "Energy", archetype = TRB.TBC.Archetypes.energy },
+		indicator = "energyBar", overcapKey = "energyOvercap", keySuffix = "Energy", archetype = TRB.Templates.Archetypes.energy },
 }
 local maxResources = TRB.Data.maxResource[className][specName]
 
 -- The text colors by colors.text key, named once for the Font & Text pickers and the Color Indicator targets.
 ---@type TRB.Classes.OptionsUi.BarElementDef[]
 local textElements = {
-	{ key = "current", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceMana"]) },
-	{ key = "casting", label = string.format(L["ForeverColorPickerCastingResource"], L["ResourceMana"]) },
-	{ key = "rage", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceRage"]) },
-	{ key = "energy", label = string.format(L["ForeverColorPickerCurrentResource"], L["ResourceEnergy"]) },
+	{ key = "current", label = string.format(L["TemplateColorPickerCurrentResource"], L["ResourceMana"]) },
+	{ key = "casting", label = string.format(L["TemplateColorPickerCastingResource"], L["ResourceMana"]) },
+	{ key = "rage", label = string.format(L["TemplateColorPickerCurrentResource"], L["ResourceRage"]) },
+	{ key = "energy", label = string.format(L["TemplateColorPickerCurrentResource"], L["ResourceEnergy"]) },
 }
 for _, formBar in ipairs(formBars) do
 	local labels = formBar.archetype.overcap
@@ -368,7 +368,7 @@ local fontTextPanel = withSpec(function(parent, specSettings, controls)
 	local yCoord = 5
 	yCoord = TRB.Functions.OptionsUi.Text:GenerateDefaultFontOptions(parent, controls, specSettings, classId, specId, yCoord)
 	yCoord = yCoord - 40
-	controls.textDisplaySection = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(parent, L["ForeverTextColorsHeader"], oUi.xCoord, yCoord)
+	controls.textDisplaySection = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(parent, L["TemplateTextColorsHeader"], oUi.xCoord, yCoord)
 	yCoord = TRB.Functions.OptionsUi.Text:GenerateUseDefaultTextColors(parent, controls, specSettings, classId, specId, yCoord)
 
 	yCoord = yCoord - 30

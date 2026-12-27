@@ -387,6 +387,19 @@ function hooks.afterEvents(ctx)
 	Fire("SPELL_UPDATE_CHARGES")
 	Tick(SETTLE)
 
+	-- A recharge that ends unseen, as it does in another specialization, must not add to the count the game then gives.
+	Cast(MENDING)
+	Cast(MENDING)
+	drv.now = drv.now + 30
+	Charges(1, 2, true)
+	Respec()
+	SetGcd(1.2)
+	Tick(0)
+	check("a recharge that ended unseen adds nothing to the game's count", cooldown.manualCharges == 1 and cooldown.manualMaxCharges == 2)
+	Charges(SECRET, 2, false)
+	Fire("SPELL_UPDATE_CHARGES")
+	Tick(SETTLE)
+
 	-- A talent swap down to a full count ends the recharge that was running, so the next cast starts its own.
 	Cast(MENDING)
 	Charges(SECRET, 2, true)

@@ -58,7 +58,7 @@ local function FillSpells(spells)
 	})
 end
 
-TRB.TBC.Templates.Classes:DefineClass("warlock", {
+TRB.Templates.Classes:DefineClass("warlock", {
 	general = {
 		archetype = "mana",
 		spells = FillSpells,

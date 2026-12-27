@@ -1,7 +1,7 @@
 local _, TRB = ...
+local L = TRB.Localization
 
-TRB.Classes = TRB.Classes or {}
-TRB.Classes.Mainline.Rogue = TRB.Classes.Mainline.Rogue or {}
+-- Rogue (Mainline): Energy and Combo Points.
 
 ---@class TRB.Classes.Mainline.Rogue.RogueBaseSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public subterfuge TRB.Classes.SpellBase
@@ -18,18 +18,12 @@ TRB.Classes.Mainline.Rogue = TRB.Classes.Mainline.Rogue or {}
 ---@field public gouge TRB.Classes.SpellComboPointThreshold
 ---@field public dismantle TRB.Classes.SpellThreshold
 ---@field public deathFromAbove TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Rogue.RogueBaseSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
-TRB.Classes.Mainline.Rogue.RogueBaseSpells.__index = TRB.Classes.Mainline.Rogue.RogueBaseSpells
 
----Creates a new RogueBaseSpells
----@return TRB.Classes.Mainline.Rogue.RogueBaseSpells
-function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
-    ---@type TRB.Classes.SpecializationSpellsBase
-    local base = TRB.Classes.SpecializationSpellsBase
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Rogue.RogueBaseSpells) --[[@as TRB.Classes.Mainline.Rogue.RogueBaseSpells]]
-
+---Adds the abilities every Rogue spec has to a new spell set.
+---@param spells TRB.Classes.Mainline.Rogue.RogueBaseSpells
+local function FillRogueBaseSpells(spells)
     -- Rogue Class Baseline Abilities
-    self.cheapShot = TRB.Classes.SpellComboPointThreshold:New({
+    spells.cheapShot = TRB.Classes.SpellComboPointThreshold:New({
         id = 1833,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -40,7 +34,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.crimsonVial = TRB.Classes.SpellThreshold:New({
+    spells.crimsonVial = TRB.Classes.SpellThreshold:New({
         id = 185311,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "crimsonVial",
@@ -50,7 +44,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         rangeCheck = false,
         category = "defensive"
     })
-    self.distract = TRB.Classes.SpellThreshold:New({
+    spells.distract = TRB.Classes.SpellThreshold:New({
         id = 1725,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 0,
@@ -61,7 +55,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         rangeCheck = false,
         category = "utility"
     })
-    self.kidneyShot = TRB.Classes.SpellComboPointThreshold:New({
+    spells.kidneyShot = TRB.Classes.SpellComboPointThreshold:New({
         id = 408,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -71,7 +65,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.sliceAndDice = TRB.Classes.SpellComboPointThreshold:New({
+    spells.sliceAndDice = TRB.Classes.SpellComboPointThreshold:New({
         id = 315496,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -82,7 +76,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-    self.feint = TRB.Classes.SpellThreshold:New({
+    spells.feint = TRB.Classes.SpellThreshold:New({
         id = 1966,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "feint",
@@ -96,7 +90,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
     })
 
     --Rogue Talent Abilities
-    self.shiv = TRB.Classes.SpellComboPointThreshold:New({
+    spells.shiv = TRB.Classes.SpellComboPointThreshold:New({
         id = 5938,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -105,7 +99,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         isTalent = true,
         category = "offensive"
     })
-    self.sap = TRB.Classes.SpellThreshold:New({ -- Baseline
+    spells.sap = TRB.Classes.SpellThreshold:New({ -- Baseline
         id = 6770,
         primaryResourceType = Enum.PowerType.Energy,
         stealth = true,
@@ -113,7 +107,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         baseline = true,
         category = "utility"
     })
-    self.gouge = TRB.Classes.SpellComboPointThreshold:New({
+    spells.gouge = TRB.Classes.SpellComboPointThreshold:New({
         id = 1776,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -123,17 +117,17 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         isTalent = true,
         category = "utility"
     })
-    self.subterfuge = TRB.Classes.SpellBase:New({
+    spells.subterfuge = TRB.Classes.SpellBase:New({
         id = 115192,
         isTalent = true
     })
 
-    self.adrenalineRush = TRB.Classes.SpellBase:New({
+    spells.adrenalineRush = TRB.Classes.SpellBase:New({
         id = 13750
     })
 
     -- PvP
-    self.deathFromAbove = TRB.Classes.SpellComboPointThreshold:New({
+    spells.deathFromAbove = TRB.Classes.SpellComboPointThreshold:New({
         id = 269513,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "deathFromAbove",
@@ -142,7 +136,7 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         isPvp = true,
         category = "pvp"
     })
-    self.dismantle = TRB.Classes.SpellThreshold:New({
+    spells.dismantle = TRB.Classes.SpellThreshold:New({
         id = 207777,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "dismantle",
@@ -150,13 +144,10 @@ function TRB.Classes.Mainline.Rogue.RogueBaseSpells:New()
         isPvp = true,
         category = "pvp"
     })
-    self.echoingReprimand = TRB.Classes.SpellBase:New({
+    spells.echoingReprimand = TRB.Classes.SpellBase:New({
         id = 470671
     })
-
-    return self
 end
-
 
 ---@class TRB.Classes.Mainline.Rogue.AssassinationSpells : TRB.Classes.Mainline.Rogue.RogueBaseSpells
 ---@field public improvedGarrote TRB.Classes.SpellBase
@@ -170,16 +161,14 @@ end
 ---@field public rupture TRB.Classes.SpellComboPointThreshold
 ---@field public crimsonTempest TRB.Classes.SpellComboPointThreshold
 ---@field public kingsbane TRB.Classes.SpellComboPointThreshold
-TRB.Classes.Mainline.Rogue.AssassinationSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Rogue.RogueBaseSpells})
-TRB.Classes.Mainline.Rogue.AssassinationSpells.__index = TRB.Classes.Mainline.Rogue.AssassinationSpells
 
-function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
-    ---@type TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    local base = TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Rogue.AssassinationSpells) --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
+---Adds the Assassination abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Rogue.AssassinationSpells
+local function FillAssassinationSpells(spells)
+    FillRogueBaseSpells(spells)
 
     -- Rogue Class Baseline Abilities
-    self.ambush = TRB.Classes.SpellComboPointThreshold:New({
+    spells.ambush = TRB.Classes.SpellComboPointThreshold:New({
         id = 8676,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 2,
@@ -188,10 +177,10 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.shiv.baseline = true
+    spells.shiv.baseline = true
 
     -- Assassination Baseline Abilities
-    self.envenom = TRB.Classes.SpellComboPointThreshold:New({
+    spells.envenom = TRB.Classes.SpellComboPointThreshold:New({
         id = 32645,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -199,7 +188,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.fanOfKnives = TRB.Classes.SpellComboPointThreshold:New({
+    spells.fanOfKnives = TRB.Classes.SpellComboPointThreshold:New({
         id = 51723,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -208,7 +197,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-    self.garrote = TRB.Classes.SpellComboPointThreshold:New({
+    spells.garrote = TRB.Classes.SpellComboPointThreshold:New({
         id = 703,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -221,7 +210,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         pandemic = true,
         category = "offensive"
     })
-    self.mutilate = TRB.Classes.SpellComboPointThreshold:New({
+    spells.mutilate = TRB.Classes.SpellComboPointThreshold:New({
         id = 1329,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 2,
@@ -230,7 +219,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.poisonedKnife = TRB.Classes.SpellComboPointThreshold:New({
+    spells.poisonedKnife = TRB.Classes.SpellComboPointThreshold:New({
         id = 185565,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -238,7 +227,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.rupture = TRB.Classes.SpellComboPointThreshold:New({
+    spells.rupture = TRB.Classes.SpellComboPointThreshold:New({
         id = 1943,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -247,7 +236,7 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         category = "offensive"
     })
 
-    self.crimsonTempest = TRB.Classes.SpellComboPointThreshold:New({
+    spells.crimsonTempest = TRB.Classes.SpellComboPointThreshold:New({
         id = 1247227,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -256,19 +245,19 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-    self.improvedGarrote = TRB.Classes.SpellBase:New({
+    spells.improvedGarrote = TRB.Classes.SpellBase:New({
         id = 381632,
         stealthBuffId = 392401,
         buffId = 392403,
         isTalent = true
     })
     -- TODO: Add Doomblade as a bleed
-    self.blindside = TRB.Classes.SpellBase:New({
+    spells.blindside = TRB.Classes.SpellBase:New({
         id = 121153,
         duration = 10,
         isTalent = true
     })
-    self.kingsbane = TRB.Classes.SpellComboPointThreshold:New({
+    spells.kingsbane = TRB.Classes.SpellComboPointThreshold:New({
         id = 385627,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -278,54 +267,6 @@ function TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
         isTalent = true,
         category = "offensive"
     })
-
-    return self
-end
-
----Fills barTextVariables for Assassination Rogue options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Rogue.AssassinationSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Rogue.AssassinationSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#blindside", icon = spells.blindside.icon, description = spells.blindside.name, printInSettings = true },
-		{ variable = "#crimsonTempest", icon = spells.crimsonTempest.icon, description = spells.crimsonTempest.name, printInSettings = true },
-		{ variable = "#ct", icon = spells.crimsonTempest.icon, description = spells.crimsonTempest.name, printInSettings = false },
-		{ variable = "#deathFromAbove", icon = spells.deathFromAbove.icon, description = spells.deathFromAbove.name, printInSettings = true },
-		{ variable = "#dismantle", icon = spells.dismantle.icon, description = spells.dismantle.name, printInSettings = true },
-		{ variable = "#garrote", icon = spells.garrote.icon, description = spells.garrote.name, printInSettings = true },
-		{ variable = "#rupture", icon = spells.rupture.icon, description = spells.rupture.name, printInSettings = true },
-		{ variable = "#sad", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = true },
-		{ variable = "#sliceAndDice", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = false },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$inStealth", description = L["BarTextVariableInStealth"], printInSettings = true, color = false },
-
-		{ variable = "$energy", description = L["RogueAssassinationBarTextVariable_energy"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$energyMax", description = L["RogueAssassinationBarTextVariable_energyMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		
-		{ variable = "$comboPoints", description = L["RogueAssassinationBarTextVariable_comboPoints"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$comboPointsMax", description = L["RogueAssassinationBarTextVariable_comboPointsMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
-		--[[
-		-- Proc
-		{ variable = "$blindsideTime", description = L["RogueAssassinationBarTextVariable_blindsideTime"], printInSettings = true, color = false },]]
-	})
-end
-
----Gets built-in castbar channel tick profiles for Assassination, keyed by spell id. Fresh tables each call.
----@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Rogue.AssassinationSpells.GetCastbarTickProfiles()
-	return {}
 end
 
 ---@class TRB.Classes.Mainline.Rogue.ThresholdState : TRB.Classes.ThresholdState
@@ -380,7 +321,7 @@ local function EchoingReprimand(line)
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
+local assassinationSnowflakes = {
 	before = {
 		stealth = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
@@ -399,8 +340,7 @@ TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
 	spells = {
 		garrote = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Rogue.AssassinationSpells]]
-			local improvedGarrote = line.state.snapshotData.snapshots[spells.improvedGarrote.id]
-			if (line.state.settings.colors.threshold.special.enabled and improvedGarrote.attributes.isActiveStealth) or improvedGarrote.buff.isActive then
+			if line.state.snapshotData.snapshots[spells.improvedGarrote.id].buff.isActive then
 				line:Special("special")
 			else
 				line:ColorByCooldown()
@@ -414,7 +354,6 @@ TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
 	},
 	finisher = TRB.Classes.ThresholdLine.UnusableWithoutComboPoints,
 }
-
 
 ---@class TRB.Classes.Mainline.Rogue.OutlawSpells : TRB.Classes.Mainline.Rogue.RogueBaseSpells
 ---@field public opportunity TRB.Classes.SpellBase
@@ -435,16 +374,15 @@ TRB.Classes.Mainline.Rogue.AssassinationSpells.thresholdSnowflakes = {
 ---@field public pistolShot TRB.Classes.SpellComboPointThreshold
 ---@field public sinisterStrike TRB.Classes.SpellComboPointThreshold
 ---@field public coupDeGrace TRB.Classes.SpellComboPointThreshold
-TRB.Classes.Mainline.Rogue.OutlawSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Rogue.RogueBaseSpells})
-TRB.Classes.Mainline.Rogue.OutlawSpells.__index = TRB.Classes.Mainline.Rogue.OutlawSpells
+---@field public killingSpree TRB.Classes.SpellComboPointThreshold
 
-function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
-    ---@type TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    local base = TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Rogue.OutlawSpells) --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
+---Adds the Outlaw abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Rogue.OutlawSpells
+local function FillOutlawSpells(spells)
+    FillRogueBaseSpells(spells)
 
     -- Rogue Class Baseline Abilities
-    self.ambush = TRB.Classes.SpellComboPointThreshold:New({
+    spells.ambush = TRB.Classes.SpellComboPointThreshold:New({
         id = 8676,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 2,
@@ -455,7 +393,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     })
     
     -- Outlaw Baseline Abilities
-    self.betweenTheEyes = TRB.Classes.SpellComboPointThreshold:New({
+    spells.betweenTheEyes = TRB.Classes.SpellComboPointThreshold:New({
         id = 315341,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -467,7 +405,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.dispatch = TRB.Classes.SpellComboPointThreshold:New({
+    spells.dispatch = TRB.Classes.SpellComboPointThreshold:New({
         id = 2098,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -476,7 +414,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.pistolShot = TRB.Classes.SpellComboPointThreshold:New({
+    spells.pistolShot = TRB.Classes.SpellComboPointThreshold:New({
         id = 185763,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -486,7 +424,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.sinisterStrike = TRB.Classes.SpellComboPointThreshold:New({
+    spells.sinisterStrike = TRB.Classes.SpellComboPointThreshold:New({
         id = 193315,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -496,12 +434,12 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.opportunity = TRB.Classes.SpellBase:New({
+    spells.opportunity = TRB.Classes.SpellBase:New({
         id = 195627,
         baseline = true,
         isTalent = true
     })
-    self.bladeFlurry = TRB.Classes.SpellThreshold:New({
+    spells.bladeFlurry = TRB.Classes.SpellThreshold:New({
         id = 13877,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "bladeFlurry",
@@ -515,15 +453,15 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     })
 
     -- Outlaw Spec Abilities
-    self.adrenalineRush.attributes.cooldownWindowColor = "restlessBlades"
-    self.adrenalineRush.isTalent = true
+    spells.adrenalineRush.attributes.cooldownWindowColor = "restlessBlades"
+    spells.adrenalineRush.isTalent = true
 
-    self.restlessBlades = TRB.Classes.SpellBase:New({
+    spells.restlessBlades = TRB.Classes.SpellBase:New({
         id = 79096,
         isTalent = true,
         cooldownReductionPerComboPoint = 1
     })
-    self.rollTheBones = TRB.Classes.SpellThreshold:New({
+    spells.rollTheBones = TRB.Classes.SpellThreshold:New({
         id = 1214909,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "rollTheBones",
@@ -535,41 +473,41 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
     })
 
     -- Roll the Bones outcomes
-    self.oneOfAKind = TRB.Classes.SpellBase:New({
+    spells.oneOfAKind = TRB.Classes.SpellBase:New({
         id = 1214933,
         duration = 30,
         outcomeLevel = 1
     })
-    self.doubleTrouble = TRB.Classes.SpellBase:New({
+    spells.doubleTrouble = TRB.Classes.SpellBase:New({
         id = 1214934,
         duration = 30,
         outcomeLevel = 2
     })
-    self.tripleThreat = TRB.Classes.SpellBase:New({
+    spells.tripleThreat = TRB.Classes.SpellBase:New({
         id = 1214935,
         duration = 30,
         outcomeLevel = 3,
         restlessBladesBonus = 0.3
     })
-    self.jackpot = TRB.Classes.SpellBase:New({
+    spells.jackpot = TRB.Classes.SpellBase:New({
         id = 1214937,
         duration = 30,
         outcomeLevel = 4,
         restlessBladesBonus = 0.3
     })
-    self.dragonBoneDice = TRB.Classes.SpellBase:New({
+    spells.dragonBoneDice = TRB.Classes.SpellBase:New({
         id = 1259481,
         isTalent = true,
         restlessBladesBonus = 0.1
     })
-    self.bladeRush = TRB.Classes.SpellBase:New({
+    spells.bladeRush = TRB.Classes.SpellBase:New({
         id = 271877,
         isTalent = true,
         resource = 30,
         duration = 6,
         cooldown = 45
     })
-    self.killingSpree = TRB.Classes.SpellComboPointThreshold:New({
+    spells.killingSpree = TRB.Classes.SpellComboPointThreshold:New({
         id = 51690,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "killingSpree",
@@ -581,15 +519,15 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-    self.floatLikeAButterfly = TRB.Classes.SpellBase:New({
+    spells.floatLikeAButterfly = TRB.Classes.SpellBase:New({
         id = 354897,
         isTalent = true
     })
-    self.feint.attributes.cooldownWindowColor = "restlessBlades"
-    self.feint.attributes.floatLikeAButterfly = true
+    spells.feint.attributes.cooldownWindowColor = "restlessBlades"
+    spells.feint.attributes.floatLikeAButterfly = true
 
     -- Trickster
-    self.coupDeGrace = TRB.Classes.SpellComboPointThreshold:New({
+    spells.coupDeGrace = TRB.Classes.SpellComboPointThreshold:New({
         id = 441776,
         talentId = 441423,
         primaryResourceType = Enum.PowerType.Energy,
@@ -599,70 +537,28 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-
-    return self
 end
 
----Fills barTextVariables for Outlaw Rogue options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Rogue.OutlawSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Rogue.OutlawSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.OutlawSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#adrenalineRush", icon = spells.adrenalineRush.icon, description = spells.adrenalineRush.name, printInSettings = true },
-		{ variable = "#betweenTheEyes", icon = spells.betweenTheEyes.icon, description = spells.betweenTheEyes.name, printInSettings = true },
-		{ variable = "#bladeFlurry", icon = spells.bladeFlurry.icon, description = spells.bladeFlurry.name, printInSettings = true },
-		{ variable = "#bladeRush", icon = spells.bladeRush.icon, description = spells.bladeRush.name, printInSettings = true },
-		{ variable = "#deathFromAbove", icon = spells.deathFromAbove.icon, description = spells.deathFromAbove.name, printInSettings = true },
-		{ variable = "#dispatch", icon = spells.dispatch.icon, description = spells.dispatch.name, printInSettings = true },
-		{ variable = "#dismantle", icon = spells.dismantle.icon, description = spells.dismantle.name, printInSettings = true },
-		{ variable = "#doubleTrouble", icon = spells.doubleTrouble.icon, description = spells.doubleTrouble.name, printInSettings = true },
-		{ variable = "#jackpot", icon = spells.jackpot.icon, description = spells.jackpot.name, printInSettings = true },
-		{ variable = "#oneOfAKind", icon = spells.oneOfAKind.icon, description = spells.oneOfAKind.name, printInSettings = true },
-		{ variable = "#opportunity", icon = spells.opportunity.icon, description = spells.opportunity.name, printInSettings = true },
-		{ variable = "#pistolShot", icon = spells.pistolShot.icon, description = spells.pistolShot.name, printInSettings = true },
-		{ variable = "#rollTheBones", icon = spells.rollTheBones.icon, description = spells.rollTheBones.name, printInSettings = true },
-		{ variable = "#rtbBuff", icon = spells.rollTheBones.icon, description = L["RogueOutlawBarTextIcon_rtbBuff"], printInSettings = true },
-		{ variable = "#sad", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = true },
-		{ variable = "#sliceAndDice", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = false },
-		{ variable = "#sinisterStrike", icon = spells.sinisterStrike.icon, description = spells.sinisterStrike.name, printInSettings = true },
-		{ variable = "#tripleThreat", icon = spells.tripleThreat.icon, description = spells.tripleThreat.name, printInSettings = true },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
+---Outlaw's own bar text values.
+---@return table[]
+local function OutlawBarTextValues()
 	local logicTypes = TRB.Functions.BarText.VariableLogicType
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$inStealth", description = L["BarTextVariableInStealth"], printInSettings = true, color = false },
-
-
-		{ variable = "$energy", description = L["RogueOutlawBarTextVariable_energy"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$energyMax", description = L["RogueOutlawBarTextVariable_energyMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		
-		{ variable = "$comboPoints", description = L["RogueOutlawBarTextVariable_comboPoints"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$comboPointsMax", description = L["RogueOutlawBarTextVariable_comboPointsMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
+	return {
 		{ variable = "$rtbBuffTime", description = L["RogueOutlawBarTextVariable_rtbOutcomeTime"], printInSettings = true, color = false },
 		{ variable = "$rtbBuffName", description = L["RogueOutlawBarTextVariable_rtbOutcomeName"], printInSettings = true, color = false,
 			logicType = logicTypes.TEXT, booleanCheck = true, comparisonUsable = false },
 		{ variable = "$rtbBuffLevel", description = L["RogueOutlawBarTextVariable_rtbOutcomeLevel"], printInSettings = true, color = false,
 			logicType = logicTypes.INTEGER, booleanCheck = true },
-		{ variable = "$oneOfAKindTime", description = L["RogueOutlawBarTextVariable_oneOfAKindTime"], printInSettings = true, color = false },
-		{ variable = "$doubleTroubleTime", description = L["RogueOutlawBarTextVariable_doubleTroubleTime"], printInSettings = true, color = false },
-		{ variable = "$tripleThreatTime", description = L["RogueOutlawBarTextVariable_tripleThreatTime"], printInSettings = true, color = false },
-		{ variable = "$jackpotTime", description = L["RogueOutlawBarTextVariable_jackpotTime"], printInSettings = true, color = false },
-	})
+		{ variable = "$oneOfAKindTime", timer = "oneOfAKind", description = L["RogueOutlawBarTextVariable_oneOfAKindTime"], printInSettings = true, color = false },
+		{ variable = "$doubleTroubleTime", timer = "doubleTrouble", description = L["RogueOutlawBarTextVariable_doubleTroubleTime"], printInSettings = true, color = false },
+		{ variable = "$tripleThreatTime", timer = "tripleThreat", description = L["RogueOutlawBarTextVariable_tripleThreatTime"], printInSettings = true, color = false },
+		{ variable = "$jackpotTime", timer = "jackpot", description = L["RogueOutlawBarTextVariable_jackpotTime"], printInSettings = true, color = false },
+	}
 end
 
 ---Gets built-in castbar channel tick profiles for Outlaw, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Rogue.OutlawSpells.GetCastbarTickProfiles()
+local function OutlawTickProfiles()
 	return {
 		-- Killing Spree
 		[51690] = { mode = "fixedCount", baseTickRate = 0.5, tickCountSource = "comboPointsSpent", bonusTicksPerChargedPoint = 2 },
@@ -670,7 +566,7 @@ function TRB.Classes.Mainline.Rogue.OutlawSpells.GetCastbarTickProfiles()
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
+local outlawSnowflakes = {
 	before = { stealth = StealthViaBuff },
 	steadySpells = {
 		betweenTheEyes = TRB.Classes.ThresholdLine.ColorByCooldown,
@@ -716,7 +612,6 @@ TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
 	},
 }
 
-
 ---@class TRB.Classes.Mainline.Rogue.SubtletySpells : TRB.Classes.Mainline.Rogue.RogueBaseSpells
 ---@field public shadowTechniques TRB.Classes.SpellBase
 ---@field public symbolsOfDeath TRB.Classes.SpellBase
@@ -739,18 +634,17 @@ TRB.Classes.Mainline.Rogue.OutlawSpells.thresholdSnowflakes = {
 ---@field public secretTechnique TRB.Classes.SpellComboPointThreshold
 ---@field public goremawsBite TRB.Classes.SpellComboPointThreshold
 ---@field public killingSpree TRB.Classes.SpellComboPointThreshold
-TRB.Classes.Mainline.Rogue.SubtletySpells = setmetatable({}, {__index = TRB.Classes.Mainline.Rogue.RogueBaseSpells})
-TRB.Classes.Mainline.Rogue.SubtletySpells.__index = TRB.Classes.Mainline.Rogue.SubtletySpells
+---@field public coupDeGrace TRB.Classes.SpellComboPointThreshold
 
-function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
-    ---@type TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    local base = TRB.Classes.Mainline.Rogue.RogueBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Rogue.SubtletySpells) --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
+---Adds the Subtlety abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Rogue.SubtletySpells
+local function FillSubtletySpells(spells)
+    FillRogueBaseSpells(spells)
 
     -- Shot in the Dark gives Subtlety a second charge while it lasts.
-    self.cheapShot.hasCharges = true
+    spells.cheapShot.hasCharges = true
 
-    self.eviscerate = TRB.Classes.SpellComboPointThreshold:New({ -- This is technically a Rogue ability but is missing from the other specs
+    spells.eviscerate = TRB.Classes.SpellComboPointThreshold:New({ -- This is technically a Rogue ability but is missing from the other specs
         id = 196819,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -761,7 +655,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
     })
 
     -- Subtlety Baseline Abilities
-    self.backstab = TRB.Classes.SpellComboPointThreshold:New({
+    spells.backstab = TRB.Classes.SpellComboPointThreshold:New({
         id = 53,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -770,7 +664,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.blackPowder = TRB.Classes.SpellComboPointThreshold:New({
+    spells.blackPowder = TRB.Classes.SpellComboPointThreshold:New({
         id = 319175,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -779,7 +673,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.shadowstrike = TRB.Classes.SpellComboPointThreshold:New({
+    spells.shadowstrike = TRB.Classes.SpellComboPointThreshold:New({
         id = 185438,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 2,
@@ -788,7 +682,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.shurikenStorm = TRB.Classes.SpellComboPointThreshold:New({
+    spells.shurikenStorm = TRB.Classes.SpellComboPointThreshold:New({
         id = 197835,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -798,7 +692,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-    self.shurikenToss = TRB.Classes.SpellComboPointThreshold:New({
+    spells.shurikenToss = TRB.Classes.SpellComboPointThreshold:New({
         id = 114014,
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
@@ -806,25 +700,25 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.shadowTechniques = TRB.Classes.SpellBase:New({
+    spells.shadowTechniques = TRB.Classes.SpellBase:New({
         id = 196911
     })
-    self.symbolsOfDeath = TRB.Classes.SpellBase:New({
+    spells.symbolsOfDeath = TRB.Classes.SpellBase:New({
         id = 212283,
         baseline = true
     })
-    self.shadowDance = TRB.Classes.SpellBase:New({
+    spells.shadowDance = TRB.Classes.SpellBase:New({
         id = 185422,
         baseline = true
     })
 
     -- Subtlety Spec Abilities		
     --TODO: Do something with this tracking!	
-    self.shadowBlades = TRB.Classes.SpellBase:New({
+    spells.shadowBlades = TRB.Classes.SpellBase:New({
         id = 121471,
         isTalent = true
     })
-    self.gloomblade = TRB.Classes.SpellThreshold:New({
+    spells.gloomblade = TRB.Classes.SpellThreshold:New({
         id = 200758,
         primaryResourceType = Enum.PowerType.Energy,
         settingKey = "gloomblade",
@@ -832,7 +726,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.secretTechnique = TRB.Classes.SpellComboPointThreshold:New({
+    spells.secretTechnique = TRB.Classes.SpellComboPointThreshold:New({
         id = 280719,
         primaryResourceType = Enum.PowerType.Energy,
         comboPoints = true,
@@ -841,7 +735,7 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.goremawsBite = TRB.Classes.SpellComboPointThreshold:New({
+    spells.goremawsBite = TRB.Classes.SpellComboPointThreshold:New({
         id = 426591,
         buffId = 426593,
         primaryResourceType = Enum.PowerType.Energy,
@@ -851,32 +745,37 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         isTalent = true,
         category = "offensive"
     })
-    self.shotInTheDark = TRB.Classes.SpellBase:New({
+    spells.shotInTheDark = TRB.Classes.SpellBase:New({
         id = 257506,
-        isTalent = true
+        isTalent = true,
+        simpleBuff = "always"
     })
-    self.flagellation = TRB.Classes.SpellBase:New({
+    spells.flagellation = TRB.Classes.SpellBase:New({
         id = 384631,
         isTalent = true
     })
-    self.silentStorm = TRB.Classes.SpellBase:New({
+    spells.silentStorm = TRB.Classes.SpellBase:New({
         id = 385727,
+        simpleBuff = "always"
     })
-    self.finalityBlackPowder = TRB.Classes.SpellBase:New({
+    spells.finalityBlackPowder = TRB.Classes.SpellBase:New({
         id = 385948,
+        simpleBuff = "always"
     })
-    self.finalityEviscerate = TRB.Classes.SpellBase:New({
+    spells.finalityEviscerate = TRB.Classes.SpellBase:New({
         id = 385949,
+        simpleBuff = "always"
     })
-    self.finalityRupture = TRB.Classes.SpellBase:New({
+    spells.finalityRupture = TRB.Classes.SpellBase:New({
         id = 385951,
+        simpleBuff = "always"
     })
-    self.inevitability = TRB.Classes.SpellBase:New({
+    spells.inevitability = TRB.Classes.SpellBase:New({
         id = 382512,
         isTalent = true
     })
     -- Trickster
-    self.coupDeGrace = TRB.Classes.SpellComboPointThreshold:New({
+    spells.coupDeGrace = TRB.Classes.SpellComboPointThreshold:New({
         id = 441776,
         talentId = 441423,
         primaryResourceType = Enum.PowerType.Energy,
@@ -886,54 +785,10 @@ function TRB.Classes.Mainline.Rogue.SubtletySpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-       
-    return self
-end
-
----Fills barTextVariables for Subtlety Rogue options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Rogue.SubtletySpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Rogue.SubtletySpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Rogue.SubtletySpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#deathFromAbove", icon = spells.deathFromAbove.icon, description = spells.deathFromAbove.name, printInSettings = true },
-		{ variable = "#dismantle", icon = spells.dismantle.icon, description = spells.dismantle.name, printInSettings = true },
-		{ variable = "#flagellation", icon = spells.flagellation.icon, description = spells.flagellation.name, printInSettings = true },
-		{ variable = "#sad", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = true },
-		{ variable = "#sliceAndDice", icon = spells.sliceAndDice.icon, description = spells.sliceAndDice.name, printInSettings = false },
-		{ variable = "#shadowTechniques", icon = spells.shadowTechniques.icon, description = spells.shadowTechniques.name, printInSettings = true },
-		{ variable = "#sod", icon = spells.symbolsOfDeath.icon, description = spells.symbolsOfDeath.name, printInSettings = true },
-		{ variable = "#symbolsOfDeath", icon = spells.symbolsOfDeath.icon, description = spells.symbolsOfDeath.name, printInSettings = false },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$inStealth", description = L["BarTextVariableInStealth"], printInSettings = true, color = false },
-
-
-		{ variable = "$energy", description = L["RogueSubtletyBarTextVariable_energy"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$energyMax", description = L["RogueSubtletyBarTextVariable_energyMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		
-		{ variable = "$comboPoints", description = L["RogueSubtletyBarTextVariable_comboPoints"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$comboPointsMax", description = L["RogueSubtletyBarTextVariable_comboPointsMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-	})
-end
-
----Gets built-in castbar channel tick profiles for Subtlety, keyed by spell id. Fresh tables each call.
----@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Rogue.SubtletySpells.GetCastbarTickProfiles()
-	return {}
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes = {
+local subtletySnowflakes = {
 	before = { stealth = StealthViaBuff },
 	steadySpells = {
 		sliceAndDice = TRB.Classes.ThresholdLine.ColorByUsable,
@@ -985,205 +840,226 @@ TRB.Classes.Mainline.Rogue.SubtletySpells.thresholdSnowflakes = {
 	end,
 }
 
+---@type TRB.Classes.AudioCueCounterSource
+local comboPointCounter = {
+	id = "comboPoints",
+	label = L["RogueAudioCueSourceComboPoints"],
+	description = L["RogueAudioCueSourceComboPointsDescription"],
+	sliderLabel = L["RogueComboPointThresholdSliderTitle"],
+	defaultName = L["RogueAudioCueComboPointDefaultName"],
+	min = 0,
+	max = 7,
+	step = 1,
+	decimals = 0,
+	compare = "atLeast",
+	requiresCombat = true,
+	legacyIds = { "comboPointThreshold1", "comboPointThreshold2" },
+	defaultCues = {
+		{
+			id = "comboPointThreshold1",
+			name = L["RogueAudioComboPointThreshold1"],
+			enabled = false,
+			sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+			soundName = L["LSMSoundBoxingArenaGong"],
+			thresholdValue = 3,
+		},
+		{
+			id = "comboPointThreshold2",
+			name = L["RogueAudioComboPointThreshold2"],
+			enabled = false,
+			sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+			soundName = L["LSMSoundBoxingArenaGong"],
+			thresholdValue = 5,
+		},
+	},
+}
 
---[[
-    BarGroups Factory for Rogue
-    Creates the appropriate BarGroup instances for each Rogue specialization.
-    
-    All Rogue specs use:
-    - Primary bar (N=1): Energy
-    - Secondary bar (N=5-7): Combo Points
-]]
+local comboPointLabels = { L["ComboPoint1"], L["ComboPoint2"], L["ComboPoint3"], L["ComboPoint4"], L["ComboPoint5"], L["ComboPoint6"], L["ComboPoint7"] }
 
----@class TRB.Classes.Mainline.Rogue.BarGroupsFactory
-TRB.Classes.Mainline.Rogue.BarGroupsFactory = {}
-TRB.Classes.Mainline.Rogue.BarGroupsFactory.__index = TRB.Classes.Mainline.Rogue.BarGroupsFactory
-
----Creates BarGroup instances for the specified Rogue specialization
----@param specId integer # 1=Assassination, 2=Outlaw, 3=Subtlety
----@param parentFrame Frame # The parent frame for the primary bar group (typically UIParent)
----@return table<string, TRB.Classes.BarGroup> # Table of bar groups keyed by name
-function TRB.Classes.Mainline.Rogue.BarGroupsFactory:CreateForSpec(specId, parentFrame)
-    local barGroups = {}
-
-    -- Primary Energy bar (1 node) - all specs
-    barGroups.primary = TRB.Classes.BarGroup:New(
-        parentFrame,
-        "TwintopResourceBarFrame",
-        1,
-        true -- isPrimary
-    )
-
-    -- Combo Points (5 nodes by default, can be up to 7 with talents) - all specs
-    -- Secondary bars are parented to UIParent for independent visibility
-    barGroups.secondary = TRB.Classes.BarGroup:New(
-        UIParent,
-        "TwintopResourceBarFrame_ComboPoint",
-        5,
-        false -- not primary
-    )
-
-    -- Health bar (1 node)
-    barGroups.health = TRB.Classes.BarGroup:New(
-        parentFrame or UIParent,
-        "TwintopResourceBarFrame_Health",
-        1,
-        false -- not primary
-    )
-
-    return barGroups
-end
-
----Gets the bar group configuration for a spec
----@param specId integer
----@return table # Configuration describing the bar groups for this spec
-function TRB.Classes.Mainline.Rogue.BarGroupsFactory:GetSpecConfiguration(specId)
-    return {
-        primary = {
-            maxNodes = 1,
-            isPrimary = true,
-            resourceType = "Energy"
-        },
-        secondary = {
-            maxNodes = 7, -- Max possible with talents
-            isPrimary = false,
-            resourceType = "ComboPoints"
-        },
-        health = {
-            maxNodes = 1,
-            isPrimary = false,
-            resourceType = "Health"
-        }
-    }
-end
-
--- Register barTextVariables fillers for cross-class options panel support
-TRB.Data.barTextVariablesRegistry = TRB.Data.barTextVariablesRegistry or {}
-TRB.Data.barTextVariablesRegistry["rogue_assassination"] = TRB.Classes.Mainline.Rogue.AssassinationSpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["rogue_outlaw"] = TRB.Classes.Mainline.Rogue.OutlawSpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["rogue_subtlety"] = TRB.Classes.Mainline.Rogue.SubtletySpells.FillBarTextVariables
-
--- Register built-in castbar channel tick profiles for spec default settings
-TRB.Data.castbarTickProfilesRegistry = TRB.Data.castbarTickProfilesRegistry or {}
-TRB.Data.castbarTickProfilesRegistry["rogue_assassination"] = TRB.Classes.Mainline.Rogue.AssassinationSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["rogue_outlaw"] = TRB.Classes.Mainline.Rogue.OutlawSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["rogue_subtlety"] = TRB.Classes.Mainline.Rogue.SubtletySpells.GetCastbarTickProfiles
-
--- Register audio cue vocabularies
-do
-	local L = TRB.Localization
-
-	local function ComboPointSource()
-		return {
-			id = "comboPoints",
-			label = L["RogueAudioCueSourceComboPoints"],
-			description = L["RogueAudioCueSourceComboPointsDescription"],
-			sliderLabel = L["RogueComboPointThresholdSliderTitle"],
-			defaultName = L["RogueAudioCueComboPointDefaultName"],
-			min = 0,
-			max = 7,
-			step = 1,
-			decimals = 0,
-			compare = "atLeast",
-			requiresCombat = true,
-			legacyIds = { "comboPointThreshold1", "comboPointThreshold2" },
-			defaultCues = {
-				{
-					id = "comboPointThreshold1",
-					name = L["RogueAudioComboPointThreshold1"],
-					enabled = false,
-					sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
-					soundName = L["LSMSoundBoxingArenaGong"],
-					thresholdValue = 3,
-				},
-				{
-					id = "comboPointThreshold2",
-					name = L["RogueAudioComboPointThreshold2"],
-					enabled = false,
-					sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
-					soundName = L["LSMSoundBoxingArenaGong"],
-					thresholdValue = 5,
-				},
+---A spec's Combo Points bar. It starts with 5 nodes and grows with the talents that raise the maximum.
+---@param most integer # the most Combo Points the spec can have
+---@return TRB.Templates.ArchetypeSecondary
+local function ComboPoints(most)
+	return {
+		resourceType = "ComboPoints",
+		name = L["ResourceComboPoints"],
+		colorLabels = {
+			header = L["ComboPointColorsHeader"],
+			sameColor = L["ComboPointCheckboxUseHighestForAll"],
+			sameColorTooltip = L["ComboPointCheckboxUseHighestForAllTooltip"],
+			border = L["ComboPointColorPickerBorder"],
+			background = L["ComboPointColorPickerBackground"],
+		},
+		colors = {
+			{ key = "base" },
+			{
+				key = "fiveComboPoints",
+				color = "FF99FF00",
+				label = L["ComboPointColorPickerFive"],
+				checkbox = { key = "override", inColor = true, default = true, label = L["ComboPointCheckboxFiveOverride"], tooltip = L["ComboPointCheckboxFiveOverrideTooltip"] },
 			},
-		}
-	end
-
-	local rollTheBonesOrHigher = {
-		key = "orHigher",
-		control = "checkbox",
-		label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
-		tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
-		default = false,
+			{ key = "penultimate", label = L["ComboPointColorPickerPenultimate"] },
+			{ key = "final", label = L["ComboPointColorPickerFinal"] },
+			{ key = "echoingReprimand", color = "FF68CCEF", label = L["RogueColorPickerEchoingReprimand"] },
+		},
+		nodeLabels = { unpack(comboPointLabels, 1, most) },
+		maxNodes = 5,
+		powerType = Enum.PowerType.ComboPoints,
+		variable = "comboPoints",
+		labels = { value = L["RogueAssassinationBarTextVariable_comboPoints"], max = L["RogueAssassinationBarTextVariable_comboPointsMax"] },
+		audioCueSource = comboPointCounter,
+		chargedColor = "echoingReprimand",
+		configuration = { maxNodes = 7 },
 	}
-	-- Roll the Bones' outcomes, each played by its own roll.
-	local rollTheBonesCues = {
-		{
-			id = "oneOfAKind",
-			label = L["RogueOutlawAudioOneOfAKind"],
-			trigger = L["RogueOutlawAudioTriggerOneOfAKind"],
-			tooltip = L["RogueOutlawAudioCheckboxOneOfAKindTooltip"],
-			config = { rollTheBonesOrHigher },
-		},
-		{
-			id = "doubleTrouble",
-			label = L["RogueOutlawAudioDoubleTrouble"],
-			trigger = L["RogueOutlawAudioTriggerDoubleTrouble"],
-			tooltip = L["RogueOutlawAudioCheckboxDoubleTroubleTooltip"],
-			config = { rollTheBonesOrHigher },
-		},
-		{
-			id = "tripleThreat",
-			label = L["RogueOutlawAudioTripleThreat"],
-			trigger = L["RogueOutlawAudioTriggerTripleThreat"],
-			tooltip = L["RogueOutlawAudioCheckboxTripleThreatTooltip"],
-			config = { rollTheBonesOrHigher },
-		},
-		{
-			id = "jackpot",
-			label = L["RogueOutlawAudioJackpot"],
-			trigger = L["RogueOutlawAudioTriggerJackpot"],
-			tooltip = L["RogueOutlawAudioCheckboxJackpotTooltip"],
-		},
-	}
-
-	for _, specName in ipairs({ "assassination", "outlaw", "subtlety" }) do
-		TRB.Functions.AudioCues:Register("rogue_" .. specName, {
-			builtIns = specName == "outlaw" and rollTheBonesCues or nil,
-			counters = { ComboPointSource() },
-		})
-	end
 end
 
--- Spec descriptors: the traits Core needs to know about these specs (see Core\Classes\SpecDescriptor.lua).
--- Everything class-specific that shared code used to hard-code by class/spec id is declared here instead.
-do
-	local L = TRB.Localization
-	local SpecDescriptor = TRB.Classes.SpecDescriptor
-	SpecDescriptor:Declare("rogue_assassination", {
-		secondary = { exportable = true },
-		barTextAnchorFrames = {
-			secondary = {
-				{ label = L["ComboPoint1"], frame = "ComboPoint_1" }, { label = L["ComboPoint2"], frame = "ComboPoint_2" }, { label = L["ComboPoint3"], frame = "ComboPoint_3" }, { label = L["ComboPoint4"], frame = "ComboPoint_4" },
-				{ label = L["ComboPoint5"], frame = "ComboPoint_5" }, { label = L["ComboPoint6"], frame = "ComboPoint_6" },
+---@type TRB.Classes.AudioCueConfigControl
+local rollTheBonesOrHigher = {
+	key = "orHigher",
+	control = "checkbox",
+	label = L["RogueOutlawAudioCheckboxRollTheBonesOrHigher"],
+	tooltip = L["RogueOutlawAudioCheckboxRollTheBonesOrHigherTooltip"],
+	default = false,
+}
+
+-- Roll the Bones' outcomes, each played by its own roll.
+---@type TRB.Classes.AudioCueBuiltIn[]
+local rollTheBonesCues = {
+	{
+		id = "oneOfAKind",
+		label = L["RogueOutlawAudioOneOfAKind"],
+		trigger = L["RogueOutlawAudioTriggerOneOfAKind"],
+		tooltip = L["RogueOutlawAudioCheckboxOneOfAKindTooltip"],
+		config = { rollTheBonesOrHigher },
+	},
+	{
+		id = "doubleTrouble",
+		label = L["RogueOutlawAudioDoubleTrouble"],
+		trigger = L["RogueOutlawAudioTriggerDoubleTrouble"],
+		tooltip = L["RogueOutlawAudioCheckboxDoubleTroubleTooltip"],
+		config = { rollTheBonesOrHigher },
+	},
+	{
+		id = "tripleThreat",
+		label = L["RogueOutlawAudioTripleThreat"],
+		trigger = L["RogueOutlawAudioTriggerTripleThreat"],
+		tooltip = L["RogueOutlawAudioCheckboxTripleThreatTooltip"],
+		config = { rollTheBonesOrHigher },
+	},
+	{
+		id = "jackpot",
+		label = L["RogueOutlawAudioJackpot"],
+		trigger = L["RogueOutlawAudioTriggerJackpot"],
+		tooltip = L["RogueOutlawAudioCheckboxJackpotTooltip"],
+	},
+}
+
+TRB.Templates.Classes:DefineClass("rogue", {
+	assassination = {
+		archetype = "energy",
+		spells = FillAssassinationSpells,
+		icons = {
+			"blindside",
+			{ spell = "crimsonTempest", names = { "crimsonTempest", "ct" } },
+			"deathFromAbove", "dismantle", "garrote", "rupture",
+			{ spell = "sliceAndDice", names = { "sad", "sliceAndDice" } },
+		},
+		stealth = true,
+		buffs = { "blindside", "echoingReprimand", "improvedGarrote", "sliceAndDice", "subterfuge" },
+		thresholdSnowflakes = assassinationSnowflakes,
+		secondary = ComboPoints(6),
+	},
+	outlaw = {
+		archetype = "energy",
+		spells = FillOutlawSpells,
+		icons = {
+			"adrenalineRush", "betweenTheEyes", "bladeFlurry", "bladeRush", "deathFromAbove", "dispatch", "dismantle",
+			"doubleTrouble", "jackpot", "oneOfAKind", "opportunity", "pistolShot", "rollTheBones",
+			{ spell = "rollTheBones", names = { "rtbBuff" }, description = L["RogueOutlawBarTextIcon_rtbBuff"] },
+			{ spell = "sliceAndDice", names = { "sad", "sliceAndDice" } },
+			"sinisterStrike", "tripleThreat",
+		},
+		stealth = true,
+		buffs = {
+			"bladeRush", "doubleTrouble", "echoingReprimand", "jackpot", "oneOfAKind", "opportunity", "sliceAndDice",
+			"subterfuge", "tripleThreat",
+		},
+		barTextValues = OutlawBarTextValues,
+		indicators = {
+			{
+				key = "rollTheBonesEnd",
+				gate = true,
+				color = "FFFF0000",
+				startsOff = true,
+				label = L["RogueOutlawIndicatorRollTheBonesEnd"],
+				tooltip = L["RogueOutlawIndicatorRollTheBonesEndTooltip"],
+				colorLabel = L["RogueOutlawIndicatorRollTheBonesEndColor"],
+				endOf = {
+					key = "rollTheBones",
+					sectionHeader = L["RogueOutlawHeaderEndOfRollTheBonesConfiguration"],
+					gcdRadioLabel = L["RogueOutlawCheckboxRollTheBonesGcds"],
+					gcdSliderLabel = L["RogueOutlawRollTheBonesGcds"],
+					timeRadioLabel = L["RogueOutlawCheckboxRollTheBonesTime"],
+					timeSliderLabel = L["RogueOutlawRollTheBonesTime"],
+				},
+			},
+			{
+				key = "jackpot",
+				gate = true,
+				color = "FF00FF00",
+				targets = { energyBar = { border = true } },
+				label = L["RogueOutlawIndicatorJackpot"],
+				tooltip = L["RogueOutlawIndicatorJackpotTooltip"],
+				colorLabel = L["RogueOutlawIndicatorJackpotColor"],
+			},
+			{
+				key = "tripleThreat",
+				gate = true,
+				color = "FF00FF00",
+				targets = { energyBar = { border = true } },
+				label = L["RogueOutlawIndicatorTripleThreat"],
+				tooltip = L["RogueOutlawIndicatorTripleThreatTooltip"],
+				colorLabel = L["RogueOutlawIndicatorTripleThreatColor"],
+			},
+			{
+				key = "doubleTrouble",
+				gate = true,
+				color = "FFFFFF00",
+				startsOff = true,
+				label = L["RogueOutlawIndicatorDoubleTrouble"],
+				tooltip = L["RogueOutlawIndicatorDoubleTroubleTooltip"],
+				colorLabel = L["RogueOutlawIndicatorDoubleTroubleColor"],
+			},
+			{
+				key = "oneOfAKind",
+				gate = true,
+				color = "FFFF8888",
+				targets = { energyBar = { border = true } },
+				label = L["RogueOutlawIndicatorOneOfAKind"],
+				tooltip = L["RogueOutlawIndicatorOneOfAKindTooltip"],
+				colorLabel = L["RogueOutlawIndicatorOneOfAKindColor"],
 			},
 		},
-	})
-	SpecDescriptor:Declare("rogue_outlaw", {
-		secondary = { exportable = true },
-		barTextAnchorFrames = {
-			secondary = {
-				{ label = L["ComboPoint1"], frame = "ComboPoint_1" }, { label = L["ComboPoint2"], frame = "ComboPoint_2" }, { label = L["ComboPoint3"], frame = "ComboPoint_3" }, { label = L["ComboPoint4"], frame = "ComboPoint_4" },
-				{ label = L["ComboPoint5"], frame = "ComboPoint_5" }, { label = L["ComboPoint6"], frame = "ComboPoint_6" }, { label = L["ComboPoint7"], frame = "ComboPoint_7" },
-			},
+		tickProfiles = OutlawTickProfiles,
+		thresholdSnowflakes = outlawSnowflakes,
+		secondary = ComboPoints(7),
+		audioCues = { builtIns = rollTheBonesCues },
+	},
+	subtlety = {
+		archetype = "energy",
+		spells = FillSubtletySpells,
+		icons = {
+			"deathFromAbove", "dismantle", "flagellation",
+			{ spell = "sliceAndDice", names = { "sad", "sliceAndDice" } },
+			"shadowTechniques",
+			{ spell = "symbolsOfDeath", names = { "sod", "symbolsOfDeath" } },
 		},
-	})
-	SpecDescriptor:Declare("rogue_subtlety", {
-		secondary = { exportable = true },
-		barTextAnchorFrames = {
-			secondary = {
-				{ label = L["ComboPoint1"], frame = "ComboPoint_1" }, { label = L["ComboPoint2"], frame = "ComboPoint_2" }, { label = L["ComboPoint3"], frame = "ComboPoint_3" }, { label = L["ComboPoint4"], frame = "ComboPoint_4" },
-				{ label = L["ComboPoint5"], frame = "ComboPoint_5" }, { label = L["ComboPoint6"], frame = "ComboPoint_6" }, { label = L["ComboPoint7"], frame = "ComboPoint_7" },
-			},
+		stealth = true,
+		buffs = {
+			"echoingReprimand", "finalityBlackPowder", "finalityEviscerate", "finalityRupture", "flagellation", "shadowBlades",
+			"shadowDance", "shotInTheDark", "silentStorm", "sliceAndDice", "subterfuge", "symbolsOfDeath",
 		},
-	})
-end
+		thresholdSnowflakes = subtletySnowflakes,
+		secondary = ComboPoints(7),
+	},
+})

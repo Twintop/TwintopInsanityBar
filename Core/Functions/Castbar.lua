@@ -34,6 +34,7 @@ TRB.Functions = TRB.Functions or {}
 ---@field private _renderedHideVersion integer? # Group hideVersion when the icon and shield were last asserted
 ---@field private _renderedBarSettings table? # Settings the icon and shield were last asserted from
 ---@field private _renderedActiveAlpha number?
+---@field private _renderedAppearance integer? # The node's appearanceVersion when its fill last got the cast's color
 ---@field private _nextStageTime number? # GetTime() a single-color empower next changes stage color
 ---@field private _steadyGroup TRB.Classes.BarGroup? # The group on screen while frames between ticks have nothing to do; see SetSteady
 ---@field private _steadyUntil number # GetTime() until which that holds
@@ -1246,11 +1247,12 @@ function CastbarRenderer:ApplyVisibleState(group, node, colors, model, barSettin
 		-- Re-asserts the stage color after a target change, an options change, or an appearance pass repaints the fill.
 		self._renderedTargetColor = targetColor
 		ApplyStateFillColor(node, colors, model, barSettings, self.barKey)
-	elseif self._renderedTargetColor ~= targetColor then
-		-- Target (and so its class color) changed mid-cast: re-apply just the fill.
+	elseif self._renderedTargetColor ~= targetColor or self._renderedAppearance ~= node.appearanceVersion then
+		-- Target (and so its class color) changed mid-cast, or a layout pass repainted the bar: re-apply just the fill.
 		self._renderedTargetColor = targetColor
 		ApplyStateFillColor(node, colors, model, barSettings, self.barKey)
 	end
+	self._renderedAppearance = node.appearanceVersion
 	-- Between ticks the updater recolors a single-color empower only once this time passes.
 	if model.state == "empower" and not segmented then
 		self._nextStageTime = model:GetNextEmpowerStageTime()

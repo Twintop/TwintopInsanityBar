@@ -357,6 +357,7 @@ function TRB.Functions.OptionsUi.Layout:GenerateBarDimensionsOptions(parent, con
 		f:SetScript("OnClick", function(self, ...)
 			local orientations = TRB.Functions.OptionsUi.Layout:SnapshotRenderedOrientations()
 			TRB.Data.settings.core.global[lowerClassName][specName].bar = self:GetChecked()
+			TRB.Functions.Profiles:PortLiveSettings()
 			TRB.Functions.Character:FillSpecializationCacheSettings(lowerClassName, specName)
 			TRB.Functions.OptionsUi.Layout:RotateFlippedOrientations(orientations)
 

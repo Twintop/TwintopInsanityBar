@@ -1,6 +1,8 @@
 local _, TRB = ...
+local L = TRB.Localization
 
-TRB.Classes = TRB.Classes or {}
+-- Priest (Mainline): Mana with Power Word: Radiance's charges for Discipline and the Holy Words for Holy, and Insanity with a mana bar for Shadow.
+
 TRB.Classes.Mainline.Priest = TRB.Classes.Mainline.Priest or {}
 
 ---@class TRB.Classes.Mainline.Priest.HolyWordSpell : TRB.Classes.SpellBase
@@ -35,31 +37,25 @@ function TRB.Classes.Mainline.Priest.HolyWordSpell:New(spellAttributes)
 	return self
 end
 
-
----@class TRB.Classes.Mainline.Priest.HealerSpells : TRB.Classes.Mainline.Healer.HealerSpells
+---@class TRB.Classes.Mainline.Priest.HealerSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public flashHeal TRB.Classes.SpellBase
 ---@field public surgeOfLight TRB.Classes.SpellBase
 ---@field public angelicFeather TRB.Classes.SpellBase
 ---@field public powerWordShield TRB.Classes.SpellBase
 ---@field public voidbinding TRB.Classes.SpellBase
 ---@field public prayerOfMending TRB.Classes.SpellBase
-TRB.Classes.Mainline.Priest.HealerSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Healer.HealerSpells})
-TRB.Classes.Mainline.Priest.HealerSpells.__index = TRB.Classes.Mainline.Priest.HealerSpells
 
-function TRB.Classes.Mainline.Priest.HealerSpells:New()
-	---@type TRB.Classes.Mainline.Healer.HealerSpells
-	local base = TRB.Classes.Mainline.Healer.HealerSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Priest.HealerSpells) --[[@as TRB.Classes.Mainline.Priest.HealerSpells]]
-
+---Adds the abilities Discipline and Holy share to a new spell set.
+---@param spells TRB.Classes.Mainline.Priest.HealerSpells
+local function FillHealerSpells(spells)
 	-- Priest Class Baseline Abilities
-	-- attributes.baseManaCost is filled in at runtime; Surge of Light is detected from its cost reduction
-	self.flashHeal = TRB.Classes.SpellBase:New({
+	spells.flashHeal = TRB.Classes.SpellBase:New({
 		id = 2061,
 		isTalent = false,
 		baseline = true,
 		primaryResourceType = Enum.PowerType.Mana
 	})
-	self.surgeOfLight = TRB.Classes.SpellBase:New({
+	spells.surgeOfLight = TRB.Classes.SpellBase:New({
 		id = 114255,
 		talentId = 109186,
 		isBuff = true,
@@ -68,7 +64,7 @@ function TRB.Classes.Mainline.Priest.HealerSpells:New()
 	})
 
 	-- Priest Class Talent Abilities
-	self.angelicFeather = TRB.Classes.SpellBase:New({
+	spells.angelicFeather = TRB.Classes.SpellBase:New({
 		id = 121536,
 		isTalent = true,
 		hasCharges = true,
@@ -76,26 +72,23 @@ function TRB.Classes.Mainline.Priest.HealerSpells:New()
 		duration = 20
 	})
 
-	self.powerWordShield = TRB.Classes.SpellBase:New({
+	spells.powerWordShield = TRB.Classes.SpellBase:New({
 		id = 17,
 		isTalent = false,
 		baseline = true
 	})
 
-	self.voidbinding = TRB.Classes.SpellBase:New({
+	spells.voidbinding = TRB.Classes.SpellBase:New({
 		id = 462661,
 		versPercent = 0.2,
 		cdrPercent = 0.3,
 		duration = 30
 	})
 	-- Voidbinding is read off its description's healing; Holy replaces this with its Holy Word version.
-	self.prayerOfMending = TRB.Classes.SpellBase:New({
+	spells.prayerOfMending = TRB.Classes.SpellBase:New({
 		id = 33076
 	})
-
-	return self
 end
-
 
 ---@class TRB.Classes.Mainline.Priest.DisciplineSpells : TRB.Classes.Mainline.Priest.HealerSpells
 ---@field public powerWordRadiance TRB.Classes.SpellBase
@@ -107,13 +100,11 @@ end
 ---@field public masterTheDarkness TRB.Classes.SpellBase
 ---@field public masterTheDarkness2 TRB.Classes.SpellBase
 ---@field public masterTheDarkness3 TRB.Classes.SpellBase
-TRB.Classes.Mainline.Priest.DisciplineSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Priest.HealerSpells})
-TRB.Classes.Mainline.Priest.DisciplineSpells.__index = TRB.Classes.Mainline.Priest.DisciplineSpells
 
-function TRB.Classes.Mainline.Priest.DisciplineSpells:New()
-	---@type TRB.Classes.Mainline.Priest.HealerSpells
-	local base = TRB.Classes.Mainline.Priest.HealerSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Priest.DisciplineSpells) --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
+---Adds the Discipline abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Priest.DisciplineSpells
+local function FillDisciplineSpells(spells)
+	FillHealerSpells(spells)
 
 	-- Priest Class Baseline Abilities
 	
@@ -122,26 +113,26 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells:New()
 	-- Priest Talent Abilities
 
 	-- Discipline Talent Abilities
-	self.powerWordRadiance = TRB.Classes.SpellBase:New({
+	spells.powerWordRadiance = TRB.Classes.SpellBase:New({
 		id = 194509,
 		isTalent = true,
 		hasCharges = true,
 		duration = 18
 	})
-	self.lightsPromise = TRB.Classes.SpellBase:New({
+	spells.lightsPromise = TRB.Classes.SpellBase:New({
 		id = 322115,
 		isTalent = true
 	})
-	self.brightPupil = TRB.Classes.SpellBase:New({
+	spells.brightPupil = TRB.Classes.SpellBase:New({
 		id = 390684,
 		isTalent = true,
 		durationMod = -3
 	})
-	self.evangelism = TRB.Classes.SpellBase:New({
+	spells.evangelism = TRB.Classes.SpellBase:New({
 		id = 472433,
 		isTalent = true
 	})
-	self.harshDiscipline = TRB.Classes.SpellBase:New({
+	spells.harshDiscipline = TRB.Classes.SpellBase:New({
 		id = 373183,
 		talentId = 373180,
 		isTalent = true,
@@ -150,7 +141,7 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells:New()
 		maxStacks = 2
 	})
 	-- Takes Flash Heal's button, so Surge of Light counts, glows, and is spent on it.
-	self.shadowMend = TRB.Classes.SpellBase:New({
+	spells.shadowMend = TRB.Classes.SpellBase:New({
 		id = 186263,
 		talentId = 1252217,
 		isTalent = true
@@ -159,98 +150,81 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells:New()
 	-- Voidweaver
 	
 	-- One talent node with three entries; any of them grants Void Shield.
-	self.masterTheDarkness = TRB.Classes.SpellBase:New({
+	spells.masterTheDarkness = TRB.Classes.SpellBase:New({
 		id = 1253593,
 		talentId = 1253590,
 		buffId = 1253591,
 		isBuff = true,
 		duration = 60
 	})
-	self.masterTheDarkness2 = TRB.Classes.SpellBase:New({
+	spells.masterTheDarkness2 = TRB.Classes.SpellBase:New({
 		id = 1253593,
 		talentId = 1253827,
 		buffId = 1253591,
 		isBuff = true,
 		duration = 60
 	})
-	self.masterTheDarkness3 = TRB.Classes.SpellBase:New({
+	spells.masterTheDarkness3 = TRB.Classes.SpellBase:New({
 		id = 1253593,
 		talentId = 1253845,
 		buffId = 1253591,
 		isBuff = true,
 		duration = 60
 	})
-
-	return self
 end
 
----Fills barTextVariables for Discipline Priest options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Priest.DisciplineSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Priest.DisciplineSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.DisciplineSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#pwRadiance", icon = spells.powerWordRadiance.icon, description = spells.powerWordRadiance.name, printInSettings = true },
-		{ variable = "#powerWordRadiance", icon = spells.powerWordRadiance.icon, description = spells.powerWordRadiance.name, printInSettings = false },
-		--[[{ variable = "#atonement", icon = spells.atonement.icon, description = spells.atonement.name, printInSettings = true },
-		{ variable = "#entropicRift", icon = spells.entropicRift.icon, description = spells.entropicRift.name, printInSettings = true },
-		{ variable = "#sc", icon = spells.shadowCovenant.icon, description = spells.shadowCovenant.name, printInSettings = true },
-		{ variable = "#shadowCovenant", icon = spells.shadowCovenant.icon, description = spells.shadowCovenant.name, printInSettings = false },]]
-		{ variable = "#af", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = true },
-		{ variable = "#angelicFeather", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = false },
-		{ variable = "#voidShield", icon = spells.masterTheDarkness.icon, description = spells.masterTheDarkness.name, printInSettings = true },
-		{ variable = "#masterTheDarkness", icon = spells.masterTheDarkness.icon, description = spells.masterTheDarkness.name, printInSettings = false },
-		{ variable = "#harshDiscipline", icon = spells.harshDiscipline.icon, description = spells.harshDiscipline.name, printInSettings = true },
-		{ variable = "#surgeOfLight", icon = spells.surgeOfLight.icon, description = spells.surgeOfLight.name, printInSettings = true },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$mana", description = L["PriestDisciplineBarTextVariable_mana"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$manaPercent", description = L["PriestDisciplineBarTextVariable_manaPercent"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resourcePercent", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$manaMax", description = L["PriestDisciplineBarTextVariable_manaMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["PriestDisciplineBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$pwRadianceTime", description = L["PriestDisciplineBarTextVariable_pwRadianceTime"], printInSettings = true, color = false },
-		{ variable = "$radianceTime", description = "", printInSettings = false, color = false },
-		{ variable = "$powerWordRadianceTime", description = "", printInSettings = false, color = false },
-
-		{ variable = "$pwRadianceCharges", description = L["PriestDisciplineBarTextVariable_pwRadianceCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$radianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$powerWordRadianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-
-		--[[{ variable = "$scTime", description = L["PriestDisciplineBarTextVariable_scTime"], printInSettings = true, color = false },
-		{ variable = "$shadowCovenantTime", description = "", printInSettings = false, color = false },]]
-
+---Adds Angelic Feather's charges and recharge time to a spec's bar text values.
+---@param values table[]
+---@return table[]
+local function AddAngelicFeatherValues(values)
+	for _, entry in ipairs({
 		{ variable = "$afTime", description = L["PriestBarTextVariable_afTime"], printInSettings = true, color = false },
 		{ variable = "$afCharges", description = L["PriestBarTextVariable_afCharges"], printInSettings = true, color = false },
 		{ variable = "$afMaxCharges", description = L["PriestBarTextVariable_afMaxCharges"], printInSettings = true, color = false },
+	}) do
+		values[#values + 1] = entry
+	end
+	return values
+end
 
+---Adds Surge of Light's stacks and time to a spec's bar text values.
+---@param values table[]
+---@return table[]
+local function AddSurgeOfLightValues(values)
+	for _, entry in ipairs({
 		-- Tracked in Lua off SPELL_UPDATE_USES, so these stay plain numbers rather than secrets.
 		{ variable = "$surgeOfLight", description = L["PriestBarTextVariable_surgeOfLight"], printInSettings = false, color = false },
-		{ variable = "$surgeOfLightStacks", description = L["PriestBarTextVariable_surgeOfLightStacks"], printInSettings = true, color = false },
+		{ variable = "$surgeOfLightStacks", stacks = "surgeOfLight", description = L["PriestBarTextVariable_surgeOfLightStacks"], printInSettings = true, color = false },
 		{ variable = "$surgeOfLightStacksMax", description = L["PriestBarTextVariable_surgeOfLightStacksMax"], printInSettings = true, color = false },
-		{ variable = "$surgeOfLightTime", description = L["PriestBarTextVariable_surgeOfLightTime"], printInSettings = true, color = false },
+		{ variable = "$surgeOfLightTime", timer = "surgeOfLight", description = L["PriestBarTextVariable_surgeOfLightTime"], printInSettings = true, color = false },
+	}) do
+		values[#values + 1] = entry
+	end
+	return values
+end
 
-		{ variable = "$voidShieldTime", description = L["PriestDisciplineBarTextVariable_voidShieldTime"], printInSettings = true, color = false },
-		{ variable = "$masterTheDarknessTime", description = "", printInSettings = false, color = false },
-
-		{ variable = "$harshDisciplineTime", description = L["PriestDisciplineBarTextVariable_harshDisciplineTime"], printInSettings = true, color = false },
-		{ variable = "$harshDisciplineStacks", description = L["PriestDisciplineBarTextVariable_harshDisciplineStacks"], printInSettings = true, color = false },
+---Discipline's own bar text values.
+---@return table[]
+local function DisciplineBarTextValues()
+	local varCategory = TRB.Functions.BarText.VariableCategory
+	return AddSurgeOfLightValues(AddAngelicFeatherValues({
+		{ variable = "$pwRadianceTime", description = L["PriestDisciplineBarTextVariable_pwRadianceTime"], printInSettings = true, color = false },
+		{ variable = "$radianceTime", description = "", printInSettings = false, color = false },
+		{ variable = "$powerWordRadianceTime", description = "", printInSettings = false, color = false },
+		{ variable = "$pwRadianceCharges", description = L["PriestDisciplineBarTextVariable_pwRadianceCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$radianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$powerWordRadianceCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
+		{ variable = "$voidShieldTime", timer = "masterTheDarkness", description = L["PriestDisciplineBarTextVariable_voidShieldTime"], printInSettings = true, color = false },
+		{ variable = "$masterTheDarknessTime", timer = "masterTheDarkness", description = "", printInSettings = false, color = false },
+		{ variable = "$harshDisciplineTime", timer = "harshDiscipline", description = L["PriestDisciplineBarTextVariable_harshDisciplineTime"], printInSettings = true, color = false },
+		{ variable = "$harshDisciplineStacks", stacks = "harshDiscipline", description = L["PriestDisciplineBarTextVariable_harshDisciplineStacks"], printInSettings = true, color = false },
 		{ variable = "$harshDisciplineMaxStacks", description = L["PriestDisciplineBarTextVariable_harshDisciplineMaxStacks"], printInSettings = true, color = false },
-	})
+	}))
 end
 
 ---Gets built-in castbar channel tick profiles for Discipline, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Priest.DisciplineSpells.GetCastbarTickProfiles()
+local function DisciplineTickProfiles()
 	return {
 		-- Penance: 3 bolts baseline over 2s; Castigation/Harsh Discipline bolts come from tick modifiers.
 		[47757] = { mode = "fixedCount", baseDuration = 2, tickCount = 3, firstTickAtStart = true },
@@ -263,7 +237,7 @@ end
 ---Gets built-in castbar tick modifiers for Discipline (talent/buff-conditional bonus ticks), keyed by
 ---channel spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.CastbarTickModifier[]>
-function TRB.Classes.Mainline.Priest.DisciplineSpells.GetCastbarTickModifiers()
+local function DisciplineTickModifiers()
 	return {
 		-- Penance
 		[47757] = {
@@ -280,7 +254,6 @@ function TRB.Classes.Mainline.Priest.DisciplineSpells.GetCastbarTickModifiers()
 		},
 	}
 end
-
 
 ---@class TRB.Classes.Mainline.Priest.HolySpells : TRB.Classes.Mainline.Priest.HealerSpells
 ---@field public flashHeal TRB.Classes.Mainline.Priest.HolyWordSpell
@@ -313,35 +286,34 @@ end
 ---@field public epiphany TRB.Classes.SpellBase
 ---@field public guidingLight TRB.Classes.SpellBase
 ---@field public wasteNoTime TRB.Classes.SpellBase
-TRB.Classes.Mainline.Priest.HolySpells = setmetatable({}, {__index = TRB.Classes.Mainline.Priest.HealerSpells})
-TRB.Classes.Mainline.Priest.HolySpells.__index = TRB.Classes.Mainline.Priest.HolySpells
+---@field public holyNova TRB.Classes.Mainline.Priest.HolyWordSpell
 
-function TRB.Classes.Mainline.Priest.HolySpells:New()
-	---@type TRB.Classes.Mainline.Priest.HealerSpells
-	local base = TRB.Classes.Mainline.Priest.HealerSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Priest.HolySpells) --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
+---Adds the Holy abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Priest.HolySpells
+local function FillHolySpells(spells)
+	FillHealerSpells(spells)
 
 	-- Holy Word: Chastise
-	self.holyWordChastise = TRB.Classes.SpellBase:New({
+	spells.holyWordChastise = TRB.Classes.SpellBase:New({
 		id = 88625,
 		cooldown = 60,
 		hasCooldown = true,
 		isTalent = true
 	})
-	self.smite = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.smite = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 585,
 		holyWordKey = "holyWordChastise",
 		holyWordReduction = 4,
 		isTalent = false,
 		baseline = true
 	})
-	self.holyFire = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.holyFire = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 14914,
 		holyWordKey = "holyWordChastise",
 		holyWordReduction = 4, -- Per rank of Voice of Harmony
 		isTalent = true
 	})
-	self.holyNova = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.holyNova = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 132157,
 		holyWordKey = "holyWordChastise",
 		holyWordReduction = 4,
@@ -349,20 +321,20 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 	})
 
 	-- Holy Word: Sanctify
-	self.holyWordSanctify = TRB.Classes.SpellBase:New({
+	spells.holyWordSanctify = TRB.Classes.SpellBase:New({
 		id = 34861,
 		duration = 60,
 		isTalent = true,
 		hasCharges = true
 	})
-	self.prayerOfHealing = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.prayerOfHealing = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 596,
 		holyWordKey = "holyWordSanctify",
 		holyWordReduction = 6,
 		isTalent = true
 	})
 	-- Apotheosis creates it; it is no longer cast.
-	self.halo = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.halo = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 120517,
 		talentId = 1322819,
 		isTalent = true,
@@ -370,25 +342,24 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		holyWordKey = "holyWordSanctify",
 		holyWordReduction = 4,
 	})
-	self.energyCycle = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.energyCycle = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 453828,
 		holyWordKey = "holyWordSanctify",
 		holyWordReduction = 4,
 		isTalent = true
 	})
-	self.spiritwell = TRB.Classes.SpellBase:New({
+	spells.spiritwell = TRB.Classes.SpellBase:New({
 		id = 1247178,
 		isTalent = true
 	})
 
 	-- Holy Word: Serenity
-	self.holyWordSerenity = TRB.Classes.SpellBase:New({
+	spells.holyWordSerenity = TRB.Classes.SpellBase:New({
 		id = 2050,
 		duration = 60,
 		hasCharges = true
 	})
-	-- attributes.baseManaCost is filled in at runtime; Surge of Light is detected from its cost reduction
-	self.flashHeal = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.flashHeal = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 2061,
 		holyWordKey = "holyWordSerenity",
 		holyWordReduction = 6,
@@ -396,7 +367,7 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		baseline = true,
 		primaryResourceType = Enum.PowerType.Mana
 	})
-	self.prayerOfMending = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.prayerOfMending = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 33076,
 		holyWordKey = "holyWordSerenity",
 		holyWordReduction = 4, -- Per rank of Voice of Harmony
@@ -406,7 +377,7 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		maxCharges = 1,
 		chargeSettleDelay = 0.3, -- How long after a charge event the game's count is trusted
 	})
-	self.benediction = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.benediction = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 1262763,
 		talentId = 1262755,
 		isTalent = true,
@@ -415,11 +386,11 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		duration = 30,
 	})
 	-- Benediction's apex node keeps a separate entry for ranks 2-3 and for rank 4; only the active one is recorded.
-	self.benediction2 = TRB.Classes.SpellBase:New({
+	spells.benediction2 = TRB.Classes.SpellBase:New({
 		id = 1262758,
 		isTalent = true
 	})
-	self.benediction3 = TRB.Classes.SpellBase:New({
+	spells.benediction3 = TRB.Classes.SpellBase:New({
 		id = 1262760,
 		isTalent = true
 	})
@@ -427,52 +398,53 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 	-- Holy Baseline Abilities
 
 	-- Holy Talent Abilities
-	self.ultimateSerenity = TRB.Classes.SpellBase:New({
+	spells.ultimateSerenity = TRB.Classes.SpellBase:New({
 		id = 1246517,
 		isTalent = true
 	})
-	self.miracleWorker = TRB.Classes.SpellBase:New({
+	spells.miracleWorker = TRB.Classes.SpellBase:New({
 		id = 235587,
 		isTalent = true
 	})
-	self.holyCelerity = TRB.Classes.SpellBase:New({
+	spells.holyCelerity = TRB.Classes.SpellBase:New({
 		id = 1215275,
 		isTalent = true,
 		durationMod = -15
 	})
-	self.prophetsInsight = TRB.Classes.SpellBase:New({
+	spells.prophetsInsight = TRB.Classes.SpellBase:New({
 		id = 1272359,
 		isTalent = true,
 		durationMod = -5
 	})
-	self.lightOfTheNaaru = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.lightOfTheNaaru = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 196985,
 		holyWordModifier = 0.1, -- Per rank
 		isTalent = true
 	})
-	self.voiceOfHarmony = TRB.Classes.SpellBase:New({
+	spells.voiceOfHarmony = TRB.Classes.SpellBase:New({
 		id = 390994,
 		isTalent = true
 	})
-	self.apotheosis = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
+	spells.apotheosis = TRB.Classes.Mainline.Priest.HolyWordSpell:New({
 		id = 200183,
 		holyWordModifier = 3, -- 200% more
 		duration = 20,
+		simpleBuff = "sometimes",
 		isTalent = true
 	})
-	self.lightweaver = TRB.Classes.SpellBase:New({
+	spells.lightweaver = TRB.Classes.SpellBase:New({
 		id = 390993,
 		talentId = 390992,
 		isTalent = true,
 		duration = 20,
 		maxStacks = 4
 	})
-	self.eternalSanctity = TRB.Classes.SpellBase:New({
+	spells.eternalSanctity = TRB.Classes.SpellBase:New({
 		id = 1215245,
 		isTalent = true,
 		durationMod = 12
 	})
-	self.epiphany = TRB.Classes.SpellBase:New({
+	spells.epiphany = TRB.Classes.SpellBase:New({
 		id = 414556,
 		talentId = 414553,
 		isTalent = true,
@@ -481,25 +453,24 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 	})
 	-- Set Bonuses
 
-
 	-- Oracle
-	self.guidingLight = TRB.Classes.SpellBase:New({
+	spells.guidingLight = TRB.Classes.SpellBase:New({
 		id = 1248423,
 		isTalent = true,
 		maxChargesMod = 1
 	})
-	self.wasteNoTime = TRB.Classes.SpellBase:New({
+	spells.wasteNoTime = TRB.Classes.SpellBase:New({
 		id = 440681,
 		isTalent = true,
 		durationMod = -1.5
 	})
 
 	-- Archon
-	self.manifestedPower = TRB.Classes.SpellBase:New({
+	spells.manifestedPower = TRB.Classes.SpellBase:New({
 		id = 453783,
 		isTalent = true
 	})
-	self.powerSurge = TRB.Classes.SpellBase:New({
+	spells.powerSurge = TRB.Classes.SpellBase:New({
 		id = 453109,
 		isTalent = true,
 		resourcePerTick = 15,
@@ -508,12 +479,12 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		duration = 10,
 		hasTicks = true
 	})
-	self.energyConservation = TRB.Classes.SpellBase:New({
+	spells.energyConservation = TRB.Classes.SpellBase:New({
 		id = 1272308,
 		ticks = 1,
 		isTalent = true
 	})
-	self.sustainedPotency = TRB.Classes.SpellBase:New({
+	spells.sustainedPotency = TRB.Classes.SpellBase:New({
 		id = 454001,
 		buffId = 454002,
 		isTalent = true,
@@ -522,89 +493,32 @@ function TRB.Classes.Mainline.Priest.HolySpells:New()
 		pauseDuration = 20,
 		durationMod = 1
 	})
-
-	return self
 end
 
----Fills barTextVariables for Holy Priest options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Priest.HolySpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Priest.HolySpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.HolySpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#flashHeal", icon = spells.flashHeal.icon, description = spells.flashHeal.name, printInSettings = true },
-
-		{ variable = "#apotheosis", icon = spells.apotheosis.icon, description = spells.apotheosis.name, printInSettings = true },
-		{ variable = "#hf", icon = spells.holyFire.icon, description = spells.holyFire.name, printInSettings = true },
-		{ variable = "#holyFire", icon = spells.holyFire.icon, description = spells.holyFire.name, printInSettings = false },
-		{ variable = "#hwChastise", icon = spells.holyWordChastise.icon, description = spells.holyWordChastise.name, printInSettings = true },
-		{ variable = "#chastise", icon = spells.holyWordChastise.icon, description = spells.holyWordChastise.name, printInSettings = false },
-		{ variable = "#holyWordChastise", icon = spells.holyWordChastise.icon, description = spells.holyWordChastise.name, printInSettings = false },
-		{ variable = "#hwSanctify", icon = spells.holyWordSanctify.icon, description = spells.holyWordSanctify.name, printInSettings = true },
-		{ variable = "#sanctify", icon = spells.holyWordSanctify.icon, description = spells.holyWordSanctify.name, printInSettings = false },
-		{ variable = "#holyWordSanctify", icon = spells.holyWordSanctify.icon, description = spells.holyWordSanctify.name, printInSettings = false },
-		{ variable = "#hwSerenity", icon = spells.holyWordSerenity.icon, description = spells.holyWordSerenity.name, printInSettings = true },
-		{ variable = "#serenity", icon = spells.holyWordSerenity.icon, description = spells.holyWordSerenity.name, printInSettings = false },
-		{ variable = "#holyWordSerenity", icon = spells.holyWordSerenity.icon, description = spells.holyWordSerenity.name, printInSettings = false },
-		{ variable = "#lightweaver", icon = spells.lightweaver.icon, description = spells.lightweaver.name, printInSettings = true },
-		{ variable = "#smite", icon = spells.smite.icon, description = spells.smite.name, printInSettings = true },
-		{ variable = "#af", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = true },
-		{ variable = "#angelicFeather", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = false },
-		{ variable = "#surgeOfLight", icon = spells.surgeOfLight.icon, description = spells.surgeOfLight.name, printInSettings = true },
-		{ variable = "#pom", icon = spells.prayerOfMending.icon, description = spells.prayerOfMending.name, printInSettings = true },
-		{ variable = "#prayerOfMending", icon = spells.prayerOfMending.icon, description = spells.prayerOfMending.name, printInSettings = false },
-		{ variable = "#epiphany", icon = spells.epiphany.icon, description = spells.epiphany.name, printInSettings = true },
-	})
+---Holy's own bar text values.
+---@return table[]
+local function HolyBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$mana", description = L["PriestHolyBarTextVariable_mana"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$manaPercent", description = L["PriestHolyBarTextVariable_manaPercent"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resourcePercent", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$manaMax", description = L["PriestHolyBarTextVariable_manaMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["PriestHolyBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+	return AddSurgeOfLightValues(AddAngelicFeatherValues({
 		{ variable = "$hwChastiseTime", description = L["PriestHolyBarTextVariable_hwChastiseTime"], printInSettings = true, color = false },
 		{ variable = "$chastiseTime", description = "", printInSettings = false, color = false },
 		{ variable = "$holyWordChastiseTime", description = "", printInSettings = false, color = false },
-		
 		{ variable = "$hwSanctifyTime", description = L["PriestHolyBarTextVariable_hwSanctifyTime"], printInSettings = true, color = false },
 		{ variable = "$sanctifyTime", description = "", printInSettings = false, color = false },
 		{ variable = "$holyWordSanctifyTime", description = "", printInSettings = false, color = false },
-		
 		{ variable = "$hwSanctifyCharges", description = L["PriestHolyBarTextVariable_hwSanctifyCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$sanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$holyWordSanctifyCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		
 		{ variable = "$hwSerenityTime", description = L["PriestHolyBarTextVariable_hwSerenityTime"], printInSettings = true, color = false },
 		{ variable = "$serenityTime", description = "", printInSettings = false, color = false },
 		{ variable = "$holyWordSerenityTime", description = "", printInSettings = false, color = false },
-		
 		{ variable = "$hwSerenityCharges", description = L["PriestHolyBarTextVariable_hwSerenityCharges"], printInSettings = true, color = false, category = varCategory.RESOURCES },
 		{ variable = "$serenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
 		{ variable = "$holyWordSerenityCharges", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$apotheosisTime", description = L["PriestHolyBarTextVariable_apotheosisTime"], printInSettings = true, color = false },
-		
-		{ variable = "$lightweaverStacks", description = L["PriestHolyBarTextVariable_lightweaverStacks"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$lightweaverTime", description = L["PriestHolyBarTextVariable_lightweaverTime"], printInSettings = true, color = false },
-
-		{ variable = "$afTime", description = L["PriestBarTextVariable_afTime"], printInSettings = true, color = false },
-		{ variable = "$afCharges", description = L["PriestBarTextVariable_afCharges"], printInSettings = true, color = false },
-		{ variable = "$afMaxCharges", description = L["PriestBarTextVariable_afMaxCharges"], printInSettings = true, color = false },
-
-		-- Tracked in Lua off SPELL_UPDATE_USES, so these stay plain numbers rather than secrets.
-		{ variable = "$surgeOfLight", description = L["PriestBarTextVariable_surgeOfLight"], printInSettings = false, color = false },
-		{ variable = "$surgeOfLightStacks", description = L["PriestBarTextVariable_surgeOfLightStacks"], printInSettings = true, color = false },
-		{ variable = "$surgeOfLightStacksMax", description = L["PriestBarTextVariable_surgeOfLightStacksMax"], printInSettings = true, color = false },
-		{ variable = "$surgeOfLightTime", description = L["PriestBarTextVariable_surgeOfLightTime"], printInSettings = true, color = false },
+		{ variable = "$apotheosisTime", timer = "apotheosis", description = L["PriestHolyBarTextVariable_apotheosisTime"], printInSettings = true, color = false },
+		{ variable = "$lightweaverStacks", stacks = "lightweaver", description = L["PriestHolyBarTextVariable_lightweaverStacks"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+		{ variable = "$lightweaverTime", timer = "lightweaver", description = L["PriestHolyBarTextVariable_lightweaverTime"], printInSettings = true, color = false },
 		{ variable = "$benediction", description = L["PriestHolyBarTextVariable_benediction"], printInSettings = true, color = false, logicType = "boolean" },
-
 		-- Counted in Lua from casts, since the game's charge count is secret in combat.
 		{ variable = "$pomCharges", description = L["PriestHolyBarTextVariable_pomCharges"], printInSettings = true, color = false },
 		{ variable = "$prayerOfMendingCharges", description = "", printInSettings = false, color = false },
@@ -615,19 +529,18 @@ function TRB.Classes.Mainline.Priest.HolySpells.FillBarTextVariables(specCacheEn
 		{ variable = "$pomFullTime", description = L["PriestHolyBarTextVariable_pomFullTime"], printInSettings = true, color = false },
 		{ variable = "$prayerOfMendingFullTime", description = "", printInSettings = false, color = false },
 		{ variable = "$epiphany", description = L["PriestHolyBarTextVariable_epiphany"], printInSettings = true, color = false, logicType = "boolean" },
-		{ variable = "$epiphanyTime", description = L["PriestHolyBarTextVariable_epiphanyTime"], printInSettings = true, color = false },
-	})
+		{ variable = "$epiphanyTime", timer = "epiphany", description = L["PriestHolyBarTextVariable_epiphanyTime"], printInSettings = true, color = false },
+	}))
 end
 
 ---Gets built-in castbar channel tick profiles for Holy, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Priest.HolySpells.GetCastbarTickProfiles()
+local function HolyTickProfiles()
 	return {
 		-- Divine Hymn
 		[64843] = { mode = "fixedCount", baseDuration = 5, tickCount = 5, firstTickAtStart = true },
 	}
 end
-
 
 ---@class TRB.Classes.Mainline.Priest.ShadowSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public angelicFeather TRB.Classes.SpellBase
@@ -662,16 +575,12 @@ end
 ---@field public shadowWordMadness TRB.Classes.SpellThreshold
 ---@field public shadowWordMadness2 TRB.Classes.SpellThreshold
 ---@field public shadowWordMadness3 TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Priest.ShadowSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
-TRB.Classes.Mainline.Priest.ShadowSpells.__index = TRB.Classes.Mainline.Priest.ShadowSpells
 
-function TRB.Classes.Mainline.Priest.ShadowSpells:New()
-	---@type TRB.Classes.SpecializationSpellsBase
-	local base = TRB.Classes.SpecializationSpellsBase
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Priest.ShadowSpells) --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-	
+---Adds the Shadow abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Priest.ShadowSpells
+local function FillShadowSpells(spells)
 	-- Priest Class Talent Abilities
-	self.angelicFeather = TRB.Classes.SpellBase:New({
+	spells.angelicFeather = TRB.Classes.SpellBase:New({
 		id = 121536,
 		isTalent = true,
 		hasCharges = true,
@@ -680,14 +589,14 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	})
 
 	-- Priest Class Baseline Abilities
-	self.mindBlast = TRB.Classes.SpellBase:New({
+	spells.mindBlast = TRB.Classes.SpellBase:New({
 		id = 8092,
 		resource = 6,
 		isTalent = false,
 		baseline = true,
 		hasCharges = true
 	})
-	self.shadowWordPain = TRB.Classes.SpellBase:New({
+	spells.shadowWordPain = TRB.Classes.SpellBase:New({
 		id = 589,
 		resource = 3,
 		baseDuration = 16,
@@ -699,18 +608,18 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	})
 
 	-- Shadow Baseline Abilities
-	self.mindFlay = TRB.Classes.SpellBase:New({
+	spells.mindFlay = TRB.Classes.SpellBase:New({
 		id = 15407,
 		resource = 3,
 		isTalent = false,
 		baseline = true
 	})
-	self.surgeOfInsanity = TRB.Classes.SpellBase:New({
+	spells.surgeOfInsanity = TRB.Classes.SpellBase:New({
 		id = 391399,
 		isTalent = true,
 		resourceMod = 1.3
 	})
-	self.vampiricTouch = TRB.Classes.SpellBase:New({
+	spells.vampiricTouch = TRB.Classes.SpellBase:New({
 		id = 34914,
 		resource = 4,
 		baseDuration = 21,
@@ -722,7 +631,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	-- Priest Talent Abilities
 
 	-- Shadow Talent Abilities			
-	self.shadowWordMadness = TRB.Classes.SpellThreshold:New({
+	spells.shadowWordMadness = TRB.Classes.SpellThreshold:New({
 		id = 335467,
 		castId = 335467,
 		primaryResourceType = Enum.PowerType.Insanity,
@@ -731,7 +640,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		isSnowflake = true,
 		category = "offensive"
 	})
-	self.shadowWordMadness2 = TRB.Classes.SpellThreshold:New({
+	spells.shadowWordMadness2 = TRB.Classes.SpellThreshold:New({
 		id = 335467,
 		primaryResourceType = Enum.PowerType.Insanity,
 		primaryResourceTypeMod = 2,
@@ -741,7 +650,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		category = "offensive",
 		canHaveAudioCue = false
 	})
-	self.shadowWordMadness3 = TRB.Classes.SpellThreshold:New({
+	spells.shadowWordMadness3 = TRB.Classes.SpellThreshold:New({
 		id = 335467,
 		primaryResourceType = Enum.PowerType.Insanity,
 		primaryResourceTypeMod = 3,
@@ -751,26 +660,27 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		category = "offensive",
 		canHaveAudioCue = false
 	})
-	self.mindDevourer = TRB.Classes.SpellBase:New({
+	spells.mindDevourer = TRB.Classes.SpellBase:New({
 		id = 373204,
 		talentId = 373202,
 		isTalent = true
 	})
-	self.voidform = TRB.Classes.SpellBase:New({
+	spells.voidform = TRB.Classes.SpellBase:New({
 		id = 228260,
 		buffId = 194249,
 		isTalent = true,
 		resource = 10,
-		duration = 20
+		duration = 20,
+		simpleBuff = "sometimes"
 	})
-	self.ancientMadness = TRB.Classes.SpellBase:New({
+	spells.ancientMadness = TRB.Classes.SpellBase:New({
 		id = 1231346,
 		isTalent = true,
 		durationMod = 1.5,
 		maxCasts = 5
 	})
 	-- Charges are granted by events rather than read from the aura, so every source's count lives here.
-	self.voidVolley = TRB.Classes.SpellBase:New({
+	spells.voidVolley = TRB.Classes.SpellBase:New({
 		id = 1242173,
 		castId = 1242173,
 		resource = 10,
@@ -781,44 +691,44 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		crushingVoidCharges = 1,
 		tentacleSlamCharges = 1
 	})
-	self.crushingVoid = TRB.Classes.SpellBase:New({
+	spells.crushingVoid = TRB.Classes.SpellBase:New({
 		id = 1279354,
 		isTalent = true
 	})
-	self.screamsOfTheVoid = TRB.Classes.SpellBase:New({
+	spells.screamsOfTheVoid = TRB.Classes.SpellBase:New({
 		id = 375767,
 		isTalent = true,
 		duration = 3
 	})
-	self.tentacleSlam = TRB.Classes.SpellBase:New({
+	spells.tentacleSlam = TRB.Classes.SpellBase:New({
 		id = 1227280,
 		castId = 1227280,
 		isTalent = true
 	})
-	self.shadowyInsight = TRB.Classes.SpellBase:New({
+	spells.shadowyInsight = TRB.Classes.SpellBase:New({
 		id = 375981,
 		talentId = 375888,
 		isTalent = true
 	})
 	-- Voidweaver: summoning an Entropic Rift grants Shadowy Insight.
-	self.voidEmpowerment = TRB.Classes.SpellBase:New({
+	spells.voidEmpowerment = TRB.Classes.SpellBase:New({
 		id = 450138,
 		isTalent = true
 	})
 
 	-- Archon
 	-- Voidform creates it; it is no longer cast.
-	self.halo = TRB.Classes.SpellBase:New({
+	spells.halo = TRB.Classes.SpellBase:New({
 		id = 120644,
 		talentId = 1322819,
 		isTalent = true,
 		resource = 5
 	})
-	self.manifestedPower = TRB.Classes.SpellBase:New({
+	spells.manifestedPower = TRB.Classes.SpellBase:New({
 		id = 453783,
 		isTalent = true
 	})
-	self.mindFlayInsanity = TRB.Classes.SpellBase:New({
+	spells.mindFlayInsanity = TRB.Classes.SpellBase:New({
 		id = 391401,
 		buffId = 391401,
 		castId = 391403,
@@ -826,7 +736,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		duration = 30,
 		maxStacks = 4
 	})
-	self.powerSurge = TRB.Classes.SpellBase:New({
+	spells.powerSurge = TRB.Classes.SpellBase:New({
 		id = 453109,
 		isTalent = true,
 		resourcePerTick = 10,
@@ -835,12 +745,12 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		duration = 10,
 		hasTicks = true
 	})
-	self.energyConservation = TRB.Classes.SpellBase:New({
+	spells.energyConservation = TRB.Classes.SpellBase:New({
 		id = 1272308,
 		ticks = 1,
 		isTalent = true
 	})
-	self.sustainedPotency = TRB.Classes.SpellBase:New({
+	spells.sustainedPotency = TRB.Classes.SpellBase:New({
 		id = 454001,
 		isTalent = true,
 		duration = 120,
@@ -848,7 +758,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 		pauseDuration = 20,
 		durationMod = 1
 	})
-	self.resonantEnergy = TRB.Classes.SpellBase:New({
+	spells.resonantEnergy = TRB.Classes.SpellBase:New({
 		id = 453845,
 		isTalent = true,
 		duration = 10,
@@ -856,29 +766,29 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	})
 
 	-- Voidweaver
-	self.voidTorrent = TRB.Classes.SpellBase:New({
+	spells.voidTorrent = TRB.Classes.SpellBase:New({
 		id = 263165,
 		resource = 6,
 		isTalent = true
 	})
-	self.voidBlast = TRB.Classes.SpellBase:New({
+	spells.voidBlast = TRB.Classes.SpellBase:New({
 		id = 450983,
 		talentId = 450405,
 		resource = 6,
 		isTalent = true,
 		hasCharges = true
 	})
-	self.voidInfusion = TRB.Classes.SpellBase:New({
+	spells.voidInfusion = TRB.Classes.SpellBase:New({
 		id = 450612,
 		resourceMod = 2,
 		isTalent = true
 	})
-	self.entropicRift = TRB.Classes.SpellBase:New({
+	spells.entropicRift = TRB.Classes.SpellBase:New({
 		id = 450193,
 		isTalent = true,
 		duration = 8
 	})
-	self.darkeningHorizon = TRB.Classes.SpellBase:New({
+	spells.darkeningHorizon = TRB.Classes.SpellBase:New({
 		id = 449912,
 		isTalent = true,
 		duration = 1,
@@ -886,7 +796,7 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 	})
 
 	-- PvP Talents
-	self.mindgames = TRB.Classes.SpellBase:New({
+	spells.mindgames = TRB.Classes.SpellBase:New({
 		id = 375901,
 		isTalent = true,
 		resource = 10,
@@ -895,105 +805,33 @@ function TRB.Classes.Mainline.Priest.ShadowSpells:New()
 
     --Set Bonuses
 	-- 4pc grants a Void Volley stack on Tentacle Slam; the piece ids are registered at the bottom of this file.
-
-	return self
 end
 
----Fills barTextVariables for Shadow Priest options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Priest.ShadowSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Priest.ShadowSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#swm", icon = spells.shadowWordMadness.icon, description = spells.shadowWordMadness.name, printInSettings = true },
-		{ variable = "#shadowWordMadness", icon = spells.shadowWordMadness.icon, description = spells.shadowWordMadness.name, printInSettings = false },
-
-		{ variable = "#entropicRift", icon = spells.entropicRift.icon, description = spells.entropicRift.name, printInSettings = true },
-
-		{ variable = "#halo", icon = spells.halo.icon, description = spells.halo.name, printInSettings = true },
-
-		{ variable = "#mDev", icon = spells.mindDevourer.icon, description = spells.mindDevourer.name, printInSettings = true },
-		{ variable = "#mindDevourer", icon = spells.mindDevourer.icon, description = spells.mindDevourer.name, printInSettings = false },
-
-		{ variable = "#mindgames", icon = spells.mindgames.icon, description = spells.mindgames.name, printInSettings = true },
-
-		{ variable = "#mb", icon = spells.mindBlast.icon, description = spells.mindBlast.name, printInSettings = true },
-		{ variable = "#mindBlast", icon = spells.mindBlast.icon, description = spells.mindBlast.name, printInSettings = false },
-		
-		{ variable = "#mfi", icon = spells.mindFlayInsanity.icon, description = spells.mindFlayInsanity.name, printInSettings = true },
-		{ variable = "#mindFlayInsanity", icon = spells.mindFlayInsanity.icon, description = spells.mindFlayInsanity.name, printInSettings = false },
-
-		{ variable = "#mf", icon = spells.mindFlay.icon, description = spells.mindFlay.name, printInSettings = true },
-		{ variable = "#mindFlay", icon = spells.mindFlay.icon, description = spells.mindFlay.name, printInSettings = false },
-
-		{ variable = "#re", icon = spells.resonantEnergy.icon, description = spells.resonantEnergy.name, printInSettings = true },
-		{ variable = "#resonantEnergy", icon = spells.resonantEnergy.icon, description = spells.resonantEnergy.name, printInSettings = false },
-
-		{ variable = "#sotv", icon = spells.screamsOfTheVoid.icon, description = spells.screamsOfTheVoid.name, printInSettings = true },
-		{ variable = "#screamsOfTheVoid", icon = spells.screamsOfTheVoid.icon, description = spells.screamsOfTheVoid.name, printInSettings = false },
-
-		{ variable = "#si", icon = spells.shadowyInsight.icon, description = spells.shadowyInsight.name, printInSettings = true },
-		{ variable = "#shadowyInsight", icon = spells.shadowyInsight.icon, description = spells.shadowyInsight.name, printInSettings = false },
-		
-		{ variable = "#vf", icon = spells.voidform.icon, description = spells.voidform.name, printInSettings = true },
-		{ variable = "#voidform", icon = spells.voidform.icon, description = spells.voidform.name, printInSettings = false },
-																																								
-		{ variable = "#voit", icon = spells.voidTorrent.icon, description = spells.voidTorrent.name, printInSettings = true },
-		{ variable = "#voidTorrent", icon = spells.voidTorrent.icon, description = spells.voidTorrent.name, printInSettings = false },
-																																								
-		{ variable = "#vv", icon = spells.voidVolley.icon, description = spells.voidVolley.name, printInSettings = true },
-		{ variable = "#voidVolley", icon = spells.voidVolley.icon, description = spells.voidVolley.name, printInSettings = false },
-
-		{ variable = "#vt", icon = spells.vampiricTouch.icon, description = spells.vampiricTouch.name, printInSettings = true },
-		{ variable = "#vampiricTouch", icon = spells.vampiricTouch.icon, description = spells.vampiricTouch.name, printInSettings = false },
-
-		{ variable = "#af", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = true },
-		{ variable = "#angelicFeather", icon = spells.angelicFeather.icon, description = spells.angelicFeather.name, printInSettings = false },
-	})
+---Shadow's own bar text values.
+---@return table[]
+local function ShadowBarTextValues()
 	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$insanity", description = L["PriestShadowBarTextVariable_insanity"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$insanityMax", description = L["PriestShadowBarTextVariable_insanityMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["PriestShadowBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
+	return AddAngelicFeatherValues({
 		{ variable = "$mana", description = L["PriestHolyBarTextVariable_mana"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
 		{ variable = "$manaPercent", description = L["PriestHolyBarTextVariable_manaPercent"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
 		{ variable = "$manaMax", description = L["PriestHolyBarTextVariable_manaMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$mfiTime", description = L["PriestShadowBarTextVariable_mfiTime"], printInSettings = true, color = false },
-		{ variable = "$mfiStacks", description = L["PriestShadowBarTextVariable_mfiStacks"], printInSettings = true, color = false },
-
-		{ variable = "$sotvTime", description = L["PriestShadowBarTextVariable_sotvTime"], printInSettings = true, color = false },
-
-		{ variable = "$resonantEnergyStacks", description = L["PriestShadowBarTextVariable_resonantEnergyStacks"], printInSettings = true, color = false },
-		{ variable = "$resonantEnergyTime", description = L["PriestShadowBarTextVariable_resonantEnergyTime"], printInSettings = true, color = false },
-
-		{ variable = "$voidVolleyCharges", description = L["PriestShadowBarTextVariable_voidVolleyCharges"], printInSettings = true, color = false },
-		{ variable = "$voidVolleyTime", description = L["PriestShadowBarTextVariable_voidVolleyTime"], printInSettings = true, color = false },
-
-		{ variable = "$entropicRiftTime", description = L["PriestShadowBarTextVariable_entropicRiftTime"], printInSettings = true, color = false },
+		{ variable = "$mfiTime", timer = "mindFlayInsanity", description = L["PriestShadowBarTextVariable_mfiTime"], printInSettings = true, color = false },
+		{ variable = "$mfiStacks", stacks = "mindFlayInsanity", description = L["PriestShadowBarTextVariable_mfiStacks"], printInSettings = true, color = false },
+		{ variable = "$sotvTime", timer = "screamsOfTheVoid", description = L["PriestShadowBarTextVariable_sotvTime"], printInSettings = true, color = false },
+		{ variable = "$resonantEnergyStacks", stacks = "resonantEnergy", description = L["PriestShadowBarTextVariable_resonantEnergyStacks"], printInSettings = true, color = false },
+		{ variable = "$resonantEnergyTime", timer = "resonantEnergy", description = L["PriestShadowBarTextVariable_resonantEnergyTime"], printInSettings = true, color = false },
+		{ variable = "$voidVolleyCharges", stacks = "voidVolley", description = L["PriestShadowBarTextVariable_voidVolleyCharges"], printInSettings = true, color = false },
+		{ variable = "$voidVolleyTime", timer = "voidVolley", description = L["PriestShadowBarTextVariable_voidVolleyTime"], printInSettings = true, color = false },
+		{ variable = "$entropicRiftTime", timer = "entropicRift", description = L["PriestShadowBarTextVariable_entropicRiftTime"], printInSettings = true, color = false },
 		{ variable = "$entropicRiftExtensionsRemaining", description = L["PriestShadowBarTextVariable_entropicRiftExtensionsRemaining"], printInSettings = true, color = false },
-
-		{ variable = "$vfTime", description = L["PriestShadowBarTextVariable_vfTime"], printInSettings = true, color = false },
-
+		{ variable = "$vfTime", timer = "voidform", description = L["PriestShadowBarTextVariable_vfTime"], printInSettings = true, color = false },
 		{ variable = "$shadowWordMadnessUsable", description = L["PriestShadowBarTextVariable_shadowWordMadnessUsable"], printInSettings = true, color = false },
-
-		{ variable = "$afTime", description = L["PriestBarTextVariable_afTime"], printInSettings = true, color = false },
-		{ variable = "$afCharges", description = L["PriestBarTextVariable_afCharges"], printInSettings = true, color = false },
-		{ variable = "$afMaxCharges", description = L["PriestBarTextVariable_afMaxCharges"], printInSettings = true, color = false },
 	})
 end
 
 ---Gets built-in castbar channel tick profiles for Shadow, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Priest.ShadowSpells.GetCastbarTickProfiles()
+local function ShadowTickProfiles()
 	return {
 		-- Mind Flay
 		[15407] = { mode = "fixedCount", baseDuration = 4.5, tickCount = 6, chains = true },
@@ -1019,7 +857,7 @@ local function ShadowWordMadnessMulticast(line)
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Priest.ShadowSpells.thresholdSnowflakes = {
+local shadowSnowflakes = {
 	spells = {
 		shadowWordMadness = function(line)
 			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Priest.ShadowSpells]]
@@ -1039,219 +877,7 @@ TRB.Classes.Mainline.Priest.ShadowSpells.thresholdSnowflakes = {
 	},
 }
 
-
---[[
-    BarGroups Factory for Priest
-    Creates the appropriate BarGroup instances for each Priest specialization.
-    
-    Discipline: Primary bar (N=1) + Secondary Power Words (N=2) + Utility Angelic Feather (N=3)
-    Holy: Primary bar (N=1) + Holy Words (N=5) + Utility Angelic Feather (N=3)
-    Shadow: Primary bar (N=1) + Mana bar (N=1) + Utility Angelic Feather (N=3)
-]]
-
----@class TRB.Classes.Mainline.Priest.BarGroupsFactory
-TRB.Classes.Mainline.Priest.BarGroupsFactory = {}
-TRB.Classes.Mainline.Priest.BarGroupsFactory.__index = TRB.Classes.Mainline.Priest.BarGroupsFactory
-
----Creates BarGroup instances for the specified Priest specialization
----@param specId integer # 1=Discipline, 2=Holy, 3=Shadow
----@param parentFrame Frame # The parent frame to attach bar groups to
----@return table<string, TRB.Classes.BarGroup> # Table of bar groups keyed by name
-function TRB.Classes.Mainline.Priest.BarGroupsFactory:CreateForSpec(specId, parentFrame)
-    local barGroups = {}
-
-    if specId == 1 then -- Discipline
-        -- Primary mana bar (1 node)
-        barGroups.primary = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame",
-            1,
-            true -- isPrimary
-        )
-
-        -- Secondary Power Words bar (up to 2 nodes: PWR 1 base + 1 from Light's Promise)
-        barGroups.secondary = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Secondary",
-            2,
-            false -- not primary
-        )
-
-        -- Health bar (1 node)
-        barGroups.health = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Health",
-            1,
-            false -- not primary
-        )
-
-        -- Utility bar for Angelic Feather (3 charge nodes)
-        barGroups.utility = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Utility",
-            3,
-            false -- not primary
-        )
-
-    elseif specId == 2 then -- Holy
-        -- Primary mana bar (1 node)
-        barGroups.primary = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame",
-            1,
-            true -- isPrimary
-        )
-
-        -- Holy Words bar (up to 5 nodes: Serenity 2 + Sanctify 2 + Chastise 1)
-        barGroups.holyWords = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_HolyWords",
-            5,
-            false -- not primary
-        )
-
-        -- Health bar (1 node)
-        barGroups.health = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Health",
-            1,
-            false -- not primary
-        )
-
-        -- Utility bar for Angelic Feather (3 charge nodes)
-        barGroups.utility = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Utility",
-            3,
-            false -- not primary
-        )
-
-        -- Lightweaver buff stacks bar (4 nodes)
-        barGroups.lightweaver = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Lightweaver",
-            4,
-            false -- not primary
-        )
-
-    elseif specId == 3 then -- Shadow
-        -- Primary insanity bar (1 node)
-        barGroups.primary = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame",
-            1,
-            true -- isPrimary
-        )
-
-        -- Secondary mana bar (1 node) - optional, controlled by settings
-        barGroups.mana = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Mana",
-            1,
-            false -- not primary
-        )
-
-        -- Health bar (1 node)
-        barGroups.health = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Health",
-            1,
-            false -- not primary
-        )
-
-        -- Utility bar for Angelic Feather (3 charge nodes)
-        barGroups.utility = TRB.Classes.BarGroup:New(
-            parentFrame or UIParent,
-            "TwintopResourceBarFrame_Utility",
-            3,
-            false -- not primary
-        )
-    end
-
-    return barGroups
-end
-
----Gets the bar group configuration for a spec
----@param specId integer
----@return table # Configuration describing the bar groups for this spec
-function TRB.Classes.Mainline.Priest.BarGroupsFactory:GetSpecConfiguration(specId)
-    if specId == 1 then -- Discipline
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Mana"
-            },
-            secondary = {
-                maxNodes = 2,
-                isPrimary = false,
-				resourceType = "PowerWords",
-				allowContainerAnchor = false
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            },
-            utility = {
-                maxNodes = 3,
-                isPrimary = false,
-                resourceType = "AngelicFeather"
-            }
-        }
-    elseif specId == 2 then -- Holy
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Mana"
-            },
-            holyWords = {
-                maxNodes = 5,
-                isPrimary = false,
-				resourceType = "HolyWords",
-				allowContainerAnchor = false
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            },
-            utility = {
-                maxNodes = 3,
-                isPrimary = false,
-                resourceType = "AngelicFeather"
-            },
-            lightweaver = {
-                maxNodes = 4,
-                isPrimary = false,
-                resourceType = "Lightweaver"
-            }
-        }
-    elseif specId == 3 then -- Shadow
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Insanity"
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            },
-            utility = {
-                maxNodes = 3,
-                isPrimary = false,
-                resourceType = "AngelicFeather"
-            }
-        }
-    end
-
-    return {}
-end
-
--- Override the generic utility bar type with Angelic Feather-specific display name, node colors, and defaults
+---Default colors of the Angelic Feather bar.
 ---@return table
 function TRB.Classes.Mainline.Priest.DefaultAngelicFeatherUtilityBarColors()
 	return {
@@ -1261,46 +887,614 @@ function TRB.Classes.Mainline.Priest.DefaultAngelicFeatherUtilityBarColors()
 		nodeColors = {
 			angelicFeather1 = { color = "FFFFE77A", enabled = true },
 			angelicFeather2 = { color = "FFFFE34B", enabled = true },
-			angelicFeather3 = { color = "FFEEC800", enabled = true }
-		}
+			angelicFeather3 = { color = "FFEEC800", enabled = true },
+		},
 	}
 end
 
-do
-	local L = TRB.Localization
-	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
-	local utilityDef = registry:Get("utility")
-	if utilityDef then
-		utilityDef.displayName = L["ResourceAngelicFeather"]
-		utilityDef.nodeColors = {
-			{ key = "angelicFeather1", displayName = L["AngelicFeatherCharge1"], hasEnabled = false },
-			{ key = "angelicFeather2", displayName = L["AngelicFeatherCharge2"], hasEnabled = false },
-			{ key = "angelicFeather3", displayName = L["AngelicFeatherCharge3"], hasEnabled = false }
-		}
-		utilityDef.defaultColorsFunc = function()
-			return TRB.Classes.Mainline.Priest.DefaultAngelicFeatherUtilityBarColors()
-		end
-	end
+-- Priests put Angelic Feather's charges on the utility bar, which every class could use for something else.
+local utilityBarType = TRB.Classes.BarTypeRegistry:GetInstance():Get("utility")
+if utilityBarType then
+	utilityBarType.displayName = L["ResourceAngelicFeather"]
+	utilityBarType.nodeColors = {
+		{ key = "angelicFeather1", displayName = L["AngelicFeatherCharge1"], hasEnabled = false },
+		{ key = "angelicFeather2", displayName = L["AngelicFeatherCharge2"], hasEnabled = false },
+		{ key = "angelicFeather3", displayName = L["AngelicFeatherCharge3"], hasEnabled = false },
+	}
+	utilityBarType.defaultColorsFunc = TRB.Classes.Mainline.Priest.DefaultAngelicFeatherUtilityBarColors
 end
 
--- Register barTextVariables fillers for cross-class options panel support
-TRB.Data.barTextVariablesRegistry = TRB.Data.barTextVariablesRegistry or {}
-TRB.Data.barTextVariablesRegistry["priest_discipline"] = TRB.Classes.Mainline.Priest.DisciplineSpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["priest_holy"] = TRB.Classes.Mainline.Priest.HolySpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["priest_shadow"] = TRB.Classes.Mainline.Priest.ShadowSpells.FillBarTextVariables
+---@type TRB.Templates.SpecBar
+local angelicFeatherBar = {
+	key = "utility",
+	name = L["TabAngelicFeather"],
+	frameName = "TwintopResourceBarFrame_Utility",
+	maxNodes = 3,
+	resourceType = "AngelicFeather",
+	talent = "angelicFeather",
+	startsHidden = true,
+	nodeLabels = { L["AngelicFeatherCharge1"], L["AngelicFeatherCharge2"], L["AngelicFeatherCharge3"] },
+	nodeFrame = "Angelic_Feather_Charge",
+}
 
--- Register built-in castbar channel tick profiles for spec default settings
-TRB.Data.castbarTickProfilesRegistry = TRB.Data.castbarTickProfilesRegistry or {}
-TRB.Data.castbarTickProfilesRegistry["priest_shadow"] = TRB.Classes.Mainline.Priest.ShadowSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["priest_discipline"] = TRB.Classes.Mainline.Priest.DisciplineSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["priest_holy"] = TRB.Classes.Mainline.Priest.HolySpells.GetCastbarTickProfiles
+---@type TRB.Classes.AudioCueConfigControl
+local surgeOfLightPlayOnDrop = {
+	key = "playOnDrop",
+	control = "checkbox",
+	label = L["AudioCuePlayOnDropCheckbox"],
+	tooltip = L["PriestAudioCheckboxSurgeOfLightPlayOnDropTooltip"],
+	default = false,
+}
+---@type TRB.Classes.AudioCueConfigControl
+local surgeOfLightNeedsSpiritwell = {
+	key = "requireSpiritwellTalent",
+	control = "checkbox",
+	label = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnly"],
+	tooltip = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnlyTooltip"],
+	default = false,
+}
 
--- Register built-in castbar tick modifiers (talent/buff-conditional bonus ticks)
-TRB.Data.castbarTickModifiersRegistry = TRB.Data.castbarTickModifiersRegistry or {}
-TRB.Data.castbarTickModifiersRegistry["priest_discipline"] = TRB.Classes.Mainline.Priest.DisciplineSpells.GetCastbarTickModifiers
+---The cue for Surge of Light's first stack.
+---@param config TRB.Classes.AudioCueConfigControl[]
+---@return TRB.Classes.AudioCueBuiltIn
+local function SurgeOfLightCue(config)
+	return {
+		id = "surgeOfLight",
+		label = L["PriestAudioSurgeOfLight"],
+		trigger = L["PriestAudioTriggerSurgeOfLight"],
+		tooltip = L["PriestAudioCheckboxSurgeOfLightTooltip"],
+		config = config,
+	}
+end
 
--- Register class sets whose bonuses the addon reacts to. Functions\Item.lua counts the equipped pieces of
--- every registered set once per gear change and caches it.
+---The cue for Surge of Light's second stack.
+---@param config TRB.Classes.AudioCueConfigControl[]?
+---@return TRB.Classes.AudioCueBuiltIn
+local function SurgeOfLight2Cue(config)
+	return {
+		id = "surgeOfLight2",
+		label = L["PriestAudioSurgeOfLight2"],
+		trigger = L["PriestAudioTriggerSurgeOfLight2"],
+		tooltip = L["PriestAudioCheckboxSurgeOfLight2Tooltip"],
+		config = config,
+	}
+end
+
+---@type TRB.Classes.AudioCueCounterSource
+local lightweaverCounter = {
+	id = "lightweaverStacks",
+	label = L["PriestHolyAudioCueSourceLightweaver"],
+	description = L["PriestHolyAudioCueSourceLightweaverDescription"],
+	sliderLabel = L["PriestHolyAudioLightweaverThresholdSliderTitle"],
+	defaultName = L["PriestHolyAudioCueLightweaverDefaultName"],
+	min = 1,
+	max = 4,
+	step = 1,
+	decimals = 0,
+	compare = "exact",
+	requiresCombat = false,
+	legacyIds = { "lightweaver", "lightweaverMaxStacks" },
+	defaultCues = {
+		{
+			id = "lightweaver",
+			name = L["PriestHolyAudioLightweaverThreshold1"],
+			enabled = false,
+			sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
+			soundName = L["LSMSoundAirHorn"],
+			thresholdValue = 1,
+		},
+		{
+			id = "lightweaverMaxStacks",
+			name = L["PriestHolyAudioLightweaverThreshold2"],
+			enabled = false,
+			sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
+			soundName = L["LSMSoundAirHorn"],
+			thresholdValue = 4,
+		},
+	},
+}
+
+-- Archon's Manifested Power grants Surge of Light with each Halo.
+local surgeOfLightGate = { "surgeOfLight", "manifestedPower" }
+
+---Counts Power Word: Radiance's charges again after the options turned its bar on or off.
+local function RefreshPowerWordsBar()
+	TRB.Functions.Character:ResetCaches()
+	TRB.Functions.Class:CheckCharacter()
+end
+
+TRB.Templates.Classes:DefineClass("priest", {
+	discipline = {
+		archetype = "mana",
+		spells = FillDisciplineSpells,
+		icons = {
+			{ spell = "powerWordRadiance", names = { "pwRadiance", "powerWordRadiance" } },
+			{ spell = "angelicFeather", names = { "af", "angelicFeather" } },
+			{ spell = "masterTheDarkness", names = { "voidShield", "masterTheDarkness" } },
+			"harshDiscipline", "surgeOfLight",
+		},
+		buffs = { "angelicFeather", "harshDiscipline", "masterTheDarkness", "powerWordRadiance", "surgeOfLight", "voidbinding" },
+		barTextValues = DisciplineBarTextValues,
+		indicators = {
+			{
+				key = "voidShield",
+				buff = "masterTheDarkness",
+				gate = { "masterTheDarkness", "masterTheDarkness2", "masterTheDarkness3" },
+				color = "FFC2A3E0",
+				targets = { manaBar = { border = true } },
+				label = L["PriestDisciplineCheckboxVoidShield"],
+				tooltip = L["PriestDisciplineIndicatorVoidShieldTooltip"],
+				colorLabel = L["PriestDisciplineIndicatorVoidShieldColor"],
+			},
+			{
+				key = "surgeOfLight2",
+				buff = "surgeOfLight",
+				stacks = 2,
+				color = "FFAF9942",
+				targets = { manaBar = { border = true } },
+				label = L["PriestDisciplineCheckboxSurgeOfLight2"],
+				tooltip = L["PriestDisciplineIndicatorSurgeOfLight2Tooltip"],
+				colorLabel = L["PriestDisciplineIndicatorSurgeOfLight2Color"],
+			},
+			{
+				key = "surgeOfLight",
+				buff = "surgeOfLight",
+				stacks = 1,
+				color = "FFFCE58E",
+				targets = { manaBar = { border = true } },
+				label = L["PriestDisciplineCheckboxSurgeOfLight"],
+				tooltip = L["PriestDisciplineIndicatorSurgeOfLightTooltip"],
+				colorLabel = L["PriestDisciplineIndicatorSurgeOfLightColor"],
+			},
+		},
+		tickProfiles = DisciplineTickProfiles,
+		tickModifiers = DisciplineTickModifiers,
+		secondary = {
+			resourceType = "PowerWords",
+			colorTarget = "powerWordsBar",
+			name = L["PriestDisciplinePowerWords"],
+			colorLabels = {
+				header = L["PriestDisciplinePowerWordColorsHeader"],
+				border = L["PriestDisciplineColorPowerWordBorder"],
+				background = L["PriestDisciplineColorPowerWordUnfilled"],
+			},
+			colors = {
+				{
+					key = "powerWordRadiance",
+					color = "FFFFDD22",
+					label = L["PriestDisciplineColorPowerWordRadiance"],
+					checkbox = {
+						key = "enabled",
+						inColor = true,
+						default = true,
+						label = L["PriestDisciplineCheckboxEnablePowerWordRadiance"],
+						tooltip = L["PriestDisciplineCheckboxEnablePowerWordRadianceTooltip"],
+						onChange = RefreshPowerWordsBar,
+					},
+				},
+			},
+			smooth = true,
+			frameName = "TwintopResourceBarFrame_Secondary",
+			nodeLabels = { L["PowerWordRadianceCharge1"], L["PowerWordRadianceCharge2"] },
+			nodeFrame = "PowerWord_Radiance",
+			maxNodes = 2,
+			configuration = { allowContainerAnchor = false },
+		},
+		bars = { angelicFeatherBar },
+		audioCues = { builtIns = { SurgeOfLightCue({ surgeOfLightPlayOnDrop }), SurgeOfLight2Cue() } },
+	},
+	holy = {
+		archetype = "mana",
+		spells = FillHolySpells,
+		icons = {
+			"flashHeal", "apotheosis",
+			{ spell = "holyFire", names = { "hf", "holyFire" } },
+			{ spell = "holyWordChastise", names = { "hwChastise", "chastise", "holyWordChastise" } },
+			{ spell = "holyWordSanctify", names = { "hwSanctify", "sanctify", "holyWordSanctify" } },
+			{ spell = "holyWordSerenity", names = { "hwSerenity", "serenity", "holyWordSerenity" } },
+			"lightweaver", "smite",
+			{ spell = "angelicFeather", names = { "af", "angelicFeather" } },
+			"surgeOfLight",
+			{ spell = "prayerOfMending", names = { "pom", "prayerOfMending" } },
+			"epiphany",
+		},
+		buffs = {
+			"angelicFeather", "apotheosis", "benediction", "epiphany", "holyWordSanctify", "holyWordSerenity", "lightweaver", "prayerOfMending",
+			"surgeOfLight", "sustainedPotency", "voidbinding",
+		},
+		barTextValues = HolyBarTextValues,
+		indicators = {
+			{
+				key = "benediction",
+				buff = "benediction",
+				gate = { "benediction", "benediction2", "benediction3" },
+				color = "FFC4933F",
+				targets = { lightweaverBar = { background = true }, manaBar = { bar = true } },
+				label = L["PriestHolyCheckboxBenedictionIndicator"],
+				tooltip = L["PriestHolyIndicatorBenedictionTooltip"],
+				colorLabel = L["PriestHolyIndicatorBenedictionColor"],
+			},
+			{
+				key = "holyWordSerenity",
+				gate = "holyWordSerenity",
+				color = "FF00FF00",
+				targets = { holyWordsBar = { bar = true }, manaBar = { bar = true } },
+				label = L["PriestHolyCheckboxHolyWordSerenityCooldown"],
+				tooltip = L["PriestHolyIndicatorHolyWordSerenityTooltip"],
+				colorLabel = L["PriestHolyIndicatorHolyWordSerenityColor"],
+			},
+			{
+				key = "holyWordSanctify",
+				gate = "holyWordSanctify",
+				color = "FF55FF55",
+				targets = { holyWordsBar = { bar = true }, manaBar = { bar = true } },
+				label = L["PriestHolyCheckboxHolyWordSanctifyCooldown"],
+				tooltip = L["PriestHolyIndicatorHolyWordSanctifyTooltip"],
+				colorLabel = L["PriestHolyIndicatorHolyWordSanctifyColor"],
+			},
+			{
+				key = "holyWordChastise",
+				gate = "holyWordChastise",
+				color = "FFAAFFAA",
+				startsOff = true,
+				label = L["PriestHolyCheckboxHolyWordChastiseCooldown"],
+				tooltip = L["PriestHolyIndicatorHolyWordChastiseTooltip"],
+				colorLabel = L["PriestHolyIndicatorHolyWordChastiseColor"],
+			},
+			{
+				key = "apotheosisEnd",
+				buff = "apotheosis",
+				color = "FFFF0000",
+				targets = { manaBar = { bar = true } },
+				label = L["PriestHolyCheckboxApotheosisEndIndicator"],
+				tooltip = L["PriestHolyIndicatorApotheosisEndTooltip"],
+				colorLabel = L["PriestHolyIndicatorApotheosisEndColor"],
+				endOf = {
+					key = "apotheosis",
+					sectionHeader = L["PriestHolyHeaderEndOfApotheosisConfiguration"],
+					gcdRadioLabel = L["PriestHolyCheckboxApotheosisGcds"],
+					gcdSliderLabel = L["PriestHolyApotheosisGcds"],
+					timeRadioLabel = L["PriestHolyCheckboxApotheosisTime"],
+					timeSliderLabel = L["PriestHolyApotheosisTime"],
+				},
+			},
+			{
+				key = "apotheosis",
+				buff = "apotheosis",
+				color = "FFFADA5E",
+				targets = { manaBar = { bar = true } },
+				label = L["PriestHolyCheckboxApotheosis"],
+				tooltip = L["PriestHolyIndicatorApotheosisTooltip"],
+				colorLabel = L["PriestHolyIndicatorApotheosisColor"],
+			},
+			{
+				key = "surgeOfLight2",
+				buff = "surgeOfLight",
+				stacks = 2,
+				gate = surgeOfLightGate,
+				color = "FFAF9942",
+				targets = { manaBar = { border = true } },
+				label = L["PriestCheckboxSurgeOfLight2"],
+				tooltip = L["PriestHolyIndicatorSurgeOfLight2Tooltip"],
+				colorLabel = L["PriestHolyIndicatorSurgeOfLight2Color"],
+			},
+			{
+				key = "surgeOfLight",
+				buff = "surgeOfLight",
+				stacks = 1,
+				gate = surgeOfLightGate,
+				color = "FFFCE58E",
+				targets = { manaBar = { border = true } },
+				label = L["PriestCheckboxSurgeOfLight"],
+				tooltip = L["PriestHolyIndicatorSurgeOfLightTooltip"],
+				colorLabel = L["PriestHolyIndicatorSurgeOfLightColor"],
+			},
+			{
+				key = "lightweaver",
+				buff = "lightweaver",
+				color = "FF00FFFF",
+				targets = { manaBar = { border = true } },
+				label = L["PriestHolyCheckboxLightweaver"],
+				tooltip = L["PriestHolyIndicatorLightweaverTooltip"],
+				colorLabel = L["PriestHolyIndicatorLightweaverColor"],
+			},
+			{
+				key = "epiphany",
+				buff = "epiphany",
+				color = "FFFF8AD8",
+				label = L["PriestHolyCheckboxEpiphany"],
+				tooltip = L["PriestHolyIndicatorEpiphanyTooltip"],
+				colorLabel = L["PriestHolyIndicatorEpiphanyColor"],
+				startsRemoved = true,
+			},
+		},
+		tickProfiles = HolyTickProfiles,
+		bars = {
+			{
+				key = "holyWords",
+				colorTarget = {
+					key = "holyWordsBar",
+					elements = {
+						"bar", "border", "background",
+						{ key = "endCapSerenity", label = L["PriestHolyEndCapSerenity"] },
+						{ key = "endCapSanctify", label = L["PriestHolyEndCapSanctify"] },
+						{ key = "endCapChastise", label = L["PriestHolyEndCapChastise"] },
+					},
+				},
+				smooth = true,
+				frameName = "TwintopResourceBarFrame_HolyWords",
+				maxNodes = 5,
+				resourceType = "HolyWords",
+				allowContainerAnchor = false,
+				anchors = {
+					{ label = L["HolyWordSerenityCharge1"], frame = "HolyWord_Serenity_1" },
+					{ label = L["HolyWordSerenityCharge2"], frame = "HolyWord_Serenity_2" },
+					{ label = L["HolyWordSanctifyCharge1"], frame = "HolyWord_Sanctify_1" },
+					{ label = L["HolyWordSanctifyCharge2"], frame = "HolyWord_Sanctify_2" },
+					{ label = L["HolyWordChastiseCharge1"], frame = "HolyWord_Chastise_1" },
+				},
+			},
+			{
+				key = "lightweaver",
+				name = L["TabLightweaver"],
+				colorTarget = "lightweaverBar",
+				startsHidden = true,
+				frameName = "TwintopResourceBarFrame_Lightweaver",
+				maxNodes = 4,
+				resourceType = "Lightweaver",
+				talent = "lightweaver",
+				nodeLabels = { L["LightweaverCharge1"], L["LightweaverCharge2"], L["LightweaverCharge3"], L["LightweaverCharge4"] },
+				nodeFrame = "Lightweaver_Charge",
+			},
+			angelicFeatherBar,
+		},
+		audioCues = {
+			builtIns = {
+				SurgeOfLightCue({ surgeOfLightNeedsSpiritwell, surgeOfLightPlayOnDrop }),
+				SurgeOfLight2Cue({ surgeOfLightNeedsSpiritwell }),
+				{
+					id = "benediction",
+					label = L["PriestHolyAudioBenediction"],
+					trigger = L["PriestHolyAudioTriggerBenediction"],
+					tooltip = L["PriestHolyAudioCheckboxBenedictionTooltip"],
+				},
+				{
+					id = "epiphany",
+					label = L["PriestHolyAudioEpiphany"],
+					trigger = L["PriestHolyAudioTriggerEpiphany"],
+					tooltip = L["PriestHolyAudioCheckboxEpiphanyTooltip"],
+				},
+				{
+					id = "lightweaverExpiring",
+					label = L["PriestHolyAudioLightweaverExpiring"],
+					trigger = L["PriestHolyAudioTriggerLightweaverExpiring"],
+					tooltip = L["PriestHolyAudioCheckboxLightweaverExpiringTooltip"],
+					sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
+					soundName = L["LSMSoundAirHorn"],
+					config = {
+						{
+							key = "thresholdValue",
+							control = "slider",
+							label = L["PriestHolyAudioLightweaverExpiringSliderTitle"],
+							min = 0,
+							max = 20,
+							step = 0.5,
+							decimals = 1,
+							default = 5,
+						},
+					},
+				},
+				{
+					id = "holyWordChastiseReady",
+					label = L["PriestHolyAudioHolyWordChastiseReady"],
+					trigger = L["PriestHolyAudioTriggerHolyWordChastiseReady"],
+					tooltip = L["PriestHolyAudioCheckboxHolyWordChastiseReadyTooltip"],
+					requiresCombat = true,
+				},
+				{
+					id = "holyWordSerenityCharge1",
+					label = L["PriestHolyAudioHolyWordSerenityCharge1"],
+					trigger = L["PriestHolyAudioTriggerHolyWordSerenityCharge1"],
+					tooltip = L["PriestHolyAudioCheckboxHolyWordSerenityCharge1Tooltip"],
+					requiresCombat = true,
+				},
+				{
+					id = "holyWordSerenityCharge2",
+					label = L["PriestHolyAudioHolyWordSerenityCharge2"],
+					trigger = L["PriestHolyAudioTriggerHolyWordSerenityCharge2"],
+					tooltip = L["PriestHolyAudioCheckboxHolyWordSerenityCharge2Tooltip"],
+					requiresCombat = true,
+				},
+				{
+					id = "holyWordSanctifyCharge1",
+					label = L["PriestHolyAudioHolyWordSanctifyCharge1"],
+					trigger = L["PriestHolyAudioTriggerHolyWordSanctifyCharge1"],
+					tooltip = L["PriestHolyAudioCheckboxHolyWordSanctifyCharge1Tooltip"],
+					requiresCombat = true,
+				},
+				{
+					id = "holyWordSanctifyCharge2",
+					label = L["PriestHolyAudioHolyWordSanctifyCharge2"],
+					trigger = L["PriestHolyAudioTriggerHolyWordSanctifyCharge2"],
+					tooltip = L["PriestHolyAudioCheckboxHolyWordSanctifyCharge2Tooltip"],
+					requiresCombat = true,
+				},
+			},
+			counters = { lightweaverCounter },
+		},
+	},
+	shadow = {
+		archetype = "insanity",
+		spells = FillShadowSpells,
+		icons = {
+			{ spell = "shadowWordMadness", names = { "swm", "shadowWordMadness" } },
+			"entropicRift", "halo",
+			{ spell = "mindDevourer", names = { "mDev", "mindDevourer" } },
+			"mindgames",
+			{ spell = "mindBlast", names = { "mb", "mindBlast" } },
+			{ spell = "mindFlayInsanity", names = { "mfi", "mindFlayInsanity" } },
+			{ spell = "mindFlay", names = { "mf", "mindFlay" } },
+			{ spell = "resonantEnergy", names = { "re", "resonantEnergy" } },
+			{ spell = "screamsOfTheVoid", names = { "sotv", "screamsOfTheVoid" } },
+			{ spell = "shadowyInsight", names = { "si", "shadowyInsight" } },
+			{ spell = "voidform", names = { "vf", "voidform" } },
+			{ spell = "voidTorrent", names = { "voit", "voidTorrent" } },
+			{ spell = "voidVolley", names = { "vv", "voidVolley" } },
+			{ spell = "vampiricTouch", names = { "vt", "vampiricTouch" } },
+			{ spell = "angelicFeather", names = { "af", "angelicFeather" } },
+		},
+		buffs = {
+			"angelicFeather", "entropicRift", "mindDevourer", "mindFlayInsanity", "resonantEnergy", "screamsOfTheVoid", "sustainedPotency", "voidVolley",
+			"voidform",
+		},
+		barTextValues = ShadowBarTextValues,
+		indicators = {
+			{
+				key = "instantMindBlast",
+				gate = { "shadowyInsight", "voidEmpowerment" },
+				color = "FFC2A3E0",
+				targets = { insanityBar = { bar = true } },
+				label = L["PriestShadowCheckboxInstantMindBlast"],
+				tooltip = L["PriestShadowIndicatorInstantMindBlastTooltip"],
+				colorLabel = L["PriestShadowIndicatorInstantMindBlastColor"],
+			},
+			{
+				key = "voidformEnd",
+				buff = "voidform",
+				color = "FFFF0000",
+				targets = { insanityBar = { bar = true } },
+				label = L["PriestShadowCheckboxVoidformEnd"],
+				tooltip = L["PriestShadowIndicatorVoidformEndTooltip"],
+				colorLabel = L["PriestShadowIndicatorVoidformEndColor"],
+				endOf = {
+					key = "voidform",
+					sectionHeader = L["PriestShadowHeaderEndOfVoidformConfiguration"],
+					gcdRadioLabel = L["PriestShadowCheckboxVoidformGcds"],
+					gcdSliderLabel = L["PriestShadowVoidformGcds"],
+					timeRadioLabel = L["PriestShadowCheckboxVoidformTime"],
+					timeSliderLabel = L["PriestShadowVoidformTime"],
+				},
+			},
+			{
+				key = "shadowWordMadnessUsable",
+				gate = "shadowWordMadness",
+				color = "FF5C2F89",
+				targets = { insanityBar = { bar = true } },
+				label = L["PriestShadowCheckboxShadowWordMadnessUsable"],
+				tooltip = L["PriestShadowIndicatorShadowWordMadnessUsableTooltip"],
+				colorLabel = L["PriestShadowIndicatorShadowWordMadnessUsableColor"],
+			},
+			{
+				key = "voidform",
+				buff = "voidform",
+				color = "FF431863",
+				targets = { insanityBar = { bar = true } },
+				label = L["PriestShadowCheckboxVoidform"],
+				tooltip = L["PriestShadowIndicatorVoidformTooltip"],
+				colorLabel = L["PriestShadowIndicatorVoidformColor"],
+			},
+			{
+				key = "mindDevourer",
+				gate = "mindDevourer",
+				color = "FF00C3FF",
+				targets = { insanityBar = { border = true } },
+				label = L["PriestShadowCheckboxMindDevourer"],
+				tooltip = L["PriestShadowIndicatorMindDevourerTooltip"],
+				colorLabel = L["PriestShadowIndicatorMindDevourerColor"],
+			},
+			{
+				key = "entropicRift",
+				buff = "entropicRift",
+				gate = "voidTorrent",
+				color = "FF8A004C",
+				targets = { insanityBar = { border = true } },
+				label = L["PriestShadowCheckboxEntropicRift"],
+				tooltip = L["PriestShadowIndicatorEntropicRiftTooltip"],
+				colorLabel = L["PriestShadowIndicatorEntropicRiftColor"],
+			},
+			{
+				key = "borderMindFlayInsanity",
+				buff = "mindFlayInsanity",
+				gate = { "surgeOfInsanity", "manifestedPower" },
+				color = "FF00FF00",
+				targets = { insanityBar = { border = true } },
+				label = L["PriestShadowCheckboxMindFlayInsanity"],
+				tooltip = L["PriestShadowIndicatorMindFlayInsanityTooltip"],
+				colorLabel = L["PriestShadowIndicatorMindFlayInsanityColor"],
+			},
+			{
+				key = "resonantEnergy",
+				gate = "resonantEnergy",
+				color = "FFB3E0FF",
+				targets = { insanityBar = { border = true } },
+				label = L["PriestShadowCheckboxResonantEnergy"],
+				tooltip = L["PriestShadowIndicatorResonantEnergyTooltip"],
+				colorLabel = L["PriestShadowIndicatorResonantEnergyColor"],
+				minStacks = {
+					key = "resonantEnergy",
+					default = 4,
+					max = 4,
+					sectionHeader = L["PriestShadowHeaderResonantEnergyConfiguration"],
+					sliderLabel = L["PriestShadowResonantEnergyStacks"],
+				},
+			},
+		},
+		tickProfiles = ShadowTickProfiles,
+		thresholdSnowflakes = shadowSnowflakes,
+		bars = {
+			{
+				key = "mana",
+				frameName = "TwintopResourceBarFrame_Mana",
+				maxNodes = 1,
+				anchors = { { label = L["ManaBar"], frame = "ManaBar" } },
+				powerToken = "MANA",
+				variable = "mana",
+				textColor = { key = "manaBar", color = "FF0000FF", label = L["ManaBarTextColor"] },
+				colorTarget = "manaBar",
+				smooth = true,
+				startsHidden = true,
+				sharesTextures = true,
+			},
+			angelicFeatherBar,
+		},
+		audioCues = {
+			builtIns = {
+				{
+					id = "mdProc",
+					label = L["PriestShadowAudioMindDevourer"],
+					trigger = L["PriestShadowAudioTriggerMindDevourer"],
+					tooltip = L["PriestShadowAudioCheckboxMindDevourerTooltip"],
+				},
+				{
+					id = "dpReady",
+					label = L["PriestShadowAudioShadowWordMadness"],
+					trigger = L["PriestShadowAudioTriggerShadowWordMadness"],
+					tooltip = L["PriestShadowAudioCheckboxShadowWordMadnessTooltip"],
+				},
+			},
+		},
+		descriptor = { manaBar = true },
+	},
+})
+
+TRB.Classes.SpecDescriptor:DeclareForClass("priest", {
+	slashCommands = {
+		-- /trb holywords, handled in Priest.lua, which only loads for Priests
+		holywords = function()
+			TRB.Functions.Class:PrintHolyWordDiagnostics()
+		end,
+		-- /trb mending, handled in Priest.lua
+		mending = function(subcommand)
+			if subcommand ~= nil and subcommand ~= "" then
+				print("|cFFFF8800TRB Mending:|r Unknown argument '" .. subcommand .. "'. Usage: /trb mending")
+				return
+			end
+			TRB.Functions.Class:PrintMendingDiagnostics()
+		end,
+	},
+})
+
+-- Class sets whose bonuses the addon reacts to; Functions\Item.lua counts the equipped pieces of each.
 TRB.Classes.Mainline.Priest.ShadowSpells.midnightSeason2SetKey = "priest_shadow_midnightSeason2"
 TRB.Data.itemSetRegistry = TRB.Data.itemSetRegistry or {}
 ---@type TRB.Classes.ItemSetDefinition
@@ -1311,252 +1505,3 @@ TRB.Data.itemSetRegistry[TRB.Classes.Mainline.Priest.ShadowSpells.midnightSeason
 	handId = 271556,
 	legId = 271554,
 }
-
--- Register audio cue vocabularies
-do
-	local L = TRB.Localization
-
-	TRB.Functions.AudioCues:Register("priest_discipline", {
-		builtIns = {
-			{
-				id = "surgeOfLight",
-				label = L["PriestAudioSurgeOfLight"],
-				trigger = L["PriestAudioTriggerSurgeOfLight"],
-				tooltip = L["PriestAudioCheckboxSurgeOfLightTooltip"],
-				config = {
-					{
-						key = "playOnDrop",
-						control = "checkbox",
-						label = L["AudioCuePlayOnDropCheckbox"],
-						tooltip = L["PriestAudioCheckboxSurgeOfLightPlayOnDropTooltip"],
-						default = false,
-					},
-				},
-			},
-			{
-				id = "surgeOfLight2",
-				label = L["PriestAudioSurgeOfLight2"],
-				trigger = L["PriestAudioTriggerSurgeOfLight2"],
-				tooltip = L["PriestAudioCheckboxSurgeOfLight2Tooltip"],
-			},
-		},
-	})
-
-	TRB.Functions.AudioCues:Register("priest_holy", {
-		builtIns = {
-			{
-				id = "surgeOfLight",
-				label = L["PriestAudioSurgeOfLight"],
-				trigger = L["PriestAudioTriggerSurgeOfLight"],
-				tooltip = L["PriestAudioCheckboxSurgeOfLightTooltip"],
-				config = {
-					{
-						key = "requireSpiritwellTalent",
-						control = "checkbox",
-						label = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnly"],
-						tooltip = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnlyTooltip"],
-						default = false,
-					},
-					{
-						key = "playOnDrop",
-						control = "checkbox",
-						label = L["AudioCuePlayOnDropCheckbox"],
-						tooltip = L["PriestAudioCheckboxSurgeOfLightPlayOnDropTooltip"],
-						default = false,
-					},
-				},
-			},
-			{
-				id = "surgeOfLight2",
-				label = L["PriestAudioSurgeOfLight2"],
-				trigger = L["PriestAudioTriggerSurgeOfLight2"],
-				tooltip = L["PriestAudioCheckboxSurgeOfLight2Tooltip"],
-				config = {
-					{
-						key = "requireSpiritwellTalent",
-						control = "checkbox",
-						label = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnly"],
-						tooltip = L["PriestAudioCheckboxSurgeOfLightSpiritwellOnlyTooltip"],
-						default = false,
-					},
-				},
-			},
-			{
-				id = "benediction",
-				label = L["PriestHolyAudioBenediction"],
-				trigger = L["PriestHolyAudioTriggerBenediction"],
-				tooltip = L["PriestHolyAudioCheckboxBenedictionTooltip"],
-			},
-			{
-				id = "epiphany",
-				label = L["PriestHolyAudioEpiphany"],
-				trigger = L["PriestHolyAudioTriggerEpiphany"],
-				tooltip = L["PriestHolyAudioCheckboxEpiphanyTooltip"],
-			},
-			{
-				id = "lightweaverExpiring",
-				label = L["PriestHolyAudioLightweaverExpiring"],
-				trigger = L["PriestHolyAudioTriggerLightweaverExpiring"],
-				tooltip = L["PriestHolyAudioCheckboxLightweaverExpiringTooltip"],
-				config = {
-					{
-						key = "thresholdValue",
-						control = "slider",
-						label = L["PriestHolyAudioLightweaverExpiringSliderTitle"],
-						min = 0,
-						max = 20,
-						step = 0.5,
-						decimals = 1,
-						default = 5,
-					},
-				},
-			},
-			{
-				id = "holyWordChastiseReady",
-				label = L["PriestHolyAudioHolyWordChastiseReady"],
-				trigger = L["PriestHolyAudioTriggerHolyWordChastiseReady"],
-				tooltip = L["PriestHolyAudioCheckboxHolyWordChastiseReadyTooltip"],
-			},
-			{
-				id = "holyWordSerenityCharge1",
-				label = L["PriestHolyAudioHolyWordSerenityCharge1"],
-				trigger = L["PriestHolyAudioTriggerHolyWordSerenityCharge1"],
-				tooltip = L["PriestHolyAudioCheckboxHolyWordSerenityCharge1Tooltip"],
-			},
-			{
-				id = "holyWordSerenityCharge2",
-				label = L["PriestHolyAudioHolyWordSerenityCharge2"],
-				trigger = L["PriestHolyAudioTriggerHolyWordSerenityCharge2"],
-				tooltip = L["PriestHolyAudioCheckboxHolyWordSerenityCharge2Tooltip"],
-			},
-			{
-				id = "holyWordSanctifyCharge1",
-				label = L["PriestHolyAudioHolyWordSanctifyCharge1"],
-				trigger = L["PriestHolyAudioTriggerHolyWordSanctifyCharge1"],
-				tooltip = L["PriestHolyAudioCheckboxHolyWordSanctifyCharge1Tooltip"],
-			},
-			{
-				id = "holyWordSanctifyCharge2",
-				label = L["PriestHolyAudioHolyWordSanctifyCharge2"],
-				trigger = L["PriestHolyAudioTriggerHolyWordSanctifyCharge2"],
-				tooltip = L["PriestHolyAudioCheckboxHolyWordSanctifyCharge2Tooltip"],
-			},
-		},
-		counters = {
-			{
-				-- Lightweaver is the one source that matches on an exact stack count rather than a
-				-- floor, and its cues are not gated on being in combat.
-				id = "lightweaverStacks",
-				label = L["PriestHolyAudioCueSourceLightweaver"],
-				description = L["PriestHolyAudioCueSourceLightweaverDescription"],
-				sliderLabel = L["PriestHolyAudioLightweaverThresholdSliderTitle"],
-				defaultName = L["PriestHolyAudioCueLightweaverDefaultName"],
-				min = 1,
-				max = 4,
-				step = 1,
-				decimals = 0,
-				compare = "exact",
-				requiresCombat = false,
-				legacyIds = { "lightweaver", "lightweaverMaxStacks" },
-				defaultCues = {
-					{
-						id = "lightweaver",
-						name = L["PriestHolyAudioLightweaverThreshold1"],
-						enabled = false,
-						sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
-						soundName = L["LSMSoundAirHorn"],
-						thresholdValue = 1,
-					},
-					{
-						id = "lightweaverMaxStacks",
-						name = L["PriestHolyAudioLightweaverThreshold2"],
-						enabled = false,
-						sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
-						soundName = L["LSMSoundAirHorn"],
-						thresholdValue = 4,
-					},
-				},
-			},
-		},
-	})
-
-	TRB.Functions.AudioCues:Register("priest_shadow", {
-		builtIns = {
-			{
-				id = "mdProc",
-				label = L["PriestShadowAudioMindDevourer"],
-				trigger = L["PriestShadowAudioTriggerMindDevourer"],
-				tooltip = L["PriestShadowAudioCheckboxMindDevourerTooltip"],
-			},
-			{
-				id = "dpReady",
-				label = L["PriestShadowAudioShadowWordMadness"],
-				trigger = L["PriestShadowAudioTriggerShadowWordMadness"],
-				tooltip = L["PriestShadowAudioCheckboxShadowWordMadnessTooltip"],
-			},
-		},
-	})
-end
-
--- Spec descriptors: the traits Core needs to know about these specs (see Core\Classes\SpecDescriptor.lua).
--- Everything class-specific that shared code used to hard-code by class/spec id is declared here instead.
-do
-	local L = TRB.Localization
-	local SpecDescriptor = TRB.Classes.SpecDescriptor
-	-- /trb holywords and /trb mending print the diagnostics the Priest runtime module implements.
-	SpecDescriptor:DeclareForClass("priest", {
-		slashCommands = {
-			holywords = function()
-				TRB.Functions.Class:PrintHolyWordDiagnostics()
-			end,
-			mending = function(subcommand)
-				if subcommand ~= nil and subcommand ~= "" then
-					print("|cFFFF8800TRB Mending:|r Unknown argument '" .. subcommand .. "'. Usage: /trb mending")
-					return
-				end
-				TRB.Functions.Class:PrintMendingDiagnostics()
-			end,
-		},
-	})
-	SpecDescriptor:Declare("priest_discipline", {
-		manaBar = true,
-		secondary = { exportable = true },
-		talentGatedBars = { utility = "angelicFeather" },
-		customBars = { "utility" },
-		barTextAnchorFrames = {
-			secondary = { { label = L["PowerWordRadianceCharge1"], frame = "PowerWord_Radiance_1" }, { label = L["PowerWordRadianceCharge2"], frame = "PowerWord_Radiance_2" } },
-			utility = {
-				{ label = L["AngelicFeatherCharge1"], frame = "Angelic_Feather_Charge_1" }, { label = L["AngelicFeatherCharge2"], frame = "Angelic_Feather_Charge_2" }, { label = L["AngelicFeatherCharge3"], frame = "Angelic_Feather_Charge_3" },
-			},
-		},
-	})
-	SpecDescriptor:Declare("priest_holy", {
-		manaBar = true,
-		talentGatedBars = { lightweaver = "lightweaver", utility = "angelicFeather" },
-		customBars = { "holyWords", "lightweaver", "utility" },
-		barTextAnchorFrames = {
-			holyWords = {
-				{ label = L["HolyWordSerenityCharge1"], frame = "HolyWord_Serenity_1" }, { label = L["HolyWordSerenityCharge2"], frame = "HolyWord_Serenity_2" }, { label = L["HolyWordSanctifyCharge1"], frame = "HolyWord_Sanctify_1" }, { label = L["HolyWordSanctifyCharge2"], frame = "HolyWord_Sanctify_2" },
-				{ label = L["HolyWordChastiseCharge1"], frame = "HolyWord_Chastise_1" },
-			},
-			lightweaver = {
-				{ label = L["LightweaverCharge1"], frame = "Lightweaver_Charge_1" }, { label = L["LightweaverCharge2"], frame = "Lightweaver_Charge_2" }, { label = L["LightweaverCharge3"], frame = "Lightweaver_Charge_3" }, { label = L["LightweaverCharge4"], frame = "Lightweaver_Charge_4" },
-			},
-			utility = {
-				{ label = L["AngelicFeatherCharge1"], frame = "Angelic_Feather_Charge_1" }, { label = L["AngelicFeatherCharge2"], frame = "Angelic_Feather_Charge_2" }, { label = L["AngelicFeatherCharge3"], frame = "Angelic_Feather_Charge_3" },
-			},
-		},
-	})
-	SpecDescriptor:Declare("priest_shadow", {
-		manaBar = true,
-		talentGatedBars = { utility = "angelicFeather" },
-		customBars = { "mana", "utility" },
-		exportExtras = { "hasteApproachingThreshold", "hasteThreshold" },
-		barTextAnchorFrames = {
-			mana = { { label = L["ManaBar"], frame = "ManaBar" } },
-			utility = {
-				{ label = L["AngelicFeatherCharge1"], frame = "Angelic_Feather_Charge_1" }, { label = L["AngelicFeatherCharge2"], frame = "Angelic_Feather_Charge_2" }, { label = L["AngelicFeatherCharge3"], frame = "Angelic_Feather_Charge_3" },
-			},
-		},
-	})
-end

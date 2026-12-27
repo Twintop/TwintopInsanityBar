@@ -6,7 +6,7 @@ end
 -- Mage runtime (The Burning Crusade Classic). The runtime template installs the resource, health,
 -- combo point, bar text and spec-switching behavior for the archetypes declared in Classes\MageClasses.lua;
 -- ability tracking specific to this class is layered on top of the returned runtime table.
-local runtime = TRB.TBC.Templates.Runtime:Install("mage")
+local runtime = TRB.Templates.Runtime:Install("mage")
 
 local lookupChanged = TRB.Functions.BarText.LookupChanged
 

@@ -12,7 +12,6 @@ local function SpellCastEvent(self, event, unit, castGuid, spellId, ...)
 	if unit ~= "player" then
 		return
 	end
-	TRB.Data.lookupDirty = true
 
 	-- Refresh the cached GCD duration first: these events all begin a new GCD, and the castbar
 	-- bridge below reads the cache (GetHasteMultiplier) when laying out channel ticks.
@@ -31,6 +30,9 @@ local function SpellCastEvent(self, event, unit, castGuid, spellId, ...)
 	if not castbarOk then
 		geterrorhandler()(castbarErr)
 	end
+
+	-- After the cast bar, which draws the text when it goes up: the class sets this cast's amounts below.
+	TRB.Data.lookupDirty = true
 
 	if event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_EMPOWER_STOP"
 		or event == "UNIT_SPELLCAST_INTERRUPTED" then

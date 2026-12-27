@@ -880,6 +880,23 @@ function TRB.Functions.BarText.LookupChanged(prevState, key, rawValue, color, is
 	return true
 end
 
+---Refreshes a variable that shows a plain number, if the bar text in use has it.
+---@param variable string
+---@param value number
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function TRB.Functions.BarText:RefreshNumber(variable, value, lookup, lookupLogic, prevState, activeVars)
+	if activeVars and not activeVars[variable] then
+		return
+	end
+	lookupLogic[variable] = value
+	if self.LookupChanged(prevState, variable, value) then
+		lookup[variable] = tostring(value)
+	end
+end
+
 ---Marks the lookup data as dirty so the next tick will refresh all lookup variables.
 ---This is very cheap (a single boolean write) and should be called from any event handler
 ---that changes data consumed by RefreshLookupData.
@@ -1074,18 +1091,6 @@ function TRB.Functions.BarText:GetVariableCategory(entry, sectionKey)
 	return self.VariableCategory.ABILITIES
 end
 
--- Health only. Everything else is decided per spec: the same variable name can be secret in one
--- spec and plain in another (Vengeance reads Soul Fragments from GetSpellCastCount, Devourer counts
--- them itself), so resource flags belong in each spec's FillBarTextVariables list, not here.
-local defaultSecretBarTextVariables = {
-	["$health"] = true,
-	["$healthMax"] = true,
-	["$healthPercent"] = true,
-	["$absorb"] = true,
-	["$incomingHeal"] = true,
-	["$healAbsorb"] = true,
-}
-
 ---@param variable string|nil
 ---@param sectionKey string
 ---@param entry table
@@ -1180,7 +1185,7 @@ function TRB.Functions.BarText:GetVariableMetadata(entry, sectionKey)
 	entry = entry or {}
 	sectionKey = sectionKey or "values"
 
-	local secret = TRB.Flavor.secretValues and (entry.secret == true or defaultSecretBarTextVariables[entry.variable] == true)
+	local secret = entry.secret == true
 	local logicType = InferBarTextVariableLogicType(entry.variable, sectionKey, entry)
 
 	-- Comparison operators need a real value in lookupLogic. Icons and pipe commands never write one,
@@ -1226,25 +1231,27 @@ end
 function TRB.Functions.BarText:GetCommonValues(additionalValues)
 	local logicTypes = self.VariableLogicType
 	local renderTypes = self.VariableRenderType
+	-- A value that can be secret is marked on every flavor, as false where the client has no secret values.
+	local secret = TRB.Flavor.secretValues
 	local values = {
 		-- $gcd is the one stat here that is not secret: it comes from the cached GCD duration rather
 		-- than haste math, precisely so it stays usable in comparisons (see UpdateSecondaryStatsSnapshot).
 		{ variable = "$gcd", description = L["BarTextVariableGcd"], printInSettings = true, color = false },
 		-- The flavor's stat variables are spliced in after $gcd below.
 
-		{ variable = "$health", description = L["BarTextVariable_health"], printInSettings = true, color = false, secret = true, logicType = logicTypes.INTEGER },
-		{ variable = "$healthMax", description = L["BarTextVariable_healthMax"], printInSettings = true, color = false, secret = true, logicType = logicTypes.INTEGER },
-		{ variable = "$healthPercent", description = L["BarTextVariable_healthPercent"], printInSettings = true, color = false, secret = true },
-		{ variable = "$absorb", description = L["BarTextVariable_absorb"], printInSettings = true, color = false, secret = true, logicType = logicTypes.INTEGER },
-		{ variable = "$incomingHeal", description = L["BarTextVariable_incomingHeal"], printInSettings = true, color = false, secret = true, logicType = logicTypes.INTEGER },
-		{ variable = "$healAbsorb", description = L["BarTextVariable_healAbsorb"], printInSettings = true, color = false, secret = true, logicType = logicTypes.INTEGER },
+		{ variable = "$health", description = L["BarTextVariable_health"], printInSettings = true, color = false, secret = secret, logicType = logicTypes.INTEGER },
+		{ variable = "$healthMax", description = L["BarTextVariable_healthMax"], printInSettings = true, color = false, secret = secret, logicType = logicTypes.INTEGER },
+		{ variable = "$healthPercent", description = L["BarTextVariable_healthPercent"], printInSettings = true, color = false, secret = secret },
+		{ variable = "$absorb", description = L["BarTextVariable_absorb"], printInSettings = true, color = false, secret = secret, logicType = logicTypes.INTEGER },
+		{ variable = "$incomingHeal", description = L["BarTextVariable_incomingHeal"], printInSettings = true, color = false, secret = secret, logicType = logicTypes.INTEGER },
+		{ variable = "$healAbsorb", description = L["BarTextVariable_healAbsorb"], printInSettings = true, color = false, secret = secret, logicType = logicTypes.INTEGER },
 
 		-- Booleans default to logic-only (they'd render nothing); this one reads out as "true"/"false"
 		-- text, so both types are stated rather than inferred.
 		{ variable = "$inCombat", description = L["BarTextVariableInCombat"], printInSettings = true, color = false, category = self.VariableCategory.OTHER,
 			logicType = logicTypes.BOOLEAN, renderType = renderTypes.TEXT },
 		{ variable = "$inCombatTime", description = L["BarTextVariableInCombatTime"], printInSettings = true, color = false, category = self.VariableCategory.OTHER },
-		{ variable = "$movementSpeed", description = L["BarTextVariableMovementSpeed"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER,
+		{ variable = "$movementSpeed", description = L["BarTextVariableMovementSpeed"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER,
 			logicType = logicTypes.INTEGER, booleanCheck = true },
 
 		-- Player cast bar. A bare check gates on the cast being in progress (see castbarTimerVars).
@@ -1265,14 +1272,14 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 
 		-- Target/Focus cast bars. Values may be secret (enemy casts), so they are display-only: nothing
 		-- reaches lookupLogic. A bare check on any of them resolves to "is that unit casting?" instead.
-		{ variable = "$targetCastingSpellName", description = L["BarTextVariableTargetCastSpellName"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR,
+		{ variable = "$targetCastingSpellName", description = L["BarTextVariableTargetCastSpellName"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR,
 			logicType = logicTypes.TEXT, booleanCheck = true },
-		{ variable = "$targetCastTime", description = L["BarTextVariableTargetCastTime"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
-		{ variable = "$targetCastTimeRemaining", description = L["BarTextVariableTargetCastTimeRemaining"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
-		{ variable = "$focusCastingSpellName", description = L["BarTextVariableFocusCastSpellName"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR,
+		{ variable = "$targetCastTime", description = L["BarTextVariableTargetCastTime"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
+		{ variable = "$targetCastTimeRemaining", description = L["BarTextVariableTargetCastTimeRemaining"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
+		{ variable = "$focusCastingSpellName", description = L["BarTextVariableFocusCastSpellName"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR,
 			logicType = logicTypes.TEXT, booleanCheck = true },
-		{ variable = "$focusCastTime", description = L["BarTextVariableFocusCastTime"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
-		{ variable = "$focusCastTimeRemaining", description = L["BarTextVariableFocusCastTimeRemaining"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
+		{ variable = "$focusCastTime", description = L["BarTextVariableFocusCastTime"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
+		{ variable = "$focusCastTimeRemaining", description = L["BarTextVariableFocusCastTimeRemaining"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
 
 		-- Pet cast bar, which runs on the player cast bar's model: its values are plain, so they compare like the player's.
 		{ variable = "$petCastTime", description = L["BarTextVariablePetCastTime"], printInSettings = true, pet = true, color = false, category = self.VariableCategory.CAST_BAR, booleanCheck = true },
@@ -1290,8 +1297,8 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 		-- Other Bars timers. A bare check gates on that bar's timer running (see otherBarsVars).
 		-- The GCD's seconds come from a DurationObject whose values are secret in restricted content, so
 		-- those two are display-only. The mirror timers report plain numbers and can be compared.
-		{ variable = "$gcdDuration", description = L["BarTextVariableGcdDuration"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER, booleanCheck = true },
-		{ variable = "$gcdDurationRemaining", description = L["BarTextVariableGcdDurationRemaining"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER, booleanCheck = true },
+		{ variable = "$gcdDuration", description = L["BarTextVariableGcdDuration"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER, booleanCheck = true },
+		{ variable = "$gcdDurationRemaining", description = L["BarTextVariableGcdDurationRemaining"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER, booleanCheck = true },
 		{ variable = "$fatigueDuration", description = L["BarTextVariableFatigueDuration"], printInSettings = true, color = false, category = self.VariableCategory.OTHER, booleanCheck = true },
 		{ variable = "$fatigueDurationRemaining", description = L["BarTextVariableFatigueDurationRemaining"], printInSettings = true, color = false, category = self.VariableCategory.OTHER, booleanCheck = true },
 		{ variable = "$breathDuration", description = L["BarTextVariableBreathDuration"], printInSettings = true, color = false, category = self.VariableCategory.OTHER, booleanCheck = true },
@@ -1303,12 +1310,12 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 			logicType = logicTypes.TEXT, booleanCheck = true },
 		{ variable = "$petState", description = L["BarTextVariablePetState"], printInSettings = true, pet = true, color = false, category = self.VariableCategory.PET,
 			logicType = logicTypes.TEXT, renderType = renderTypes.TEXT },
-		{ variable = "$petHealth", description = L["BarTextVariablePetHealth"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
-		{ variable = "$petHealthMax", description = L["BarTextVariablePetHealthMax"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
-		{ variable = "$petHealthPercent", description = L["BarTextVariablePetHealthPercent"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
-		{ variable = "$petResource", description = L["BarTextVariablePetResource"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
-		{ variable = "$petResourceMax", description = L["BarTextVariablePetResourceMax"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
-		{ variable = "$petResourcePercent", description = L["BarTextVariablePetResourcePercent"], printInSettings = true, pet = true, color = false, secret = true, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petHealth", description = L["BarTextVariablePetHealth"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petHealthMax", description = L["BarTextVariablePetHealthMax"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petHealthPercent", description = L["BarTextVariablePetHealthPercent"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petResource", description = L["BarTextVariablePetResource"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petResourceMax", description = L["BarTextVariablePetResourceMax"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
+		{ variable = "$petResourcePercent", description = L["BarTextVariablePetResourcePercent"], printInSettings = true, pet = true, color = false, secret = secret, category = self.VariableCategory.PET, booleanCheck = true },
 		{ variable = "$petResourceName", description = L["BarTextVariablePetResourceName"], printInSettings = true, pet = true, color = false, category = self.VariableCategory.PET,
 			logicType = logicTypes.TEXT, booleanCheck = true },
 	}
@@ -1319,11 +1326,11 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 		local nameDescription = DescribeTotemSlot(slot, L["BarTextVariableTotemElementName"], L["BarTextVariableTotemSlotName"])
 		local timeDescription = DescribeTotemSlot(slot, L["BarTextVariableTotemElementTime"], L["BarTextVariableTotemSlotTime"])
 		for i, var in ipairs(vars.names) do
-			table.insert(values, { variable = var, description = nameDescription, printInSettings = i == 1, totem = true, color = false, secret = true,
+			table.insert(values, { variable = var, description = nameDescription, printInSettings = i == 1, totem = true, color = false, secret = secret,
 				category = self.VariableCategory.TOTEMS, logicType = logicTypes.TEXT, booleanCheck = true })
 		end
 		for i, var in ipairs(vars.times) do
-			table.insert(values, { variable = var, description = timeDescription, printInSettings = i == 1, totem = true, color = false, secret = true,
+			table.insert(values, { variable = var, description = timeDescription, printInSettings = i == 1, totem = true, color = false, secret = secret,
 				category = self.VariableCategory.TOTEMS, booleanCheck = true })
 		end
 	end
@@ -1331,7 +1338,7 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 	-- they are display-only; a bare check on one resolves to "is the bar active?" instead.
 	local boundBarDescriptions = { L["BarTextVariableAbilityTime"], L["BarTextVariableAbilityStacks"], L["BarTextVariableAbilityStacksMax"] }
 	for index, var in ipairs(UNBOUND_BAR_VARIABLES) do
-		table.insert(values, { variable = var, description = boundBarDescriptions[index], printInSettings = true, color = false, secret = true,
+		table.insert(values, { variable = var, description = boundBarDescriptions[index], printInSettings = true, color = false, secret = secret,
 			category = self.VariableCategory.ABILITIES, booleanCheck = true })
 	end
 	-- Swing bars follow Breath, where the flavor has them. Plain seconds, so they can be compared.
@@ -1374,15 +1381,15 @@ function TRB.Functions.BarText:GetCommonValues(additionalValues)
 	-- Skyriding bars, where the flavor has them. A bare check on a time asks whether it is running.
 	if TRB.Flavor.skyriding ~= nil then
 		for _, v in ipairs({
-			{ variable = "$skyridingSpeed", description = L["BarTextVariableSkyridingSpeed"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER,
+			{ variable = "$skyridingSpeed", description = L["BarTextVariableSkyridingSpeed"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER,
 				logicType = logicTypes.INTEGER, booleanCheck = true },
-			{ variable = "$skyridingCharges", description = L["BarTextVariableSkyridingCharges"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER,
+			{ variable = "$skyridingCharges", description = L["BarTextVariableSkyridingCharges"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER,
 				logicType = logicTypes.INTEGER, booleanCheck = true },
 			{ variable = "$skyridingChargesMax", description = L["BarTextVariableSkyridingChargesMax"], printInSettings = true, color = false, category = self.VariableCategory.OTHER,
 				logicType = logicTypes.INTEGER, booleanCheck = true },
 			{ variable = "$skyridingChargeTime", description = L["BarTextVariableSkyridingChargeTime"], printInSettings = true, color = false, category = self.VariableCategory.OTHER, booleanCheck = true },
 			{ variable = "$whirlingSurgeTime", description = L["BarTextVariableWhirlingSurgeTime"], printInSettings = true, color = false, category = self.VariableCategory.OTHER, booleanCheck = true },
-			{ variable = "$secondWindCharges", description = L["BarTextVariableSecondWindCharges"], printInSettings = true, color = false, secret = true, category = self.VariableCategory.OTHER,
+			{ variable = "$secondWindCharges", description = L["BarTextVariableSecondWindCharges"], printInSettings = true, color = false, secret = secret, category = self.VariableCategory.OTHER,
 				logicType = logicTypes.INTEGER, booleanCheck = true },
 			{ variable = "$secondWindChargesMax", description = L["BarTextVariableSecondWindChargesMax"], printInSettings = true, color = false, category = self.VariableCategory.OTHER,
 				logicType = logicTypes.INTEGER, booleanCheck = true },
@@ -3411,22 +3418,17 @@ function TRB.Functions.BarText:RefreshSkyridingLookupData()
 	lookupLogic["$staticChargeTime"] = staticChargeRemaining or 0
 end
 
--- Static set of always-valid base variables (O(1) lookup instead of if/elseif chain)
+-- Base variables that always have a value, so a bare check on one always passes.
 local validBaseVars = {
-	["$crit"] = true, ["$critPercent"] = true,
-	["$mastery"] = true, ["$masteryPercent"] = true,
-	["$haste"] = true, ["$hastePercent"] = true,
 	["$gcd"] = true,
-	["$vers"] = true, ["$versatility"] = true, ["$oVers"] = true, ["$versPercent"] = true, ["$versatilityPercent"] = true, ["$oVersPercent"] = true,
-	["$dVers"] = true, ["$dversPercent"] = true,
-	["$critRating"] = true, ["$masteryRating"] = true, ["$hasteRating"] = true,
-	["$versRating"] = true, ["$versatilityRating"] = true,
-	["$dVersRating"] = true,
-	["$int"] = true, ["$intellect"] = true,
-	["$agi"] = true, ["$agility"] = true,
-	["$str"] = true, ["$strength"] = true,
-	["$stam"] = true, ["$stamina"] = true,
+	["$health"] = true, ["$healthMax"] = true, ["$healthPercent"] = true,
+	["$absorb"] = true, ["$incomingHeal"] = true, ["$healAbsorb"] = true,
 }
+for _, stat in ipairs(TRB.Flavor.stats) do
+	for _, var in ipairs(stat.variables) do
+		validBaseVars[var] = true
+	end
+end
 for var in pairs(swingLocaleVars) do
 	validBaseVars[var] = true
 end
@@ -3599,7 +3601,7 @@ InjectBoundBarVariables = function()
 	end
 	for _, bar in ipairs(boundBars) do
 		for _, suffix in ipairs(BOUND_BAR_SUFFIXES) do
-			values[#values + 1] = { variable = "$" .. bar.key .. suffix, printInSettings = false, color = false, secret = true,
+			values[#values + 1] = { variable = "$" .. bar.key .. suffix, printInSettings = false, color = false, secret = TRB.Flavor.secretValues,
 				booleanCheck = true, boundBarKey = bar.key }
 		end
 	end
@@ -4331,6 +4333,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 		end
 		return
 	end
+	local isDirty = TRB.Data.lookupDirty
 	TRB.Data.lookupDirty = false
 	lastCombatSecond = combatSecond
 
@@ -4345,7 +4348,7 @@ function TRB.Functions.BarText:UpdateResourceBarText(settings, refreshText)
 
 	--Always refresh the lookup data as this also updates the global variable used by other addons/WAs
 	TRB.Functions.BarText:RefreshLookupDataBase(settings)
-	TRB.Functions.RefreshLookupData()
+	TRB.Functions.RefreshLookupData(isDirty)
 
 	--Only parse bar text if we need to refresh the text (or if there are Screen-bound entries)
 	if settings ~= nil and settings.displayText ~= nil then
@@ -4917,6 +4920,95 @@ function TRB.Functions.BarText:UnknownTimerValue()
 		return self:ZeroTimerText()
 	end
 	return self:UnknownValue()
+end
+
+---The text of a buff's time left as the Cooldown Manager reads it. Down is a known zero; up with nothing tracking it is
+---unknown.
+---@param isActive boolean?
+---@param remaining number? # secret in combat
+---@param remainingText string? # secret in combat; as a viewer formatted it, to its own precision
+---@return string
+function TRB.Functions.BarText:TrackedTimerText(isActive, remaining, remainingText)
+	if not isActive then
+		return self:ZeroTimerText()
+	elseif remaining ~= nil then
+		return self:TimerPrecision(remaining)
+	end
+	return remainingText or self:UnknownTimerValue()
+end
+
+---Whether the bar text in use has any of these variables. Until that is known, it may.
+---@param activeVars table<string, boolean>?
+---@param variables string[]
+---@return boolean
+function TRB.Functions.BarText:IsAnyInUse(activeVars, variables)
+	if not activeVars then
+		return true
+	end
+	for i = 1, #variables do
+		if activeVars[variables[i]] then
+			return true
+		end
+	end
+	return false
+end
+
+---Refreshes variables that all show one number in one of the text colors, if the bar text in use has any of them.
+---@param variables string[]
+---@param value number
+---@param format string
+---@param colorKey string
+---@param textColors table # the composed colors.text
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table<string, boolean>?
+function TRB.Functions.BarText:RefreshColoredNumber(variables, value, format, colorKey, textColors, lookup, lookupLogic, prevState, activeVars)
+	if not self:IsAnyInUse(activeVars, variables) then
+		return
+	end
+	local color, text = TRB.Functions.Color:GetResolvedTextColor(colorKey, textColors[colorKey].color), nil
+	if self.LookupChanged(prevState, variables[1], value, color) then
+		text = TRB.Functions.Color:WrapText(color, string.format(format, value))
+	end
+	for i = 1, #variables do
+		local variable = variables[i]
+		lookupLogic[variable], lookup[variable] = value, text or lookup[variable]
+	end
+end
+
+---Refreshes a variable with a buff's time left as the Cooldown Manager reads it.
+---@param variable string
+---@param buff TRB.Classes.SnapshotBuff
+---@param isTracked boolean # false makes the time unknown even while the buff is down
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+function TRB.Functions.BarText:RefreshTrackedTime(variable, buff, isTracked, lookup, lookupLogic, prevState)
+	local isActive, properties, text = buff.isActive, buff.customProperties, nil
+	if isTracked then
+		text = self:TrackedTimerText(isActive, properties.remaining, properties.remainingText)
+	else
+		text = self:UnknownTimerValue()
+	end
+	-- Secret in combat, so logic only learns whether there is a value.
+	lookupLogic[variable] = isActive and (properties.remaining ~= nil or properties.remainingText ~= nil)
+	if self.LookupChanged(prevState, variable, text) then
+		lookup[variable] = text
+	end
+end
+
+---The text of a buff's stacks as the Cooldown Manager reads them, with the same rules.
+---@param isActive boolean?
+---@param stacks integer? # secret in combat
+---@return string
+function TRB.Functions.BarText:TrackedStacksText(isActive, stacks)
+	if not isActive then
+		return "0"
+	elseif stacks ~= nil then
+		return string.format("%.0f", stacks)
+	end
+	return self:UnknownValue("0")
 end
 
 ---Hides all bar text, except UIParent-bound ("Screen") entries which remain visible

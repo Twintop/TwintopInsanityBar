@@ -274,11 +274,20 @@ function hooks.afterEvents(ctx)
 				and #TRB_.Data.settings.core.displayText.barText == #Settings:LoadDefaultGlobalBarTextSettings())
 		end
 		do
-			local health = TRB_.Functions.BarText:GetVariableMetadata({ variable = "$health" }, "values")
+			local secretCount, health = 0, nil
+			for compositeKey, fillVariables in pairs(TRB_.Data.barTextVariablesRegistry) do
+				local cache = TRB_.Classes.SpecCache:New()
+				try("the bar text variables of " .. compositeKey, function() fillVariables(cache) end)
+				for _, entry in ipairs(cache.barTextVariables.values) do
+					secretCount = secretCount + (entry.secret and 1 or 0)
+					health = entry.variable == "$health" and entry or health
+				end
+			end
+			local metadata = TRB_.Functions.BarText:GetVariableMetadata(health, "values")
 			if TRB_.Flavor.secretValues then
-				check("$health is secret, with no comparisons, where the client has secret values", health.secret and not health.comparisonUsable)
+				check("$health is secret, with no comparisons, where the client has secret values", metadata.secret and not metadata.comparisonUsable)
 			else
-				check("nothing is secret, and $health compares, where the client has no secret values", not health.secret and health.comparisonUsable)
+				check("no variable is marked secret, and $health compares, where the client has no secret values", secretCount == 0 and health.secret == false and metadata.comparisonUsable)
 			end
 		end
 		do
@@ -2143,6 +2152,29 @@ function hooks.afterEvents(ctx)
 			table.sort(trackingWrong)
 			check("a line with a cooldown offers Cooldown Tracking, and untracked, its cooldown-only options gray out with the reason (" .. table.concat(trackingWrong, "; ") .. ")",
 				#trackingWrong == 0 and withCooldown > 0 and unusableHiddenGrayed > 0 and withTarget > 0)
+		end
+
+		-- ===== Use Global for the resource bar =====
+		-- It gives the bar other settings, which can still hold a position from before anchors came.
+		do
+			local Flavor, ported = TRB_.Flavor, 0
+			local PortLiveSettings = Flavor.PortLiveSettings
+			Flavor.PortLiveSettings = function(settings)
+				ported = ported + 1
+				if PortLiveSettings ~= nil then
+					PortLiveSettings(settings)
+				end
+			end
+			local own = rawget(G, "TwintopResourceBar_" .. className .. "_" .. specName .. "_useGlobal_barDimensions")
+			local all = rawget(G, "TwintopResourceBar_Global_enableAll_bar")
+			check("the resource bar has both Use Global boxes", own ~= nil and all ~= nil)
+			for _, checkbox in ipairs({ own, all }) do
+				local checked = checkbox:GetChecked()
+				try("switch " .. checkbox:GetName(), function() toggle(checkbox, not checked) end)
+				try("switch it back", function() toggle(checkbox, checked) end)
+			end
+			check("switching Use Global for the resource bar looks for an older position", ported == 4)
+			Flavor.PortLiveSettings = PortLiveSettings
 		end
 
 		-- ===== The reset of a specialization's bar text =====

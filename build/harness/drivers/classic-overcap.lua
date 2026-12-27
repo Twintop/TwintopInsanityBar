@@ -19,10 +19,11 @@ end
 function hooks.afterLoad(ctx)
 	local TRB = ctx.TRB
 	local Color = TRB.Functions.Color
-	local applyNodeColors = Color.ApplyNodeColors
-	Color.ApplyNodeColors = function(self, node, barKey, colors)
-		drv.painted[node] = { border = colors.border, background = colors.background }
-		return applyNodeColors(self, node, barKey, colors)
+	local Bar = TRB.Functions.Bar
+	local paintNode = Bar.PaintNode
+	Bar.PaintNode = function(self, node, barKey, fill, border, background, ...)
+		drv.painted[node] = { border = border, background = background }
+		return paintNode(self, node, barKey, fill, border, background, ...)
 	end
 	local buildCurve = Color.BuildResourceThresholdCurve
 	Color.BuildResourceThresholdCurve = function(...)

@@ -864,6 +864,15 @@ function TRB.Functions.OptionsUi.Visibility:CreateBarVisibilityThresholdTypes(di
 	return results
 end
 
+---Creates the Show Bar When options for how much mana there is, for a mana bar next to another resource.
+---@return table[] thresholdTypes
+function TRB.Functions.OptionsUi.Visibility:CreateManaBarThresholdTypes()
+	return TRB.Functions.OptionsUi.Visibility:CreateBarVisibilityThresholdTypes("mana", {
+		{ key = "manaPercent", label = L["BarVisibilityThresholdManaPercent"], comparisonLabel = L["BarVisibilityThresholdManaPercentComparison"], valueLabel = L["BarVisibilityThresholdManaPercentValue"], isPercent = true, header = L["BarVisibilityThresholdHeaderWithMana"] },
+		{ key = "manaValue", label = L["BarVisibilityThresholdManaValue"], comparisonLabel = L["BarVisibilityThresholdManaValueComparison"], valueLabel = L["BarVisibilityThresholdManaValueValue"], isPercent = false, header = L["BarVisibilityThresholdHeaderWithMana"] },
+	})
+end
+
 ---Generates the bar visibility options panel with per-bar condition dropdowns, alpha/fade sliders, and smooth checkbox.
 ---@param parent Frame Parent frame for the controls
 ---@param controls table Table to store control references

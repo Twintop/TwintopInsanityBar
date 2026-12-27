@@ -4488,6 +4488,12 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 			local cache = GetThresholdCache(key)
 			if cache.frame ~= frame then
 				ClaimThresholdCache(cache, frame)
+				-- The frame may have drawn another spell, whose cooldown and curve-colored icon a line without either never writes over.
+				cache.swipeVersion = false
+				if frame.icon ~= nil then
+					frame.icon:SetAlpha(1)
+					SetIconVertexWhite(frame.icon.texture)
+				end
 			end
 			if not pass.layoutActive then
 				ReleaseIconLayout(frame)

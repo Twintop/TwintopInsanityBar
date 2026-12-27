@@ -9,20 +9,24 @@ local L = TRB.Localization
 ---@param classic boolean?
 ---@return TRB.Classes.Settings.SecondaryBar
 function TRB.Functions.Settings:DefaultStaggerBarDimensions(classic)
-	return self:DefaultCustomBarDimensions(classic)
+	local dims = self:DefaultCustomBarDimensions(classic)
+	-- How much Stagger fills the bar, of the player's maximum health.
+	dims.maxScale = 1.0
+	return dims
 end
 
----Gets default Stagger bar colors (green -> yellow -> red as stagger increases)
+---Gets default Stagger bar colors, by how heavy Stagger is
 ---@return table
 function TRB.Functions.Settings:DefaultStaggerBarColors()
 	return {
-		border = { color = "FF000066" },
+		border = { color = "FF00FF98" },
 		background = { color = "66000000" },
 		endCap = self:DefaultEndCapColorEntry(),
 		type = "step",
-		low = { color = "FF00FF00", threshold = 0.0 },
-		medium = { color = "FFFFFF00", threshold = 0.30 },
-		heavy = { color = "FFFF0000", threshold = 0.60 }
+		low = { color = "FF85FF85", threshold = 0.0 },
+		medium = { color = "FFFFFAB8", threshold = 0.30 },
+		heavy = { color = "FFFF6B6B", threshold = 0.60 },
+		extreme = { color = "FFBB1111", threshold = 1.0 },
 	}
 end
 
@@ -138,38 +142,9 @@ function TRB.Functions.Settings:LoadDefaultBrewsBarTextSettings()
 		{ text = "{$fortifyingBrewTime}[$fortifyingBrewTime]", name = L["FortifyingBrew"], frame = "FortifyingBrew" },
 		{ text = "{$blackOxBrewTime}[$blackOxBrewTime]", name = L["BlackOxBrew"], frame = "BlackOxBrew" },
 	}) do
-		table.insert(textSettings, {
-			useDefaultFontColor = false,
-			useDefaultFontOutline = false,
-			useDefaultFontShadow = false,
-			fontOutline = "OUTLINE",
-			fontShadow = { enabled = false, color = "FF000000", xOffset = 1, yOffset = -1 },
-			useDefaultFontFace = false,
-			useDefaultFontSize = false,
-			enabled = true,
-			name = brew.name,
-			guid = TRB.Functions.String:Guid(),
-			constrainToParent = false,
-			maxWidthPercent = 100,
-			text = brew.text,
-			fontFace = TRB.Data.constants.defaultSettings.fonts.fontFace,
-			fontFaceName = TRB.Data.constants.defaultSettings.fonts.fontFaceName,
-			fontJustifyHorizontal = "CENTER",
-			fontJustifyHorizontalName = L["PositionCenter"],
-			fontSize = 14,
-			color = { color = "FFFFFFFF" },
-			position = {
-				xPos = 0,
-				yPos = 0,
-				relativeTo = "CENTER",
-				relativeToName = L["PositionCenter"],
-				relativeToFrame = brew.frame,
-				relativeToFrameName = brew.name,
-			}
-		})
+		textSettings[#textSettings + 1] = self:DefaultBarTextEntry({ name = brew.name, text = brew.text, frame = brew.frame, frameName = brew.name })
 	end
-
-	return TRB.Functions.Settings:ApplySharedFontDefaultsToBarTextEntries(textSettings)
+	return textSettings
 end
 
 do

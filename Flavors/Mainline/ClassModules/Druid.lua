@@ -505,50 +505,30 @@ end
 ---| '"flight"'			# 29
 ---| '"moonkin"'		# 31-35
 ---| '"treant"'			# 36
+TRB.Functions.Forms:SetNames({
+	[1] = "cat",
+	[2] = "treeOfLife",
+	[3] = "travel",
+	[4] = "aquatic",
+	[5] = "bear",
+	[27] = "swiftFlight",
+	[29] = "flight",
+	[31] = "moonkin",
+	[32] = "moonkin",
+	[33] = "moonkin",
+	[34] = "moonkin",
+	[35] = "moonkin",
+	[36] = "treant",
+}, "humanoid")
 
-local function UpdateShapeshiftForm()
-	local formId = GetShapeshiftFormID()
-	local oldId = TRB.Data.character.currentShapeshiftFormId
-	local oldForm = TRB.Data.character.currentShapeshiftForm
-
-	-- After an error while the settings loaded, there is nothing to update.
-	if formId == oldId or not TRB.Details.addonData.loaded then
-		return
-	end
-
-	TRB.Data.character.currentShapeshiftFormId = formId
-
-	if formId == nil or formId == 0 then
-		TRB.Data.character.currentShapeshiftForm = "humanoid"
-	elseif formId == 1 then
-		TRB.Data.character.currentShapeshiftForm = "cat"
-	elseif formId == 2 then
-		TRB.Data.character.currentShapeshiftForm = "treeOfLife"
-	elseif formId == 3 then
-		TRB.Data.character.currentShapeshiftForm = "travel"
-	elseif formId == 4 then
-		TRB.Data.character.currentShapeshiftForm = "aquatic"
-	elseif formId == 5 then
-		TRB.Data.character.currentShapeshiftForm = "bear"
-	elseif formId == 27 then
-		TRB.Data.character.currentShapeshiftForm = "swiftFlight"
-	elseif formId == 29 then
-		TRB.Data.character.currentShapeshiftForm = "flight"
-	elseif formId >= 31 and formId <= 35 then
-		TRB.Data.character.currentShapeshiftForm = "moonkin"
-	elseif formId == 36 then
-		TRB.Data.character.currentShapeshiftForm = "treant"
-	else
-		TRB.Data.character.currentShapeshiftForm = "humanoid"
-	end
-
+TRB.Functions.Forms:OnChange(function(form, previousForm)
 	-- When the display spec changes on a form switch (e.g., Bear→Cat goes from Guardian to Feral
 	-- settings), resize the primary bar and reset threshold line heights to match the new spec's
 	-- bar settings. Without this, the bar frame and threshold lines keep the previous spec's
 	-- dimensions (e.g., a modified shorter Rage bar height persists on the Energy bar in Cat Form).
 	if TRB.Data.character.specId and TRB.Data.specCache and TRB.Frames.barGroups then
-		local oldDisplaySpecId = GetFormSpecForSettings(TRB.Data.character.specId, oldForm or "humanoid")
-		local newDisplaySpecId = GetFormSpecForSettings(TRB.Data.character.specId, TRB.Data.character.currentShapeshiftForm)
+		local oldDisplaySpecId = GetFormSpecForSettings(TRB.Data.character.specId, previousForm or "humanoid")
+		local newDisplaySpecId = GetFormSpecForSettings(TRB.Data.character.specId, form)
 		if oldDisplaySpecId ~= newDisplaySpecId then
 			local newCompositeKey = GetDruidCompositeKey(newDisplaySpecId)
 			local newSettings = newCompositeKey and TRB.Data.specCache[newCompositeKey] and TRB.Data.specCache[newCompositeKey].settings
@@ -600,11 +580,7 @@ local function UpdateShapeshiftForm()
 	-- Form change swaps which spec's settings govern the castbar and the Skyriding bars; re-evaluate their enablement.
 	TRB.Functions.Castbar:SyncEnabledState()
 	TRB.Functions.Skyriding:SyncEnabledState()
-end
-
-local shapeshiftFrame = CreateFrame("Frame")
-shapeshiftFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-shapeshiftFrame:SetScript("OnEvent", UpdateShapeshiftForm)
+end)
 
 ---Builds one threshold line per trackable Ironfur application on Guardian's Ironfur bar.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -1065,7 +1041,7 @@ local function RefreshLookupData_Guardian()
 	if not activeVars or activeVars["$rage"] or activeVars["$resource"]
 		or activeVars["$rageMax"] or activeVars["$resourceMax"] then
 
-		local currentRageColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.guardian.colors.text.current.color)
+		local currentRageColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
 
 		if TRB.Data.character.inCombat then
 			if sharedSettings.colors.text.overThreshold.enabled then
@@ -1168,8 +1144,8 @@ local function RefreshLookupData_Restoration()
 		or activeVars["$manaMax"] or activeVars["$resourceMax"]
 		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
 		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.druid.restoration.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.druid.restoration.colors.text.casting.color)
+		local currentManaColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
+		local castingManaColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
 		local _castingMana = snapshotData.casting.resourceFinal
 		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
 
@@ -2816,8 +2792,7 @@ local function SwitchSpec()
 	Character:DisableSpellRangeCheckUpdate()
 	TRB.Data.character.specId = TRB.Flavor.GetSpecializationIndex()
 	
-	TRB.Data.character.currentShapeshiftFormId = 0
-	TRB.Data.character.currentShapeshiftForm = "humanoid"
+	TRB.Functions.Forms:Reset()
 	if TRB.Data.character.specId == 1 then
 		specCache.druid_balance.talents:GetTalents()
 		FillSpellData_Balance()
@@ -2833,6 +2808,7 @@ local function SwitchSpec()
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#wrath"] = spells.wrath.icon
+		lookup["#starfire"] = spells.starfire.icon
 		lookup["#starsurge"] = spells.starsurge.icon
 		lookup["#starfall"] = spells.starfall.icon
 		lookup["#celestialAlignment"] = spells.celestialAlignment.icon
@@ -2923,6 +2899,7 @@ local function SwitchSpec()
 
 		local lookup = TRB.Data.lookup or {}
 		lookup["#berserk"] = spells.berserk.icon
+		lookup["#ironfur"] = spells.ironfur.icon
 		TRB.Data.lookup = lookup
 		TRB.Data.lookupLogic = {}
 
@@ -2990,7 +2967,7 @@ local function SwitchSpec()
 				-- Ensure health values are populated so the health bar displays immediately
 				Character:UpdateHealthValues()
 				TRB.Functions.Class:TriggerResourceBarUpdates()
-				UpdateShapeshiftForm()
+				TRB.Functions.Forms:Refresh()
 			end
 		end)
 		
@@ -3021,10 +2998,9 @@ TRB.Functions.Bootstrap:RegisterClassModule({
 	SwitchSpec = SwitchSpec,
 	ConstructResourceBar = ConstructResourceBar,
 	fillSpellData = { FillSpellData_Balance, FillSpellData_Feral, FillSpellData_Guardian, FillSpellData_Restoration },
-	---The form the setup starts from; the shapeshift handler keeps it current afterwards.
+	---The form the setup starts from; the form watcher keeps it current afterwards.
 	OnBeforeReady = function()
-		TRB.Data.character.currentShapeshiftFormId = 0
-		TRB.Data.character.currentShapeshiftForm = "humanoid"
+		TRB.Functions.Forms:Reset()
 	end,
 	extraEvents = { "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" },
 	---Ravage replaces Ferocious Bite through a Cooldown Manager spell override; mirror that onto the

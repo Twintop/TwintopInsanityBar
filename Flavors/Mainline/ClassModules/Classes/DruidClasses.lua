@@ -1099,7 +1099,7 @@ TRB.Classes.Mainline.Druid.GuardianSpells.thresholdSnowflakes = {
 }
 
 
----@class TRB.Classes.Mainline.Druid.RestorationSpells : TRB.Classes.Mainline.Healer.HealerSpells, TRB.Classes.Mainline.Druid.DruidBaseSpells
+---@class TRB.Classes.Mainline.Druid.RestorationSpells : TRB.Classes.Mainline.Druid.DruidBaseSpells
 ---@field public efflorescence TRB.Classes.SpellBase
 ---@field public lifetreading TRB.Classes.SpellBase
 ---@field public lifebloom TRB.Classes.SpellBase
@@ -1119,14 +1119,6 @@ function TRB.Classes.Mainline.Druid.RestorationSpells:New()
 
     -- Call of the Elder Druid gives Restoration a second charge while it lasts.
     self.frenziedRegeneration.hasCharges = true
-
-    -- Mixin HealerSpells abilities
-    local healerSpells = TRB.Classes.Mainline.Healer.HealerSpells:New()
-    for k, v in pairs(healerSpells) do
-        if self[k] == nil then -- Don't override DruidBaseSpells abilities
-            self[k] = v
-        end
-    end
 
     -- Restoration Spec Talents
     self.efflorescence = TRB.Classes.SpellBase:New({
@@ -1748,7 +1740,6 @@ do
 	})
 	SpecDescriptor:Declare("druid_feral", {
 		manaBar = true,
-		secondary = { exportable = true },
 		barTextAnchorFrames = {
 			secondary = {
 				{ label = L["ComboPoint1"], frame = "ComboPoint_1" }, { label = L["ComboPoint2"], frame = "ComboPoint_2" }, { label = L["ComboPoint3"], frame = "ComboPoint_3" }, { label = L["ComboPoint4"], frame = "ComboPoint_4" },

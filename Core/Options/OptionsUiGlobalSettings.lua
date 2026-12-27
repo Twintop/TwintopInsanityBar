@@ -405,6 +405,7 @@ local function SetAllSpecsGlobalSetting(settingKey, value)
 			global[className][specName][settingKey] = value
 		end
 	end
+	TRB.Functions.Profiles:PortLiveSettings()
 	TRB.Functions.OptionsUi.Layout:RotateFlippedOrientations(orientations)
 
 	-- Update all existing per-spec checkboxes in the UI across ALL classes

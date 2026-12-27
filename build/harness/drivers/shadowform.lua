@@ -95,8 +95,7 @@ function hooks.afterEvents(ctx)
 	end
 	check("the deferred setup finishes", TRB.Details.addonData.optionsPanelFinished == true)
 
-	local flavorTable = ({ forever = TRB.Forever, classic = TRB.Classic, tbc = TRB.TBC })[TRB.Flavor.id]
-	if flavorTable == nil or ctx.classId ~= 5 then
+	if TRB.Flavor.id == "mainline" or ctx.classId ~= 5 then
 		local seeded = false
 		for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
 			local defaults = entry.classId == ctx.classId and Settings:GetDefaultSharedIndicators(entry.compositeKey) or nil
@@ -106,7 +105,7 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	local runtime = flavorTable.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local Class = TRB.Functions.Class
 	local snapshot = TRB.Data.snapshotData.snapshots[SHADOWFORM]
 	local buff = snapshot ~= nil and snapshot.buff or nil
@@ -127,8 +126,9 @@ function hooks.afterEvents(ctx)
 		and shared.nodeOrder[listed - 1] == "shadowformText" and shared.nodeOrder[listed] == "shadowformNotActive")
 	check("a copy is dark purple on the mana bar border", borderCopy ~= nil and borderCopy.enabled == true and borderCopy.color == BORDER_COLOR and borderCopy.copyOf == "shadowform"
 		and borderCopy.modifiers == nil and borderCopy.targets.resourceBar ~= nil and borderCopy.targets.resourceBar.border == true and borderCopy.targets.resourceBar.bar == false)
+	local textCopyBar = textCopy ~= nil and textCopy.targets.resourceBar or {}
 	check("a copy is pale purple on the Current Mana text", textCopy ~= nil and textCopy.enabled == true and textCopy.color == TEXT_COLOR and textCopy.copyOf == "shadowform"
-		and textCopy.modifiers == nil and textCopy.targets.text ~= nil and textCopy.targets.text.current == true and textCopy.targets.resourceBar == nil)
+		and textCopy.modifiers == nil and textCopy.targets.text ~= nil and textCopy.targets.text.current == true and not (textCopyBar.bar or textCopyBar.border or textCopyBar.background))
 	check("In Shadowform is purple on the mana bar fill", own ~= nil and own.enabled == true and own.color == IN_COLOR and own.copyOf == nil
 		and own.modifiers == nil and own.targets.resourceBar ~= nil and own.targets.resourceBar.bar == true)
 	check("its copy is red on the mana bar fill, with Not Active on", copy ~= nil and copy.enabled == true and copy.color == OUT_COLOR and copy.copyOf == "shadowform"
@@ -137,14 +137,14 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	---Runs the form sync's handler for an event; Snapshot.lua creates its frame.
+	---Runs the form watcher's handler for an event; Forms.lua creates its frame.
 	local function Fire(event, ...)
 		local args = { ... }
 		for _, frame in ipairs(drv.frames) do
 			local scripts = rawget(frame, "__scripts")
 			local events = rawget(frame, "__events")
 			local fn = scripts ~= nil and scripts.OnEvent or nil
-			if fn ~= nil and events ~= nil and events[event] and debug.getinfo(fn, "S").source:find("Snapshot%.lua$") then
+			if fn ~= nil and events ~= nil and events[event] and debug.getinfo(fn, "S").source:find("Forms%.lua$") then
 				try(event, function() fn(frame, event, unpack(args)) end)
 			end
 		end

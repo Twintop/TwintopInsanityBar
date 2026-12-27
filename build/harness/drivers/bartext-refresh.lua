@@ -247,6 +247,7 @@ function hooks.afterEvents(ctx)
 		stubs.fireEvents("UNIT_SPELLCAST_SUCCEEDED:player;" .. castId .. ";" .. spellId, ctx.addonName)
 	end
 	Cast("cast1", 589, 1.5)
+	check("a cast leaves the text marked for the amounts the class sets once the cast bar has drawn", TRB.Data.lookupDirty == true)
 	Pass()
 	local firstId = Text(idIndex)
 	check("a cast draws its length", Reads(castIndex, "t=1.5"), Text(castIndex))

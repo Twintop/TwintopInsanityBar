@@ -1,24 +1,18 @@
 local _, TRB = ...
+local L = TRB.Localization
 
-TRB.Classes = TRB.Classes or {}
-TRB.Classes.Mainline.Hunter = TRB.Classes.Mainline.Hunter or {}
+-- Hunter (Mainline): Focus, with Tip of the Spear stacks as Survival's secondary bar.
 
 ---@class TRB.Classes.Mainline.Hunter.HunterBaseSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public revivePet TRB.Classes.SpellThreshold
 ---@field public wingClip TRB.Classes.SpellThreshold
 ---@field public scareBeast TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Hunter.HunterBaseSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
-TRB.Classes.Mainline.Hunter.HunterBaseSpells.__index = TRB.Classes.Mainline.Hunter.HunterBaseSpells
 
----Creates a new HunterBaseSpells
----@return TRB.Classes.Mainline.Hunter.HunterBaseSpells
-function TRB.Classes.Mainline.Hunter.HunterBaseSpells:New()
-    ---@type TRB.Classes.SpecializationSpellsBase
-    local base = TRB.Classes.SpecializationSpellsBase
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Hunter.HunterBaseSpells) --[[@as TRB.Classes.Mainline.Hunter.HunterBaseSpells]]
-    
+---Adds the abilities every Hunter spec has to a new spell set.
+---@param spells TRB.Classes.Mainline.Hunter.HunterBaseSpells
+local function FillHunterBaseSpells(spells)
     -- Hunter Class Baseline Abilities
-    self.revivePet = TRB.Classes.SpellThreshold:New({
+    spells.revivePet = TRB.Classes.SpellThreshold:New({
         id = 982,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "revivePet",
@@ -26,22 +20,20 @@ function TRB.Classes.Mainline.Hunter.HunterBaseSpells:New()
 		rangeCheck = false,
         category = "utility"
     })
-    self.wingClip = TRB.Classes.SpellThreshold:New({
+    spells.wingClip = TRB.Classes.SpellThreshold:New({
         id = 195645,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "wingClip",
         baseline = true,
         category = "utility"
     })
-    self.scareBeast = TRB.Classes.SpellThreshold:New({
+    spells.scareBeast = TRB.Classes.SpellThreshold:New({
         id = 1513,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "scareBeast",
         isTalent = true,
         category = "utility"
     })
-
-    return self
 end
 
 ---@class TRB.Classes.Mainline.Hunter.BeastMasterySpells : TRB.Classes.Mainline.Hunter.HunterBaseSpells
@@ -53,18 +45,17 @@ end
 ---@field public wildThrash TRB.Classes.SpellThreshold
 ---@field public wailingArrow TRB.Classes.SpellThreshold
 ---@field public direBeastHawk TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Hunter.BeastMasterySpells = setmetatable({}, {__index = TRB.Classes.Mainline.Hunter.HunterBaseSpells})
-TRB.Classes.Mainline.Hunter.BeastMasterySpells.__index = TRB.Classes.Mainline.Hunter.BeastMasterySpells
+---@field public wailingDead TRB.Classes.SpellBase
 
-function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
-    ---@type TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    local base = TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Hunter.BeastMasterySpells) --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells]]
+---Adds the Beast Mastery abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Hunter.BeastMasterySpells
+local function FillBeastMasterySpells(spells)
+    FillHunterBaseSpells(spells)
 
     -- Beast Mastery Spec Baseline Abilities
 
     -- Beast Mastery Spec Talents
-    self.cobraShot = TRB.Classes.SpellThreshold:New({
+    spells.cobraShot = TRB.Classes.SpellThreshold:New({
         id = 193455,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "cobraShot",
@@ -72,20 +63,20 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
         isTalent = true,
         category = "offensive"
     })
-    self.bestialWrath = TRB.Classes.SpellBase:New({
+    spells.bestialWrath = TRB.Classes.SpellBase:New({
         id = 19574,
         castId = 19574,
         isTalent = true,
         duration = 15
     })
 
-    self.beastCleave = TRB.Classes.SpellBase:New({
+    spells.beastCleave = TRB.Classes.SpellBase:New({
         id = 268877,
         talentId = 115939,
         isTalent = true,
         duration = 10
     })
-    self.killCommand = TRB.Classes.SpellThreshold:New({
+    spells.killCommand = TRB.Classes.SpellThreshold:New({
         id = 34026,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "killCommand",
@@ -96,7 +87,7 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
         isSnowflake = true,
         category = "offensive"
     })
-    self.wildThrash = TRB.Classes.SpellThreshold:New({
+    spells.wildThrash = TRB.Classes.SpellThreshold:New({
         id = 1264359,
         castId = 1264359,
         primaryResourceType = Enum.PowerType.Focus,
@@ -108,7 +99,7 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
     })
 
     -- Dark Ranger
-    self.blackArrow = TRB.Classes.SpellThreshold:New({
+    spells.blackArrow = TRB.Classes.SpellThreshold:New({
         id = 466930,
         talentId = 466932,
         primaryResourceType = Enum.PowerType.Focus,
@@ -121,11 +112,11 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
         baseline = false,
         category = "offensive"
     })
-    self.wailingDead = TRB.Classes.SpellBase:New({
+    spells.wailingDead = TRB.Classes.SpellBase:New({
         id = 1264290,
         isTalent = true
     })
-    self.wailingArrow = TRB.Classes.SpellThreshold:New({
+    spells.wailingArrow = TRB.Classes.SpellThreshold:New({
         id = 392060,
         talentId = 1264290, -- Use Wailing Dead's talent ID
         primaryResourceType = Enum.PowerType.Focus,
@@ -136,7 +127,7 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
     })
 
     -- PvP
-    self.direBeastHawk = TRB.Classes.SpellThreshold:New({
+    spells.direBeastHawk = TRB.Classes.SpellThreshold:New({
         id = 208652,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "direBeastHawk",
@@ -146,42 +137,24 @@ function TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
         rangeCheck = false,
         category = "offensive"
     })
-
-    return self
 end
 
----Fills barTextVariables for Beast Mastery Hunter options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Hunter.BeastMasterySpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Hunter.BeastMasterySpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.BeastMasterySpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#beastCleave", icon = spells.beastCleave.icon, description = spells.beastCleave.name, printInSettings = true },
-		{ variable = "#bestialWrath", icon = spells.bestialWrath.icon, description = spells.bestialWrath.name, printInSettings = true },
-		{ variable = "#cobraShot", icon = spells.cobraShot.icon, description = spells.cobraShot.name, printInSettings = true },
-		{ variable = "#killCommand", icon = spells.killCommand.icon, description = spells.killCommand.name, printInSettings = true },
-		{ variable = "#revivePet", icon = spells.revivePet.icon, description = spells.revivePet.name, printInSettings = true },
-		{ variable = "#scareBeast", icon = spells.scareBeast.icon, description = spells.scareBeast.name, printInSettings = true },
-	})
+---Adds the Feign Death bar's timer, which only this class has, to a spec's bar text values.
+---@param values table[]
+---@return table[]
+local function AddFeignDeathValues(values)
 	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$focus", description = L["HunterBeastMasteryBarTextVariable_focus"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$focusMax", description = L["HunterBeastMasteryBarTextVariable_focusMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["HunterBeastMasteryBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
+	values[#values + 1] = { variable = "$feignDeathDuration", description = L["BarTextVariableFeignDeathDuration"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true }
+	values[#values + 1] = { variable = "$feignDeathDurationRemaining", description = L["BarTextVariableFeignDeathDurationRemaining"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true }
+	return values
+end
 
-		{ variable = "$beastCleaveTime", description = L["HunterBeastMasteryBarTextVariable_beastCleaveTime"], printInSettings = true, color = false },
-		{ variable = "$bestialWrathTime", description = L["HunterBeastMasteryBarTextVariable_bestialWrathTime"], printInSettings = true, color = false },
-
-		-- Feign Death bar timer. Hunter-only, so it is declared here rather than in the shared pool.
-		{ variable = "$feignDeathDuration", description = L["BarTextVariableFeignDeathDuration"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true },
-		{ variable = "$feignDeathDurationRemaining", description = L["BarTextVariableFeignDeathDurationRemaining"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true }
+---Beast Mastery's own bar text values.
+---@return table[]
+local function BeastMasteryBarTextValues()
+	return AddFeignDeathValues({
+		{ variable = "$beastCleaveTime", description = L["HunterBeastMasteryBarTextVariable_beastCleaveTime"], printInSettings = true, color = false, timer = "beastCleave" },
+		{ variable = "$bestialWrathTime", description = L["HunterBeastMasteryBarTextVariable_bestialWrathTime"], printInSettings = true, color = false, timer = "bestialWrath" },
 	})
 end
 
@@ -200,7 +173,7 @@ end
 
 ---Gets built-in castbar channel tick profiles for Beast Mastery, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Hunter.BeastMasterySpells.GetCastbarTickProfiles()
+local function BeastMasteryTickProfiles()
 	return AddPetChannelTickProfiles({})
 end
 
@@ -227,7 +200,7 @@ local function WailingArrow(line, buffSpell)
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Hunter.BeastMasterySpells.thresholdSnowflakes = {
+local beastMasterySnowflakes = {
 	steadySpells = {
 		blackArrow = TRB.Classes.ThresholdLine.ColorByUsable,
 		killCommand = TRB.Classes.ThresholdLine.ColorByCooldown,
@@ -238,7 +211,6 @@ TRB.Classes.Mainline.Hunter.BeastMasterySpells.thresholdSnowflakes = {
 		end,
 	},
 }
-
 
 ---@class TRB.Classes.Mainline.Hunter.MarksmanshipSpells : TRB.Classes.Mainline.Hunter.HunterBaseSpells
 ---@field public steadyShot TRB.Classes.SpellBase
@@ -257,23 +229,22 @@ TRB.Classes.Mainline.Hunter.BeastMasterySpells.thresholdSnowflakes = {
 ---@field public killShot TRB.Classes.SpellThreshold
 ---@field public wailingArrow TRB.Classes.SpellThreshold
 ---@field public explosiveShot TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Hunter.MarksmanshipSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Hunter.HunterBaseSpells})
-TRB.Classes.Mainline.Hunter.MarksmanshipSpells.__index = TRB.Classes.Mainline.Hunter.MarksmanshipSpells
+---@field public wailingDead TRB.Classes.SpellBase
 
-function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
-    ---@type TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    local base = TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Hunter.MarksmanshipSpells) --[[@as TRB.Classes.Mainline.Hunter.MarksmanshipSpells]]
+---Adds the Marksmanship abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Hunter.MarksmanshipSpells
+local function FillMarksmanshipSpells(spells)
+    FillHunterBaseSpells(spells)
 
     -- Hunter Talent Abilities
 
     -- Marksmanship Spec Baseline Abilities
-    self.steadyShot = TRB.Classes.SpellBase:New({
+    spells.steadyShot = TRB.Classes.SpellBase:New({
         id = 56641,
         resource = 20,
         baseline = true
     })
-    self.arcaneShot = TRB.Classes.SpellThreshold:New({
+    spells.arcaneShot = TRB.Classes.SpellThreshold:New({
         id = 185358,
         iconName = "ability_impalingbolt",
         primaryResourceType = Enum.PowerType.Focus,
@@ -281,7 +252,7 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         baseline = true,
         category = "offensive"
     })
-    self.multiShot = TRB.Classes.SpellThreshold:New({
+    spells.multiShot = TRB.Classes.SpellThreshold:New({
         id = 257620,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "multiShot",
@@ -290,7 +261,7 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
     })
 
     -- Marksmanship Spec Talents
-    self.aimedShot = TRB.Classes.SpellThreshold:New({
+    spells.aimedShot = TRB.Classes.SpellThreshold:New({
         id = 19434,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "aimedShot",
@@ -300,7 +271,7 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         hasCharges = true,
         category = "offensive"
     })
-    self.rapidFire = TRB.Classes.SpellBase:New({
+    spells.rapidFire = TRB.Classes.SpellBase:New({
         id = 257044,
         resource = 1,
         shots = 7,
@@ -308,13 +279,13 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         isTalent = true
     })
     -- Quick Draw: Rapid Fire fires 3 more shots over the same channel
-    self.quickDraw = TRB.Classes.SpellBase:New({
+    spells.quickDraw = TRB.Classes.SpellBase:New({
         id = 459794,
         bonusShots = 3,
         isTalent = true
     })
     -- Double Tap: Trueshot and Volley buff the next Rapid Fire to fire 80% more shots
-    self.doubleTap = TRB.Classes.SpellBase:New({
+    spells.doubleTap = TRB.Classes.SpellBase:New({
         id = 260402,
         talentId = 473370,
         shotsMultiplier = 1.8,
@@ -322,18 +293,18 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         isTalent = true
     })
     -- Volley: applies Double Tap, alongside Trueshot
-    self.volley = TRB.Classes.SpellBase:New({
+    spells.volley = TRB.Classes.SpellBase:New({
         id = 260243,
         isTalent = true
     })
-    self.trueshot = TRB.Classes.SpellBase:New({
+    spells.trueshot = TRB.Classes.SpellBase:New({
         id = 288613,
         castId = 288613,
         resourcePercent = 1.5,
         isTalent = true,
         duration = 15
     })
-    self.killShot = TRB.Classes.SpellThreshold:New({
+    spells.killShot = TRB.Classes.SpellThreshold:New({
         id = 53351,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "killShot",
@@ -343,7 +314,7 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         isSnowflake = true,
         category = "execute"
     })
-    self.explosiveShot = TRB.Classes.SpellThreshold:New({
+    spells.explosiveShot = TRB.Classes.SpellThreshold:New({
         id = 212431,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "explosiveShot",
@@ -353,13 +324,13 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         category = "offensive"
     })
     -- Unbreakable Bond: lets Marksmanship keep a pet, which gates the Pet bars
-    self.unbreakableBond = TRB.Classes.SpellBase:New({
+    spells.unbreakableBond = TRB.Classes.SpellBase:New({
         id = 1223323,
         isTalent = true
     })
 
     -- Dark Ranger
-    self.blackArrow = TRB.Classes.SpellThreshold:New({
+    spells.blackArrow = TRB.Classes.SpellThreshold:New({
         id = 466930,
         talentId = 466932,
         primaryResourceType = Enum.PowerType.Focus,
@@ -373,11 +344,11 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
         baseline = false, -- When subTreeActive = true
         category = "offensive"
     })
-    self.wailingDead = TRB.Classes.SpellBase:New({
+    spells.wailingDead = TRB.Classes.SpellBase:New({
         id = 1264290,
         isTalent = true
     })
-    self.wailingArrow = TRB.Classes.SpellThreshold:New({
+    spells.wailingArrow = TRB.Classes.SpellThreshold:New({
         id = 392060,
         talentId = 1264290, -- Use Wailing Dead's talent ID
         primaryResourceType = Enum.PowerType.Focus,
@@ -388,63 +359,30 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
     })
 
     -- Sentinel
-    self.cantMissWontMiss = TRB.Classes.SpellBase:New({
+    spells.cantMissWontMiss = TRB.Classes.SpellBase:New({
         id = 1253830,
         isTalent = true,
         duration = 2
     })
-    self.invigoratingPulse = TRB.Classes.SpellBase:New({
+    spells.invigoratingPulse = TRB.Classes.SpellBase:New({
         id = 450379,
         isTalent = true,
         resourceMod = 5
     })
-
-    return self
 end
 
----Fills barTextVariables for Marksmanship Hunter options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Hunter.MarksmanshipSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Hunter.MarksmanshipSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.MarksmanshipSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#aimedShot", icon = spells.aimedShot.icon, description = spells.aimedShot.name, printInSettings = true },
-		{ variable = "#arcaneShot", icon = spells.arcaneShot.icon, description = spells.arcaneShot.name, printInSettings = true },
-		{ variable = "#doubleTap", icon = spells.doubleTap.icon, description = spells.doubleTap.name, printInSettings = true },
-		{ variable = "#explosiveShot", icon = spells.explosiveShot.icon, description = spells.explosiveShot.name, printInSettings = true },
-		{ variable = "#killShot", icon = spells.killShot.icon, description = spells.killShot.name, printInSettings = true },
-		{ variable = "#multiShot", icon = spells.multiShot.icon, description = spells.multiShot.name, printInSettings = true },
-		{ variable = "#rapidFire", icon = spells.rapidFire.icon, description = spells.rapidFire.name, printInSettings = true },
-		{ variable = "#revivePet", icon = spells.revivePet.icon, description = spells.revivePet.name, printInSettings = true },
-		{ variable = "#scareBeast", icon = spells.scareBeast.icon, description = spells.scareBeast.name, printInSettings = true },
-		{ variable = "#steadyShot", icon = spells.steadyShot.icon, description = spells.steadyShot.name, printInSettings = true },
-		{ variable = "#trueshot", icon = spells.trueshot.icon, description = spells.trueshot.name, printInSettings = true }
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$focus", description = L["HunterMarksmanshipBarTextVariable_focus"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$focusMax", description = L["HunterMarksmanshipBarTextVariable_focusMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["HunterMarksmanshipBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$trueshotTime", description = L["HunterMarksmanshipBarTextVariable_trueshotTime"], printInSettings = true, color = false },
-		{ variable = "$doubleTapTime", description = L["HunterMarksmanshipBarTextVariable_doubleTapTime"], printInSettings = true, color = false },
-
-		-- Feign Death bar timer. Hunter-only, so it is declared here rather than in the shared pool.
-		{ variable = "$feignDeathDuration", description = L["BarTextVariableFeignDeathDuration"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true },
-		{ variable = "$feignDeathDurationRemaining", description = L["BarTextVariableFeignDeathDurationRemaining"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true }
+---Marksmanship's own bar text values.
+---@return table[]
+local function MarksmanshipBarTextValues()
+	return AddFeignDeathValues({
+		{ variable = "$trueshotTime", description = L["HunterMarksmanshipBarTextVariable_trueshotTime"], printInSettings = true, color = false, timer = "trueshot" },
+		{ variable = "$doubleTapTime", description = L["HunterMarksmanshipBarTextVariable_doubleTapTime"], printInSettings = true, color = false, timer = "doubleTap" },
 	})
 end
 
 ---Gets built-in castbar channel tick profiles for Marksmanship, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Hunter.MarksmanshipSpells.GetCastbarTickProfiles()
+local function MarksmanshipTickProfiles()
 	return AddPetChannelTickProfiles({
 		-- Rapid Fire: 7 shots baseline over 2s, one on cast then every 1/3s; Quick Draw and Double Tap
 		-- shots come from tick modifiers.
@@ -455,7 +393,7 @@ end
 ---Gets built-in castbar tick modifiers for Marksmanship (talent/buff-conditional bonus ticks), keyed by
 ---channel spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.CastbarTickModifier[]>
-function TRB.Classes.Mainline.Hunter.MarksmanshipSpells.GetCastbarTickModifiers()
+local function MarksmanshipTickModifiers()
 	return {
 		-- Rapid Fire
 		[257044] = {
@@ -468,7 +406,7 @@ function TRB.Classes.Mainline.Hunter.MarksmanshipSpells.GetCastbarTickModifiers(
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
+local marksmanshipSnowflakes = {
 	steadySpells = {
 		aimedShot = function(line)
 			if line:IsCooldownUnusable() then
@@ -494,7 +432,6 @@ TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
 	},
 }
 
-
 ---@class TRB.Classes.Mainline.Hunter.SurvivalSpells : TRB.Classes.Mainline.Hunter.HunterBaseSpells
 ---@field public killCommand TRB.Classes.SpellBase
 ---@field public wildfireBomb TRB.Classes.SpellBase
@@ -508,16 +445,14 @@ TRB.Classes.Mainline.Hunter.MarksmanshipSpells.thresholdSnowflakes = {
 ---@field public raptorSwipeTalent1 TRB.Classes.SpellBase
 ---@field public raptorSwipeTalent2 TRB.Classes.SpellBase
 ---@field public raptorSwipeTalent3 TRB.Classes.SpellBase
-TRB.Classes.Mainline.Hunter.SurvivalSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Hunter.HunterBaseSpells})
-TRB.Classes.Mainline.Hunter.SurvivalSpells.__index = TRB.Classes.Mainline.Hunter.SurvivalSpells
 
-function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
-    ---@type TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    local base = TRB.Classes.Mainline.Hunter.HunterBaseSpells
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Hunter.SurvivalSpells) --[[@as TRB.Classes.Mainline.Hunter.SurvivalSpells]]
-    
+---Adds the Survival abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Hunter.SurvivalSpells
+local function FillSurvivalSpells(spells)
+    FillHunterBaseSpells(spells)
+
     -- Hunter Talent Abilities	
-    self.killCommand = TRB.Classes.SpellBase:New({
+    spells.killCommand = TRB.Classes.SpellBase:New({
         id = 34026,
         resource = 15,
         isSnowflake = true,
@@ -529,7 +464,7 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
     -- Survival Spec Baseline Abilities
 
     -- Survival Spec Talents
-    self.boomstick = TRB.Classes.SpellThreshold:New({
+    spells.boomstick = TRB.Classes.SpellThreshold:New({
         id = 1261193,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "boomstick",
@@ -539,14 +474,14 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
         category = "offensive"
     })
     -- TODO: Implement Boomstick cooldown to also incorporate Lethal Calibration
-    self.hatchetToss = TRB.Classes.SpellThreshold:New({
+    spells.hatchetToss = TRB.Classes.SpellThreshold:New({
         id = 193265,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "hatchetToss",
         baseline = true,
         category = "offensive"
     })
-    self.raptorStrike = TRB.Classes.SpellThreshold:New({
+    spells.raptorStrike = TRB.Classes.SpellThreshold:New({
         id = 186270,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "raptorStrike",
@@ -554,7 +489,7 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
         category = "offensive",
         isSnowflake = true
     })
-    self.raptorSwipe = TRB.Classes.SpellThreshold:New({
+    spells.raptorSwipe = TRB.Classes.SpellThreshold:New({
         id = 1262293,
         primaryResourceType = Enum.PowerType.Focus,
         settingKey = "raptorSwipe",
@@ -562,27 +497,27 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
         isSnowflake = true,
         rangeCheck = false
     })
-    self.raptorSwipeTalent1 = TRB.Classes.SpellBase:New({
+    spells.raptorSwipeTalent1 = TRB.Classes.SpellBase:New({
         talentId = 1259003,
     })
-    self.raptorSwipeTalent2 = TRB.Classes.SpellBase:New({
+    spells.raptorSwipeTalent2 = TRB.Classes.SpellBase:New({
         talentId = 1259017,
     })
-    self.raptorSwipeTalent3 = TRB.Classes.SpellBase:New({
+    spells.raptorSwipeTalent3 = TRB.Classes.SpellBase:New({
         talentId = 1259019,
     })
-    self.wildfireBomb = TRB.Classes.SpellThreshold:New({
+    spells.wildfireBomb = TRB.Classes.SpellThreshold:New({
         id = 259495,
         isTalent = true,
         hasCharges = true,
         hasCooldown = true
     })
-    self.takedown = TRB.Classes.SpellBase:New({
+    spells.takedown = TRB.Classes.SpellBase:New({
         id = 1250646,
         isTalent = true,
         duration = 8,
     })
-    self.tipOfTheSpear = TRB.Classes.SpellBase:New({
+    spells.tipOfTheSpear = TRB.Classes.SpellBase:New({
         id = 260286,
         talentId = 260285,
         isTalent = true,
@@ -591,59 +526,25 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
     })
 
     -- Sentinel
-    self.cantMissWontMiss = TRB.Classes.SpellBase:New({
+    spells.cantMissWontMiss = TRB.Classes.SpellBase:New({
         id = 1253830,
         isTalent = true,
         duration = 2
     })
-
-    return self
 end
 
----Fills barTextVariables for Survival Hunter options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Hunter.SurvivalSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Hunter.SurvivalSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Hunter.SurvivalSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#killCommand", icon = spells.killCommand.icon, description = spells.killCommand.name, printInSettings = true },
-		{ variable = "#raptorStrike", icon = spells.raptorStrike.icon, description = spells.raptorStrike.name, printInSettings = true },
-		{ variable = "#revivePet", icon = spells.revivePet.icon, description = spells.revivePet.name, printInSettings = true },
-		{ variable = "#scareBeast", icon = spells.scareBeast.icon, description = spells.scareBeast.name, printInSettings = true },
-		{ variable = "#takedown", icon = spells.takedown.icon, description = spells.takedown.name, printInSettings = true },
-		{ variable = "#tipOfTheSpear", icon = spells.tipOfTheSpear.icon, description = spells.tipOfTheSpear.name, printInSettings = true },
-		{ variable = "#wildfireBomb", icon = spells.wildfireBomb.icon, description = spells.wildfireBomb.name, printInSettings = true },
-		{ variable = "#wingClip", icon = spells.wingClip.icon, description = spells.wingClip.name, printInSettings = true },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$focus", description = L["HunterSurvivalBarTextVariable_focus"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$focusMax", description = L["HunterSurvivalBarTextVariable_focusMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = L["HunterSurvivalBarTextVariable_casting"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$tipOfTheSpear", description = L["HunterSurvivalBarTextVariable_tipOfTheSpear"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$comboPoints", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$tipOfTheSpearMax", description = L["HunterSurvivalBarTextVariable_tipOfTheSpearMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$comboPointsMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$totsTime", description = L["HunterSurvivalBarTextVariable_totsTime"], printInSettings = true, color = false },
-		{ variable = "$takedownTime", description = L["HunterSurvivalBarTextVariable_takedownTime"], printInSettings = true, color = false },
-
-		-- Feign Death bar timer. Hunter-only, so it is declared here rather than in the shared pool.
-		{ variable = "$feignDeathDuration", description = L["BarTextVariableFeignDeathDuration"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true },
-		{ variable = "$feignDeathDurationRemaining", description = L["BarTextVariableFeignDeathDurationRemaining"], printInSettings = true, color = false, category = varCategory.OTHER, booleanCheck = true }
+---Survival's own bar text values.
+---@return table[]
+local function SurvivalBarTextValues()
+	return AddFeignDeathValues({
+		{ variable = "$totsTime", description = L["HunterSurvivalBarTextVariable_totsTime"], printInSettings = true, color = false, timer = "tipOfTheSpear" },
+		{ variable = "$takedownTime", description = L["HunterSurvivalBarTextVariable_takedownTime"], printInSettings = true, color = false, timer = "takedown" },
 	})
 end
 
 ---Gets built-in castbar channel tick profiles for Survival, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Hunter.SurvivalSpells.GetCastbarTickProfiles()
+local function SurvivalTickProfiles()
 	return AddPetChannelTickProfiles({
         -- Mending Bandage
 		[212640] = { mode = "fixedCount", baseDuration = 6.0, tickCount = 6 },
@@ -653,7 +554,7 @@ function TRB.Classes.Mainline.Hunter.SurvivalSpells.GetCastbarTickProfiles()
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Hunter.SurvivalSpells.thresholdSnowflakes = {
+local survivalSnowflakes = {
 	spells = {
 		raptorStrike = function(line)
 			if line.state.snapshotData.attributes.raptorStrikeOverride then
@@ -675,150 +576,191 @@ TRB.Classes.Mainline.Hunter.SurvivalSpells.thresholdSnowflakes = {
 	},
 }
 
+---@type TRB.Classes.AudioCueCounterSource
+local tipOfTheSpearCounter = {
+	id = "tipOfTheSpear",
+	label = L["HunterSurvivalAudioCueSourceTots"],
+	description = L["HunterSurvivalAudioCueSourceTotsDescription"],
+	sliderLabel = L["HunterSurvivalTotsThresholdSliderTitle"],
+	defaultName = L["HunterSurvivalAudioCueTotsDefaultName"],
+	min = 0,
+	max = 3,
+	step = 1,
+	decimals = 0,
+	compare = "atLeast",
+	requiresCombat = true,
+	legacyIds = { "totsThreshold1" },
+	defaultCues = {
+		{
+			id = "totsThreshold1",
+			name = L["HunterSurvivalAudioTotsThreshold1"],
+			enabled = false,
+			sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
+			soundName = L["LSMSoundBoxingArenaGong"],
+			thresholdValue = 3,
+		},
+	},
+}
 
---[[
-    BarGroups Factory for Hunter
-    Creates the appropriate BarGroup instances for each Hunter specialization.
-    
-    Beast Mastery: Primary bar (N=1) only
-    Marksmanship: Primary bar (N=1) only
-    Survival: Primary bar (N=1) + Secondary bar (N=3, Tip of the Spear stacks)
-]]
-
----@class TRB.Classes.Mainline.Hunter.BarGroupsFactory
-TRB.Classes.Mainline.Hunter.BarGroupsFactory = {}
-TRB.Classes.Mainline.Hunter.BarGroupsFactory.__index = TRB.Classes.Mainline.Hunter.BarGroupsFactory
-
----Creates BarGroup instances for the specified Hunter specialization
----@param specId integer # 1=Beast Mastery, 2=Marksmanship, 3=Survival
----@param parentFrame Frame # The parent frame to attach bar groups to
----@return table<string, TRB.Classes.BarGroup> # Table of bar groups keyed by name
-function TRB.Classes.Mainline.Hunter.BarGroupsFactory:CreateForSpec(specId, parentFrame)
-    local barGroups = {}
-
-    -- Primary Focus bar (1 node)
-    barGroups.primary = TRB.Classes.BarGroup:New(
-        UIParent,
-        "TwintopResourceBarFrame",
-        1,
-        true -- isPrimary
-    )
-
-    -- Survival has a secondary resource bar (Tip of the Spear stacks, 3 nodes)
-    if specId == 3 then
-        barGroups.secondary = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame_ComboPoint",
-            3,
-            false -- not primary
-        )
-    end
-
-    -- Health bar (1 node)
-    barGroups.health = TRB.Classes.BarGroup:New(
-        UIParent,
-        "TwintopResourceBarFrame_Health",
-        1,
-        false -- not primary
-    )
-
-    return barGroups
-end
-
----Gets the bar group configuration for a spec
----@param specId integer
----@return table # Configuration describing the bar groups for this spec
-function TRB.Classes.Mainline.Hunter.BarGroupsFactory:GetSpecConfiguration(specId)
-    local config = {
-        primary = {
-            maxNodes = 1,
-            isPrimary = true,
-            resourceType = "Focus"
-        },
-        health = {
-            maxNodes = 1,
-            isPrimary = false,
-            resourceType = "Health"
-        }
-    }
-
-    if specId == 3 then -- Survival: Tip of the Spear stacks
-        config.secondary = {
-            maxNodes = 3,
-            isPrimary = false,
-            resourceType = "TipOfTheSpear"
-        }
-    end
-
-    return config
-end
-
--- Register barTextVariables fillers for cross-class options panel support
-TRB.Data.barTextVariablesRegistry = TRB.Data.barTextVariablesRegistry or {}
-TRB.Data.barTextVariablesRegistry["hunter_beastMastery"] = TRB.Classes.Mainline.Hunter.BeastMasterySpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["hunter_marksmanship"] = TRB.Classes.Mainline.Hunter.MarksmanshipSpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["hunter_survival"] = TRB.Classes.Mainline.Hunter.SurvivalSpells.FillBarTextVariables
-
--- Register built-in castbar channel tick profiles for spec default settings
-TRB.Data.castbarTickProfilesRegistry = TRB.Data.castbarTickProfilesRegistry or {}
-TRB.Data.castbarTickProfilesRegistry["hunter_survival"] = TRB.Classes.Mainline.Hunter.SurvivalSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["hunter_beastMastery"] = TRB.Classes.Mainline.Hunter.BeastMasterySpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["hunter_marksmanship"] = TRB.Classes.Mainline.Hunter.MarksmanshipSpells.GetCastbarTickProfiles
-
--- Register built-in castbar tick modifiers (talent/buff-conditional bonus ticks)
-TRB.Data.castbarTickModifiersRegistry = TRB.Data.castbarTickModifiersRegistry or {}
-TRB.Data.castbarTickModifiersRegistry["hunter_marksmanship"] = TRB.Classes.Mainline.Hunter.MarksmanshipSpells.GetCastbarTickModifiers
-
--- Register audio cue vocabularies
-do
-	local L = TRB.Localization
-
-	TRB.Functions.AudioCues:Register("hunter_survival", {
-		counters = {
+TRB.Templates.Classes:DefineClass("hunter", {
+	beastMastery = {
+		archetype = "focus",
+		spells = FillBeastMasterySpells,
+		icons = { "beastCleave", "bestialWrath", "cobraShot", "killCommand", "revivePet", "scareBeast" },
+		castingLabel = L["HunterBeastMasteryBarTextVariable_casting"],
+		castingColors = { "spending" },
+		buffs = { "beastCleave", "bestialWrath", "wailingArrow" },
+		barTextValues = BeastMasteryBarTextValues,
+		indicators = {
 			{
-				id = "tipOfTheSpear",
-				label = L["HunterSurvivalAudioCueSourceTots"],
-				description = L["HunterSurvivalAudioCueSourceTotsDescription"],
-				sliderLabel = L["HunterSurvivalTotsThresholdSliderTitle"],
-				defaultName = L["HunterSurvivalAudioCueTotsDefaultName"],
-				min = 0,
-				max = 3,
-				step = 1,
-				decimals = 0,
-				compare = "atLeast",
-				requiresCombat = true,
-				legacyIds = { "totsThreshold1" },
-				defaultCues = {
-					{
-						id = "totsThreshold1",
-						name = L["HunterSurvivalAudioTotsThreshold1"],
-						enabled = false,
-						sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\BoxingArenaSound.ogg",
-						soundName = L["LSMSoundBoxingArenaGong"],
-						thresholdValue = 3,
-					},
+				key = "bestialWrathEnd",
+				buff = "bestialWrath",
+				color = "FFFF0000",
+				targets = { focusBar = { bar = true } },
+				modifiers = { onlyInCombat = true },
+				label = L["HunterBeastMasteryCheckboxBestialWrathEnd"],
+				tooltip = L["HunterBeastMasteryIndicatorBestialWrathEndTooltip"],
+				colorLabel = L["HunterBeastMasteryIndicatorBestialWrathEndColor"],
+				endOf = {
+					key = "bestialWrath",
+					sectionHeader = L["HunterBeastMasteryHeaderEndOfBestialWrathConfiguration"],
+					gcdRadioLabel = L["HunterBeastMasteryCheckboxBestialWrathGcds"],
+					gcdSliderLabel = L["HunterBeastMasteryBestialWrathGcds"],
+					timeRadioLabel = L["HunterBeastMasteryCheckboxBestialWrathTime"],
+					timeSliderLabel = L["HunterBeastMasteryBestialWrathTime"],
 				},
 			},
-		},
-	})
-end
-
--- Spec descriptors: the traits Core needs to know about these specs (see Core\Classes\SpecDescriptor.lua).
--- Everything class-specific that shared code used to hard-code by class/spec id is declared here instead.
-do
-	local L = TRB.Localization
-	local SpecDescriptor = TRB.Classes.SpecDescriptor
-	-- Feign Death is a class-scoped Other Bar; claiming it here is what makes Core offer it to Hunter specs.
-	SpecDescriptor:DeclareForClass("hunter", { otherBars = { "feignDeath" }, pet = { power = "FOCUS" } })
-	SpecDescriptor:Declare("hunter_marksmanship", {
-		talentGatedBars = { petPower = "unbreakableBond", petHealth = "unbreakableBond", petCastbar = "unbreakableBond" },
-	})
-	SpecDescriptor:Declare("hunter_survival", {
-		secondary = { exportable = true },
-		barTextAnchorFrames = {
-			secondary = {
-				{ label = L["TipOfTheSpear1"], frame = "ComboPoint_1" }, { label = L["TipOfTheSpear2"], frame = "ComboPoint_2" }, { label = L["TipOfTheSpear3"], frame = "ComboPoint_3" },
+			{
+				key = "beastCleave",
+				buff = "beastCleave",
+				color = "FF77FF77",
+				targets = { focusBar = { border = true } },
+				label = L["HunterBeastMasteryCheckboxBeastCleave"],
+				tooltip = L["HunterBeastMasteryIndicatorBeastCleaveTooltip"],
+				colorLabel = L["HunterBeastMasteryIndicatorBeastCleaveColor"],
+			},
+			{
+				key = "bestialWrath",
+				buff = "bestialWrath",
+				color = "FF005500",
+				targets = { focusBar = { bar = true } },
+				modifiers = { onlyInCombat = true },
+				label = L["HunterBeastMasteryCheckboxBestialWrath"],
+				tooltip = L["HunterBeastMasteryIndicatorBestialWrathTooltip"],
+				colorLabel = L["HunterBeastMasteryIndicatorBestialWrathColor"],
 			},
 		},
-	})
-end
+		tickProfiles = BeastMasteryTickProfiles,
+		thresholdSnowflakes = beastMasterySnowflakes,
+	},
+	marksmanship = {
+		archetype = "focus",
+		spells = FillMarksmanshipSpells,
+		icons = {
+			"aimedShot", "arcaneShot", "doubleTap", "explosiveShot", "killShot", "multiShot", "rapidFire", "revivePet", "scareBeast",
+			"steadyShot", "trueshot",
+		},
+		buffs = { "doubleTap", "trueshot", "wailingArrow" },
+		barTextValues = MarksmanshipBarTextValues,
+		indicators = {
+			{
+				key = "trueshotEnd",
+				buff = "trueshot",
+				color = "FFFF0000",
+				targets = { focusBar = { bar = true } },
+				label = L["HunterMarksmanshipCheckboxEndOfTrueshot"],
+				tooltip = L["HunterMarksmanshipIndicatorTrueshotEndTooltip"],
+				colorLabel = L["HunterMarksmanshipIndicatorTrueshotEndColor"],
+				endOf = {
+					key = "trueshot",
+					sectionHeader = L["HunterMarksmanshipHeaderEndOfTrueshotConfiguration"],
+					gcdRadioLabel = L["HunterMarksmanshipCheckboxTrueshotGcds"],
+					gcdSliderLabel = L["HunterMarksmanshipTrueshotGcds"],
+					timeRadioLabel = L["HunterMarksmanshipCheckboxTrueshotTime"],
+					timeSliderLabel = L["HunterMarksmanshipTrueshotTime"],
+				},
+			},
+			{
+				key = "trueshot",
+				buff = "trueshot",
+				color = "FF00B60E",
+				targets = { focusBar = { bar = true } },
+				label = L["HunterMarksmanshipCheckboxTrueshot"],
+				tooltip = L["HunterMarksmanshipIndicatorTrueshotTooltip"],
+				colorLabel = L["HunterMarksmanshipIndicatorTrueshotColor"],
+			},
+		},
+		tickProfiles = MarksmanshipTickProfiles,
+		tickModifiers = MarksmanshipTickModifiers,
+		thresholdSnowflakes = marksmanshipSnowflakes,
+		descriptor = {
+			talentGatedBars = { petPower = "unbreakableBond", petHealth = "unbreakableBond", petCastbar = "unbreakableBond" },
+		},
+	},
+	survival = {
+		archetype = "focus",
+		spells = FillSurvivalSpells,
+		icons = { "killCommand", "raptorStrike", "revivePet", "scareBeast", "takedown", "tipOfTheSpear", "wildfireBomb", "wingClip" },
+		castingColors = { "spending" },
+		buffs = { "takedown", "tipOfTheSpear" },
+		barTextValues = SurvivalBarTextValues,
+		indicators = {
+			{
+				key = "takedownEnd",
+				buff = "takedown",
+				color = "FFFF0000",
+				targets = { focusBar = { bar = true } },
+				label = L["HunterSurvivalCheckboxTakedownEnd"],
+				tooltip = L["HunterSurvivalIndicatorTakedownEndTooltip"],
+				colorLabel = L["HunterSurvivalIndicatorTakedownEndColor"],
+				endOf = {
+					key = "takedown",
+					sectionHeader = L["HunterSurvivalHeaderEndOfTakedownConfiguration"],
+					gcdRadioLabel = L["HunterSurvivalCheckboxTakedownGcds"],
+					gcdSliderLabel = L["HunterSurvivalTakedownGcds"],
+					timeRadioLabel = L["HunterSurvivalCheckboxTakedownTime"],
+					timeSliderLabel = L["HunterSurvivalTakedownTime"],
+				},
+			},
+			{
+				key = "takedown",
+				buff = "takedown",
+				color = "FF005500",
+				targets = { focusBar = { bar = true } },
+				label = L["HunterSurvivalCheckboxTakedown"],
+				tooltip = L["HunterSurvivalIndicatorTakedownTooltip"],
+				colorLabel = L["HunterSurvivalIndicatorTakedownColor"],
+			},
+		},
+		tickProfiles = SurvivalTickProfiles,
+		thresholdSnowflakes = survivalSnowflakes,
+		secondary = {
+			resourceType = "TipOfTheSpear",
+			name = L["ResourceTipOfTheSpear"],
+			colorTarget = "tipOfTheSpearBar",
+			sameColorInColors = true,
+			colorLabels = {
+				header = L["HunterSurvivalTipOfTheSpearColorsHeader"],
+				sameColor = L["HunterSurvivalCheckboxTipOfTheSpearSameColor"],
+				sameColorTooltip = L["HunterSurvivalCheckboxTipOfTheSpearSameColorTooltip"],
+				border = L["HunterSurvivalTipOfTheSpearColorPickerBorder"],
+				background = L["HunterSurvivalTipOfTheSpearColorPickerBackground"],
+			},
+			colors = {
+				{ key = "base", label = L["HunterSurvivalTipOfTheSpearColorPickerBase"] },
+				{ key = "penultimate", label = L["HunterSurvivalTipOfTheSpearColorPickerPenultimate"] },
+				{ key = "final", label = L["HunterSurvivalTipOfTheSpearColorPickerFinal"] },
+			},
+			nodeLabels = { L["TipOfTheSpear1"], L["TipOfTheSpear2"], L["TipOfTheSpear3"] },
+			maxNodes = 3,
+			buff = "tipOfTheSpear",
+			variable = "tipOfTheSpear",
+			aliases = { "comboPoints" },
+			labels = { value = L["HunterSurvivalBarTextVariable_tipOfTheSpear"], max = L["HunterSurvivalBarTextVariable_tipOfTheSpearMax"] },
+			audioCueSource = tipOfTheSpearCounter,
+		},
+	},
+})
+
+-- Feign Death is a class-scoped Other Bar; claiming it here is what makes Core offer it to Hunter specs.
+TRB.Classes.SpecDescriptor:DeclareForClass("hunter", { otherBars = { "feignDeath" }, pet = { power = "FOCUS" } })

@@ -15,6 +15,9 @@ TRB.Data = TRB.Data or {}
 ---@field public label string # Localized display name shown in the cue table
 ---@field public trigger string # Localized one-line firing condition, shown in the table and detail pane
 ---@field public tooltip string # Localized description, shown on row hover and in the detail pane
+---@field public sound string? # Default sound file; nil is the Boxing Arena Gong
+---@field public soundName string? # Localized name of that sound
+---@field public requiresCombat boolean? # Default for its Play out of combat setting: true means combat only
 ---@field public config TRB.Classes.AudioCueConfigControl[]? # Extra controls rendered in the detail pane
 ---@field public cdm TRB.CdmDependency? # Badges the trigger when the cue can only fire with Cooldown Manager data
 
@@ -430,13 +433,12 @@ function TRB.Functions.AudioCues:FireValueGroup(specSettings, snapshotData, key,
 		if cue ~= nil then
 			-- Latch every member, but withhold playback until we know which one ranks highest. A cue muted
 			-- out of combat still latches, but can't take the win from an audible one.
-			local audible = IsAudible(cue)
 			if self:Fire(specSettings, snapshotData, entry.id, value >= entry.threshold, false) then
-				if winner == nil and audible then
+				if winner == nil and IsAudible(cue) then
 					winner = entry
 				end
-			elseif audible and isDrop and dropWinner == nil and cue.enabled and cue.configuration
-				and cue.configuration.playOnDrop and value == entry.threshold then
+			elseif isDrop and dropWinner == nil and cue.enabled and cue.configuration
+				and cue.configuration.playOnDrop and value == entry.threshold and IsAudible(cue) then
 				dropWinner = entry
 			end
 		end

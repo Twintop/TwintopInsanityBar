@@ -284,24 +284,6 @@ end
 -- True on a client (12.2 on) that refuses a bar a secret cast count, so a bar that fills from one cannot work in combat.
 TRB.Classes.BarNode.refusesCastCounts = hasanysecretcaps ~= nil
 
----Drops the entries of an options list (tabs, bar targets) whose key names a bar hidden because this client refuses
----its count. Returns the list untouched on a client that takes the count.
----@param list table[]
----@param keys table<string, boolean>
----@return table[]
-function TRB.Classes.BarNode.WithoutRefusedBars(list, keys)
-	if not TRB.Classes.BarNode.refusesCastCounts then
-		return list
-	end
-	local kept = {}
-	for _, entry in ipairs(list) do
-		if not keys[entry.key] then
-			table.insert(kept, entry)
-		end
-	end
-	return kept
-end
-
 ---Sets the value of the StatusBar
 ---@param value number # The current value
 ---@param smooth boolean? # Whether to use smooth animation (default: uses node's smooth setting)
@@ -1798,6 +1780,7 @@ function TRB.Classes.BarGroup:RebuildNodes(displayNodes, settings)
 
 	-- Show/hide nodes and set up textures
 	local frameLevel = TRB.Functions.Bar:GetBarFrameLevel("secondary")
+	local minMaxMode = TRB.Functions.Bar:GetSecondaryMinMaxMode()
 	for i = 1, displayNodes do
 		local node = self:GetNode(i)
 		if node then
@@ -1815,8 +1798,13 @@ function TRB.Classes.BarGroup:RebuildNodes(displayNodes, settings)
 				settings.textures.comboPointsBorder,
 				settings.textures.comboPointsBackground
 			)
-			node:SetMinMax(0, 1)
-			node:ApplyEndCap(settings.colors.comboPoints.endCap, settings.colors.comboPoints.border.color)
+			TRB.Functions.Bar:ApplySecondaryNodeMinMax(node, i, minMaxMode)
+			if minMaxMode == "stepped" then
+				-- A stepped count can be secret, so no node is known to be the last filled one
+				node:ApplyEndCap(nil)
+			else
+				node:ApplyEndCap(settings.colors.comboPoints.endCap, settings.colors.comboPoints.border.color)
+			end
 			node:SetBorderColor(settings.colors.comboPoints.border.color)
 			node:SetBackgroundColorFromString(settings.colors.comboPoints.background.color)
 			node:SetColor(settings.colors.comboPoints.base.color)

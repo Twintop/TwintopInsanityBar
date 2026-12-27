@@ -4,199 +4,197 @@ if TRB.Data.character.classId ~= 10 then --Only do this if we're on a Monk!
 end
 
 local L = TRB.Localization
-TRB.Functions.Class = TRB.Functions.Class or {}
-local lookupChanged = TRB.Functions.BarText.LookupChanged
-local Threshold = TRB.Functions.Threshold
+local AudioCues = TRB.Functions.AudioCues
 local Bar = TRB.Functions.Bar
-local nodeKeys = Bar.nodeKeys
+local BarText = TRB.Functions.BarText
+local lookupChanged = BarText.LookupChanged
 local Color = TRB.Functions.Color
-local Character = TRB.Functions.Character
--- Inside the 20Hz tick these reuse player/pet curve results until the next power or health event (CurveMemo.lua).
-local UnitPowerPercent = TRB.Functions.CurveMemo.UnitPowerPercent
+local Threshold = TRB.Functions.Threshold
+local nodeKeys = Bar.nodeKeys
 
----@type TRB.Classes.Talents
-local talents
+-- Monk runtime. The runtime template builds the bars, bar text, and spec switching declared in Classes\MonkClasses.lua;
+-- Stagger, the brews, the casts that cost Energy or start a buff, Combo Strikes, and Dance of Chi-Ji are tracked here.
+local runtime = TRB.Templates.Runtime:Install("monk")
+local brewmaster, mistweaver, windwalker = runtime.specs.brewmaster, runtime.specs.mistweaver, runtime.specs.windwalker
 
-local thresholdBar = TRB.Classes.ThresholdBar:New()
-local thresholdState = TRB.Classes.ThresholdState:New()
-local thresholdData = TRB.Classes.ThresholdData:New()
 
-Global_TwintopResourceBar = {}
+-- Casts that cost Energy
 
----@type table<string, TRB.Classes.SpecCache>
-local specCache = {
-	monk_brewmaster = TRB.Classes.SpecCache:New(),
-	monk_mistweaver = TRB.Classes.SpecCache:New(),
-	monk_windwalker = TRB.Classes.SpecCache:New()
-}
-TRB.Data.specCache = specCache
-
----@class TRB.Classes.Mainline.Monk.BrewNode
----@field spellKey string # Key in the spec's spells
----@field targetKey string # Color Indicator target
----@field frames string[] # Bar text anchor per charge, without underscores
----@field timeVariable string
----@field chargesVariable string?
----@field extraChargeKey string? # Key in the spec's spells of a talent that adds charges
----@field altTalentKey string? # Key in the spec's spells of another talent that also teaches the brew
----@field maxCharges integer # Charges with the current talents; 0 when not talented
----@field firstNode integer? # First node of its run on the Brews bar; nil while disabled or not talented
----@field spent integer # Charges a multi-charge brew is missing
----@field drawnCharges integer? # Charges its nodes were last drawn with
----@field drawnDuration any? # The duration object they were last drawn with
-
--- Brews bar nodes by key. MapBrewNodes keeps maxCharges and firstNode current.
----@type table<string, TRB.Classes.Mainline.Monk.BrewNode>
-local brewNodes = {
-	purifyingBrew = { spellKey = "purifyingBrew", targetKey = "brewsPurifyingBrewBar", frames = { "PurifyingBrew1", "PurifyingBrew2" }, timeVariable = "$purifyingBrewTime", chargesVariable = "$purifyingBrewCharges", maxCharges = 0, spent = 0 },
-	celestialBrew = { spellKey = "celestialBrew", targetKey = "brewsCelestialBrewBar", frames = { "CelestialBrew1", "CelestialBrew2" }, timeVariable = "$celestialBrewTime", chargesVariable = "$celestialBrewCharges", extraChargeKey = "endlessDraught", maxCharges = 0, spent = 0 },
-	celestialInfusion = { spellKey = "celestialInfusion", targetKey = "brewsCelestialInfusionBar", frames = { "CelestialInfusion1", "CelestialInfusion2" }, timeVariable = "$celestialInfusionTime", chargesVariable = "$celestialInfusionCharges", extraChargeKey = "endlessDraught", maxCharges = 0, spent = 0 },
-	fortifyingBrew = { spellKey = "fortifyingBrew", targetKey = "brewsFortifyingBrewBar", frames = { "FortifyingBrew" }, timeVariable = "$fortifyingBrewTime", altTalentKey = "fortifyingBrewDetermination", maxCharges = 0, spent = 0 },
-	blackOxBrew = { spellKey = "blackOxBrew", targetKey = "brewsBlackOxBrewBar", frames = { "BlackOxBrew" }, timeVariable = "$blackOxBrewTime", maxCharges = 0, spent = 0 },
-}
-
--- Every brew's bar text anchors, on the bar or not.
----@type table<string, boolean>
-local brewFrames = {}
-for _, brew in pairs(brewNodes) do
-	for _, frame in ipairs(brew.frames) do
-		brewFrames[frame] = true
+---@param event trbSpellCastType
+---@param spellId integer?
+local function SnapshotEnergyCast(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells|TRB.Classes.Mainline.Monk.WindwalkerSpells]]
+	local casting = TRB.Data.snapshotData.casting --[[@as TRB.Classes.SnapshotCasting]]
+	if event == "UNIT_SPELLCAST_START" and spellId == spells.vivify.id then
+		casting:SnapshotKnownSpell(spells.vivify, casting:ReadCastCost(spells.vivify))
+	elseif event == "UNIT_SPELLCAST_CHANNEL_START" and (spellId == spells.cracklingJadeLightning.id or spellId == spells.soothingMist.id) then
+		local spell = spellId == spells.soothingMist.id and spells.soothingMist or spells.cracklingJadeLightning
+		casting:SnapshotKnownSpell(spell, -spell:GetPrimaryResourceCost())
 	end
 end
+brewmaster.OnSpellCast = SnapshotEnergyCast
+windwalker.OnSpellCast = SnapshotEnergyCast
 
--- Node index by bar text anchor, for the brews on the bar.
----@type table<string, integer>
-local brewFrameNodes = {}
 
--- Nodes the mapped brews fill.
+-- Brews
+
+---@class TRB.Classes.Mainline.Monk.Brew
+---@field public key string # its spell field
+---@field public target string # what Color Indicators call its nodes
+---@field public anchors string[] # its bar text anchor per charge, normalized
+---@field public timeVariable string
+---@field public chargesVariable string? # nil for a brew that never has more than one
+---@field public cooldown TRB.Classes.SnapshotCooldown
+---@field public maxCharges integer # with the current talents; 0 when it isn't talented
+---@field public firstNode integer? # nil while it isn't on the bar
+---@field public spent integer # charges missing, for a brew with several
+---@field public drawnCharges integer?
+---@field public drawnDuration any? # the duration object its nodes were last drawn with
+
+---@type table<string, TRB.Classes.Mainline.Monk.Brew>
+local brews = {}
+
+-- The node behind each brew's bar text anchor; false while the bar has none for it.
+---@type table<string, integer|false>
+local brewAnchorNodes = {}
+
 local brewNodeCount = 0
 
--- Bumped whenever the brews' nodes are remapped.
+-- Goes up whenever the brews get other nodes.
 local brewMapVersion = 0
 
--- Which brews' time text can draw, and the inputs that answer was built from.
-local brewTimeText = { drawable = {}, activeVars = nil, mapVersion = -1, barShown = nil }
-
----Whether an enabled bar text entry using the brew's time has somewhere to draw: off the Brews bar, or on a node the
----shown bar has.
----@param brew TRB.Classes.Mainline.Monk.BrewNode
----@return boolean
-local function CanBrewTimeTextDraw(brew)
-	local displayBar = TRB.Data.settings.monk.brewmaster.displayBar
-	local barShown = displayBar.brews ~= nil and displayBar.brews.neverShow ~= true
-	local activeVars = TRB.Data.activeVariables
-	if brewTimeText.activeVars ~= activeVars or brewTimeText.mapVersion ~= brewMapVersion or brewTimeText.barShown ~= barShown then
-		brewTimeText.activeVars = activeVars
-		brewTimeText.mapVersion = brewMapVersion
-		brewTimeText.barShown = barShown
-		local drawable = brewTimeText.drawable
-		for _, other in pairs(brewNodes) do
-			drawable[other.timeVariable] = false
-		end
-		local specCache = TRB.Data.specCache.monk_brewmaster
-		local barText = specCache ~= nil and specCache.settings ~= nil and specCache.settings.displayText.barText or {}
-		for i = 1, #barText do
-			local entry = barText[i]
-			if entry.enabled and entry.text then
-				local frame = entry.position and entry.position.relativeToFrame and string.gsub(entry.position.relativeToFrame, "_", "") or ""
-				if not brewFrames[frame] or (barShown and brewFrameNodes[frame] ~= nil) then
-					for _, other in pairs(brewNodes) do
-						if not drawable[other.timeVariable] and string.find(entry.text, other.timeVariable, 1, true) then
-							drawable[other.timeVariable] = true
-						end
-					end
-				end
-			end
-		end
-	end
-	return brewTimeText.drawable[brew.timeVariable] == true
-end
-
--- The duration object each recharging node's fill is bound to. Weak, since nodes are rebuilt with their groups.
+-- The duration object each node's fill follows. Weak, since nodes are built again with their groups.
 local brewNodeDurations = setmetatable({}, { __mode = "k" })
 
----Charges a brew has with the current talents; 0 when it isn't talented.
----@param brew TRB.Classes.Mainline.Monk.BrewNode
----@return integer
-local function GetBrewMaxCharges(brew)
-	local spells = specCache.monk_brewmaster.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-	local brewTalents = specCache.monk_brewmaster.talents
-	local spell = spells[brew.spellKey] --[[@as TRB.Classes.SpellBase?]]
-	if spell == nil then
-		return 0
+---@param key string
+---@param name string # what its color target and bar text anchors are named after
+---@param hasCharges boolean?
+local function AddBrew(key, name, hasCharges)
+	local brew = {
+		key = key,
+		target = "brews" .. name .. "Bar",
+		anchors = hasCharges and { name .. "1", name .. "2" } or { name },
+		timeVariable = "$" .. key .. "Time",
+		chargesVariable = hasCharges and "$" .. key .. "Charges" or nil,
+		maxCharges = 0,
+		spent = 0,
+	}
+	brews[key] = brew
+	for _, anchor in ipairs(brew.anchors) do
+		brewAnchorNodes[anchor] = false
 	end
-	-- Brewmaster learns Fortifying Brew from the class talent or from Fortifying Brew: Determination.
-	local altTalent = brew.altTalentKey ~= nil and spells[brew.altTalentKey] --[[@as TRB.Classes.SpellBase?]] or nil
-	if not brewTalents:IsTalentActive(spell) and (altTalent == nil or not brewTalents:IsTalentActive(altTalent)) then
-		return 0
-	end
+end
+AddBrew("purifyingBrew", "PurifyingBrew", true)
+AddBrew("celestialBrew", "CelestialBrew", true)
+AddBrew("celestialInfusion", "CelestialInfusion", true)
+AddBrew("fortifyingBrew", "FortifyingBrew")
+AddBrew("blackOxBrew", "BlackOxBrew")
 
+---@param cache TRB.Classes.SpecCache
+---@param spells TRB.Classes.Mainline.Monk.BrewmasterSpells
+function brewmaster.InitializeCache(cache, spells)
+	local snapshotData = cache.snapshotData
+	snapshotData.attributes.stagger, snapshotData.attributes.staggerPercent = 0, 0
+	for key, brew in pairs(brews) do
+		brew.cooldown = snapshotData.snapshots[spells[key].id].cooldown
+	end
+end
+
+---How many charges a brew has with the current talents; 0 when it isn't talented.
+---@param key string
+---@return integer
+local function GetMaxCharges(key)
+	local spells = brewmaster.cache.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
+	local spell, talents = spells[key], brewmaster.cache.talents
+	-- Fortifying Brew comes with the class talent or with Fortifying Brew: Determination.
+	if not talents:IsTalentActive(spell) and not (spell == spells.fortifyingBrew and talents:IsTalentActive(spells.fortifyingBrewDetermination)) then
+		return 0
+	end
 	local maxCharges = spell.attributes.maxCharges or 1
-	if brew.extraChargeKey ~= nil then
-		local extraCharge = spells[brew.extraChargeKey] --[[@as TRB.Classes.SpellBase]]
-		if brewTalents:IsTalentActive(extraCharge) then
-			maxCharges = maxCharges + extraCharge.attributes.maxChargesMod
-		end
+	if (spell == spells.celestialBrew or spell == spells.celestialInfusion) and talents:IsTalentActive(spells.endlessDraught) then
+		maxCharges = maxCharges + spells.endlessDraught.attributes.maxChargesMod
 	end
 	return maxCharges
 end
 
----Assigns each enabled, talented brew its run of nodes in the user's order.
----@param colorSettings table # colors.bars.brews
----@return boolean changed # True when a brew's run or charges changed, so its bar text must be re-anchored
-local function MapBrewNodes(colorSettings)
-	local barDef = TRB.Classes.BarTypeRegistry:GetInstance():Get("brews")
-	local changed = false
-	local nodeCount = 0
-	for _, key in ipairs(barDef:GetOrderedNodeKeys(colorSettings)) do
-		local brew = brewNodes[key]
-		local maxCharges = GetBrewMaxCharges(brew)
-		local firstNode = nil
-		local nodeColor = colorSettings.nodeColors[key]
+local brewsBarType = TRB.Classes.BarTypeRegistry:GetInstance():Get("brews")
+brewsBarType.getNodeCountForKey = GetMaxCharges
+
+---Gives each brew that is turned on and talented its nodes, in the user's order.
+---@param settings table
+---@return boolean isChanged
+local function MapBrews(settings)
+	local colorSettings = settings.colors.bars.brews
+	local nodeCount, isChanged = 0, false
+	for _, key in ipairs(brewsBarType:GetOrderedNodeKeys(colorSettings)) do
+		local brew, maxCharges, firstNode = brews[key], GetMaxCharges(key), nil
 		-- Both Celestial talents at once would outgrow the bar; the game only ever grants one.
-		if maxCharges > 0 and nodeColor and nodeColor.enabled and nodeCount + maxCharges <= barDef.maxNodes then
+		if maxCharges > 0 and colorSettings.nodeColors[key].enabled and nodeCount + maxCharges <= brewsBarType.maxNodes then
 			firstNode = nodeCount + 1
 			nodeCount = nodeCount + maxCharges
 		end
 		if brew.maxCharges ~= maxCharges or brew.firstNode ~= firstNode then
-			brew.maxCharges = maxCharges
-			brew.firstNode = firstNode
+			brew.maxCharges, brew.firstNode = maxCharges, firstNode
 			brew.spent = math.min(brew.spent, maxCharges)
-			changed = true
-		end
-	end
-
-	if changed then
-		brewMapVersion = brewMapVersion + 1
-		brewNodeCount = nodeCount
-		wipe(brewFrameNodes)
-		for _, brew in pairs(brewNodes) do
-			if brew.firstNode ~= nil then
-				for chargeIndex = 1, brew.maxCharges do
-					brewFrameNodes[brew.frames[chargeIndex]] = brew.firstNode + chargeIndex - 1
-				end
+			for i, anchor in ipairs(brew.anchors) do
+				brewAnchorNodes[anchor] = firstNode ~= nil and i <= maxCharges and firstNode + i - 1 or false
 			end
+			isChanged = true
 		end
 	end
-	return changed
+	if isChanged then
+		brewNodeCount, brewMapVersion = nodeCount, brewMapVersion + 1
+	end
+	return isChanged
 end
 
--- The layout counts a brew's nodes by its charges.
-TRB.Classes.BarTypeRegistry:GetInstance():Get("brews").getNodeCountForKey = function(key)
-	return GetBrewMaxCharges(brewNodes[key])
+function brewmaster.CheckClassCharacter()
+	if not MapBrews(brewmaster.cache.settings) then
+		return
+	end
+	-- A talent change lays nothing out by itself.
+	if brewNodeCount > 0 and brewNodeCount ~= TRB.Frames.barGroups.brews:GetNodeCount() then
+		runtime.LayOutBars()
+	end
+	BarText:CreateBarTextFrames()
+	TRB.Functions.BarVisibility:MarkDirty()
+	TRB.Data.lookupDirty = true
 end
 
----Charges a talented brew has ready. The game's count is secret in combat, so this follows the plain
----recharging and no-charges flags, and counts casts to tell one charge left from none.
----@param brew TRB.Classes.Mainline.Monk.BrewNode
----@param cooldown TRB.Classes.SnapshotCooldown
+---@param barKey string
+---@return integer?
+function brewmaster.GetBarNodeCount(barKey)
+	return barKey == "brews" and brewNodeCount or nil
+end
+
+---@param anchor string
+---@return Frame?, boolean?, boolean?
+function brewmaster.GetClassTextFrame(anchor)
+	local nodeIndex = brewAnchorNodes[anchor]
+	if nodeIndex == nil then
+		return
+	end
+	local group = TRB.Frames.barGroups.brews
+	local node = nodeIndex and group:GetNode(nodeIndex)
+	if not node then
+		return nil, false, false
+	end
+	return node:GetFrame(), true, group.isVisible and node.isVisible
+end
+
+---How many of a brew's charges are ready. The game's count is secret in combat, so this follows the plain recharging
+---and no-charges flags, and counts casts to tell one charge left from none.
+---@param brew TRB.Classes.Mainline.Monk.Brew
 ---@return integer
-local function GetBrewCharges(brew, cooldown)
+local function GetCharges(brew)
 	local maxCharges = brew.maxCharges
+	if maxCharges == 0 then
+		return 0
+	end
+	local cooldown = brew.cooldown
 	if maxCharges == 1 then
 		return (cooldown.onCooldown or cooldown.isActive) and 0 or 1
 	end
-
 	if not cooldown.isActive then
 		brew.spent = 0
 	elseif brew.spent == 0 then
@@ -209,1140 +207,40 @@ local function GetBrewCharges(brew, cooldown)
 	return maxCharges - brew.spent
 end
 
----The running cooldown or recharge of a brew with a charge missing, for a node's fill and the timer text.
----@param brew TRB.Classes.Mainline.Monk.BrewNode
----@param cooldown TRB.Classes.SnapshotCooldown
----@return any? # DurationObject
-local function GetBrewDurationObject(brew, cooldown)
+---The cooldown or recharge that brings back a brew's next charge.
+---@param brew TRB.Classes.Mainline.Monk.Brew
+---@param charges integer
+---@return any? durationObject # nil with every charge ready
+local function GetRechargeDuration(brew, charges)
+	if charges == brew.maxCharges then
+		return nil
+	end
 	if brew.maxCharges > 1 then
-		return cooldown.rechargeDurationObject
+		return brew.cooldown.rechargeDurationObject
 	end
-	return cooldown:GetDurationObject()
+	return brew.cooldown:GetDurationObject()
 end
 
-local function FillSpecializationCache()
-	-- Brewmaster
-	specCache.monk_brewmaster.Global_TwintopResourceBar = {
-		resource = {
-			resource = 0,
-			casting = 0,
-			regen = 0
-		},
-		isPvp = false
-	}
-
-	specCache.monk_brewmaster.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 1,
-		maxResource = 100,
-		maxResource2 = 0,
-		effects = {
-		},
-		items = {}
-	}
-	
-	specCache.monk_brewmaster.spellsData.spells = TRB.Classes.Mainline.Monk.BrewmasterSpells:New()
-	local spells = specCache.monk_brewmaster.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.detox.id] = TRB.Classes.Snapshot:New(spells.detox)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.expelHarm.id] = TRB.Classes.Snapshot:New(spells.expelHarm)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.paralysis.id] = TRB.Classes.Snapshot:New(spells.paralysis)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.cracklingJadeLightning.id] = TRB.Classes.Snapshot:New(spells.cracklingJadeLightning)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.kegSmash.id] = TRB.Classes.Snapshot:New(spells.kegSmash)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.invokeNiuzao.id] = TRB.Classes.Snapshot:New(spells.invokeNiuzao)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.purifyingBrew.id] = TRB.Classes.Snapshot:New(spells.purifyingBrew)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.celestialBrew.id] = TRB.Classes.Snapshot:New(spells.celestialBrew)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.celestialInfusion.id] = TRB.Classes.Snapshot:New(spells.celestialInfusion)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.fortifyingBrew.id] = TRB.Classes.Snapshot:New(spells.fortifyingBrew)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_brewmaster.snapshotData.snapshots[spells.blackOxBrew.id] = TRB.Classes.Snapshot:New(spells.blackOxBrew)
-
-	specCache.monk_brewmaster.snapshotData.attributes.resourceRegen = 0
-
-	specCache.monk_brewmaster.barTextVariables = {
-		icons = {},
-		values = {}
-	}
-
-	-- Mistweaver
-	specCache.monk_mistweaver.Global_TwintopResourceBar = {
-		resource = {
-			resource = 0,
-			casting = 0,
-		},
-	}
-
-	specCache.monk_mistweaver.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 2,
-		maxResource = 100,
-		effects = {
-		},
-		items = {
-		}
-	}
-	
-	specCache.monk_mistweaver.spellsData.spells = TRB.Classes.Mainline.Monk.MistweaverSpells:New()
-	local spells = specCache.monk_mistweaver.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-
-	specCache.monk_mistweaver.snapshotData.attributes.manaRegen = 0
-	---@type TRB.Classes.Snapshot
-	specCache.monk_mistweaver.snapshotData.snapshots[spells.vivaciousVivification.id] = TRB.Classes.Snapshot:New(spells.vivaciousVivification)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_mistweaver.snapshotData.snapshots[spells.sereneSurge.id] = TRB.Classes.Snapshot:New(spells.sereneSurge)
-
-	specCache.monk_mistweaver.barTextVariables = {
-		icons = {},
-		values = {}
-	}
-
-
-	-- Windwalker
-	specCache.monk_windwalker.Global_TwintopResourceBar = {
-		resource = {
-			resource = 0,
-			casting = 0,
-			regen = 0
-		},
-		isPvp = false
-	}
-
-	specCache.monk_windwalker.character = {
-		guid = UnitGUID("player"),
-		raceId = TRB.Data.character.raceId,
-		classId = TRB.Data.character.classId,
-		specId = 3,
-		maxResource = 100,
-		maxResource2 = 5,
-		effects = {
-		},
-		items = {}
-	}
-	
-	specCache.monk_windwalker.spellsData.spells = TRB.Classes.Mainline.Monk.WindwalkerSpells:New()
-	local spells = specCache.monk_windwalker.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-
-	specCache.monk_windwalker.snapshotData.attributes.resourceRegen = 0
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.detox.id] = TRB.Classes.Snapshot:New(spells.detox)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.expelHarm.id] = TRB.Classes.Snapshot:New(spells.expelHarm)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.paralysis.id] = TRB.Classes.Snapshot:New(spells.paralysis)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.strikeOfTheWindlord.id] = TRB.Classes.Snapshot:New(spells.strikeOfTheWindlord)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.whirlingDragonPunch.id] = TRB.Classes.Snapshot:New(spells.whirlingDragonPunch)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.danceOfChiJi.id] = TRB.Classes.Snapshot:New(spells.danceOfChiJi)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.heartOfTheJadeSerpent.id] = TRB.Classes.Snapshot:New(spells.heartOfTheJadeSerpent)
-	---@type TRB.Classes.Snapshot
-	specCache.monk_windwalker.snapshotData.snapshots[spells.hitCombo.id] = TRB.Classes.Snapshot:New(spells.hitCombo)
-
-	specCache.monk_windwalker.barTextVariables = {
-		icons = {},
-		values = {}
-	}
-end
-
-local function Setup_Brewmaster()
-	Character:FillSpecializationCacheSettings("monk", "brewmaster")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	-- (guards against redundant delayed SwitchSpec calls that would orphan initialized bars)
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "monk_brewmaster" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Monk.BarGroupsFactory:CreateForSpec(1)
+---@param pass TRB.Templates.BarPass
+function brewmaster.SeedClassColors(pass)
+	local ownColors = pass.specSettings.colors.bars.brews
+	for key, brew in pairs(brews) do
+		local colors = wipe(pass.colors[brew.target])
+		colors.bar, colors.border, colors.background = ownColors.nodeColors[key], ownColors.border.color, ownColors.background.color
 	end
 end
 
-local function FillSpellData_Brewmaster()
-	Setup_Brewmaster()
-	---@type TRB.Classes.SpellsData
-	specCache.monk_brewmaster.spellsData:FillSpellData()
-	local spells = specCache.monk_brewmaster.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-
-	TRB.Classes.Mainline.Monk.BrewmasterSpells.FillBarTextVariables(specCache.monk_brewmaster)
-end
-
-local function Setup_Mistweaver()
-	Character:FillSpecializationCacheSettings("monk", "mistweaver")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	-- (guards against redundant delayed SwitchSpec calls that would orphan initialized bars)
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "monk_mistweaver" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Monk.BarGroupsFactory:CreateForSpec(2)
-	end
-end
-
-local function FillSpellData_Mistweaver()
-	Setup_Mistweaver()
-	---@type TRB.Classes.SpellsData
-	specCache.monk_mistweaver.spellsData:FillSpellData()
-	local spells = specCache.monk_mistweaver.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-
-	TRB.Classes.Mainline.Monk.MistweaverSpells.FillBarTextVariables(specCache.monk_mistweaver)
-end
-
-local function Setup_Windwalker()
-	Character:FillSpecializationCacheSettings("monk", "windwalker")
-	
-	-- Only destroy and recreate bar groups when switching to this spec
-	-- (guards against redundant delayed SwitchSpec calls that would orphan initialized bars)
-	if TRB.Frames.barGroups == nil or TRB.Data.barConstructedForSpec ~= "monk_windwalker" then
-		Bar:DestroyBarGroups()
-		TRB.Frames.barGroups = TRB.Classes.Mainline.Monk.BarGroupsFactory:CreateForSpec(3)
-	end
-end
-
-local function FillSpellData_Windwalker()
-	Setup_Windwalker()
-	---@type TRB.Classes.SpellsData
-	specCache.monk_windwalker.spellsData:FillSpellData()
-	local spells = specCache.monk_windwalker.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-
-	TRB.Classes.Mainline.Monk.WindwalkerSpells.FillBarTextVariables(specCache.monk_windwalker)
-end
-
-local function ConstructResourceBar(settings)
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-
-	-- Don't construct bars for disabled specs
-	if not TRB.Data.specSupported then
-		return
-	end
-
-	if TRB.Data.character.specId == 1 then
-		-- Mapped ahead of construction, which anchors bar text to the brews' nodes.
-		MapBrewNodes(settings.colors.bars.brews)
-	end
-
-	-- Create thresholds on the primary BarNode
-	if barGroups and barGroups.primary then
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode then
-			primaryNode:ClearThresholds()
-			for _ = 1, #TRB.Data.cache.thresholdSpells do
-				local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
-				Threshold:ResetThresholdLine(thresholdFrame, settings, true)
-				primaryNode:RegisterThreshold(thresholdFrame)
-			end
-		end
-
-		Bar:ConstructBarGroups(settings, barGroups)
-	end
-
-	-- Handle secondary bar based on spec
-	if barGroups then
-		if TRB.Data.character.specId == 1 then -- Brewmaster uses Stagger bar with thresholds
-			if barGroups.stagger then
-				TRB.Data.character.maxResource2 = 1
-				
-				-- Create thresholds on the Stagger bar (for Medium, Heavy, and Extreme Stagger thresholds)
-				-- Layout and appearance are handled by the generic ApplyCustomBarGroupsLayout/Appearance
-				local staggerNode = barGroups.stagger:GetNode(1)
-				if staggerNode then
-					staggerNode:ClearThresholds()
-					-- Get stagger bar settings
-					local staggerSettings = settings.bars and settings.bars["stagger"]
-					local staggerColors = settings.colors and settings.colors.bars and settings.colors.bars.stagger
-					local thresholdSize = settings.thresholds and settings.thresholds.properties and settings.thresholds.properties.width or 2
-					local isVerticalStagger = Bar:IsVerticalFill(staggerSettings and staggerSettings.fillDirection)
-					local staggerFrame = staggerNode:GetFrame()
-					local thresholdWidth = isVerticalStagger and (staggerFrame and staggerFrame:GetWidth() or (staggerSettings and staggerSettings.width) or 30) or thresholdSize
-					local thresholdHeight = isVerticalStagger and thresholdSize or (staggerFrame and staggerFrame:GetHeight() or (staggerSettings and staggerSettings.height) or 24)
-					local borderColor = staggerColors and staggerColors.border and staggerColors.border.color
-					
-					for _ = 1, 3 do
-						local thresholdFrame = CreateFrame("Frame", nil, staggerNode:GetFrame())
-						Threshold:ResetThresholdLineCustomBar(thresholdFrame, thresholdWidth, thresholdHeight, borderColor, thresholdSize)
-						staggerNode:RegisterThreshold(thresholdFrame)
-					end
-				end
-			end
-
-		elseif TRB.Data.character.specId == 3 and barGroups.secondary then -- Windwalker uses Chi
-			local maxChi = TRB.Data.character.maxResource2
-			if maxChi == nil or maxChi == 0 then
-				maxChi = barGroups.secondary.maxNodes or 5
-			end
-			TRB.Data.character.maxResource2 = maxChi
-			
-			-- Ensure we have enough nodes for the max chi
-			barGroups.secondary:SetMaxNodes(maxChi)
-			
-			-- Set the node count and layout for Chi
-			Bar:ApplySecondaryBarGroupLayout(settings, barGroups, maxChi)
-			barGroups.secondary:Show()
-			
-			-- Set up Chi nodes with textures and colors
-			for i = 1, maxChi do
-				local node = barGroups.secondary:GetNode(i)
-				if node then
-					node:SetTextures(
-						settings.textures.comboPointsBar,
-						settings.textures.comboPointsBorder,
-						settings.textures.comboPointsBackground
-					)
-					node:SetMinMax(0, 1)
-					node:SetBorderColor(settings.colors.comboPoints.border.color)
-					node:SetBackgroundColorFromString(settings.colors.comboPoints.background.color)
-					TRB.Functions.Color:ApplyFillColor(node, settings.colors.comboPoints.base)
-					node:SetFrameLevel(TRB.Functions.Bar:GetBarFrameLevel("secondary"))
-				end
-			end
-		end
-	end
-
-	TRB.Functions.Class:CheckCharacter()
-	-- Make sure bar visibility and bar text are updated immediately.
-	-- Bar:HideResourceBar()
-	TRB.Functions.Class:TriggerResourceBarUpdates()
-end
-
--- The stagger text's hex for the last stagger bar color, kept until UpdateStaggerColor evaluates a new color.
-local staggerTextColorSource = nil
-local staggerTextColorHex = nil
-
-local function RefreshLookupData_Brewmaster()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local specSettings = TRB.Data.settings.monk.brewmaster
-	local sharedSettings = TRB.Data.specCache["monk_brewmaster"].settings
-	local currentTime = GetTime()
-
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
-
-	-- Block A: Core energy ($energy, $resource, $casting, $energyMax, $resourceMax)
-	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$energyMax"] or activeVars["$resourceMax"] then
-
-		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
-
-		if TRB.Data.character.inCombat then
-			if sharedSettings.colors.text.overThreshold.enabled then
-				local _overThreshold = false
-				for _, spell --[[@as TRB.Classes.SpellThreshold]] in ipairs(TRB.Data.cache.thresholdSpells) do
-					if spell ~= nil and spell.primaryResourceType and spell.settingKey and sharedSettings.thresholds.thresholdDictionary[spell.settingKey] and sharedSettings.thresholds.thresholdDictionary[spell.settingKey].enabled and (spell.baseline or (talents.talents[spell.id] ~= nil and talents.talents[spell.id]:IsActive())) and spell:IsUsable() then
-						_overThreshold = true
-						break
-					end
-				end
-
-				if _overThreshold then
-					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
-				end
-			end
-		end
-
-		local _currentEnergy = snapshotData.attributes.resource
-		local _castingEnergy = snapshotData.casting.resourceFinal
-
-		lookupLogic["$resource"] = _currentEnergy
-		lookupLogic["$energy"] = _currentEnergy
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$energyMax"] = TRB.Data.character.maxResource
-		lookupLogic["$casting"] = _castingEnergy
-
-		local resourceFormatted = snapshotData.formatted.resource or ""
-		local resourceChanged = lookupChanged(prevState, "$energy", resourceFormatted, currentEnergyColor)
-		local castingChanged = lookupChanged(prevState, "$casting", _castingEnergy, castingEnergyColor)
-		if resourceChanged or castingChanged then
-			local currentEnergy
-			local castingEnergy
-			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
-				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
-				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", _castingEnergy))
-			else
-				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
-				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", _castingEnergy))
-			end
-			lookup["$resource"] = currentEnergy
-			lookup["$energy"] = currentEnergy
-			lookup["$casting"] = castingEnergy
-		end
-
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
-		lookup["$energyMax"] = TRB.Data.character.maxResource
-	end
-
-	-- Block B: Stagger ($stagger, $staggerPercent)
-	if not activeVars or activeVars["$stagger"] or activeVars["$staggerPercent"] then
-		local _stagger = snapshotData.attributes.stagger or 0
-		local _staggerPercent = snapshotData.attributes.staggerPercent or 0
-
-		-- Stagger text color mode: "bar" uses the stagger bar color, "custom" a fixed color, "none" no coloring
-		local staggerTextColors = specSettings.colors and specSettings.colors.text and specSettings.colors.text.stagger
-		local staggerTextMode = staggerTextColors and staggerTextColors.mode or "bar"
-		local staggerColor = nil
-		if staggerTextMode == "custom" then
-			staggerColor = staggerTextColors.color
-		elseif staggerTextMode ~= "none" then
-			local barColor = snapshotData.attributes.staggerColor
-			if barColor == nil then
-				local staggerColors = specSettings.colors and specSettings.colors.bars and specSettings.colors.bars.stagger or {}
-				staggerColor = staggerColors.low and staggerColors.low.color
-			else
-				if barColor ~= staggerTextColorSource then
-					local r, g, b, a = barColor:GetRGBA()
-					staggerTextColorSource = barColor
-					staggerTextColorHex = Color:ConvertColorDecimalToHex(r, g, b, a)
-				end
-				staggerColor = staggerTextColorHex
-			end
-		end
-		-- A Color Indicator row on the Stagger text wins over every mode, None included.
-		local staggerRowColor = Color:GetResolvedTextColor("stagger", "")
-		if staggerRowColor ~= "" then
-			staggerColor = staggerRowColor
-		end
-
-		lookupLogic["$stagger"] = _stagger
-		lookupLogic["$staggerPercent"] = _staggerPercent
-
-		-- UpdateSnapshot_Brewmaster replaces a secret stagger with 0, so both values memoize.
-		if lookupChanged(prevState, "$stagger", _stagger, staggerColor) then
-			if staggerColor then
-				lookup["$stagger"] = Color:WrapText(staggerColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_stagger))
-			else
-				lookup["$stagger"] = TRB.Functions.String:ConvertToAbbreviatedNumber(_stagger)
-			end
-		end
-		if lookupChanged(prevState, "$staggerPercent", _staggerPercent, staggerColor) then
-			if staggerColor then
-				lookup["$staggerPercent"] = Color:WrapText(staggerColor, string.format("%.1f", _staggerPercent * 100))
-			else
-				lookup["$staggerPercent"] = string.format("%.1f", _staggerPercent * 100)
-			end
-		end
-	end
-
-	-- Block C: Niuzao ($niuzaoTime)
-	if not activeVars or activeVars["$niuzaoTime"] then
-		local _niuzaoTime = snapshots[spells.invokeNiuzao.id].buff:GetRemainingTime(currentTime)
-		lookupLogic["$niuzaoTime"] = _niuzaoTime
-		if lookupChanged(prevState, "$niuzaoTime", _niuzaoTime) then
-			lookup["$niuzaoTime"] = TRB.Functions.BarText:TimerPrecision(_niuzaoTime)
-		end
-	end
-
-	-- Block D: Brews (each brew's $...Time, and $...Charges for the brews with charges)
-	for _, brew in pairs(brewNodes) do
-		if not activeVars or activeVars[brew.timeVariable] or (brew.chargesVariable ~= nil and activeVars[brew.chargesVariable]) then
-			local _charges = 0
-			local _timeText = TRB.Functions.BarText:ZeroTimerText()
-			local recharging = false
-			if brew.maxCharges > 0 then
-				local cooldown = snapshots[spells[brew.spellKey].id].cooldown
-				_charges = GetBrewCharges(brew, cooldown)
-				recharging = _charges < brew.maxCharges
-				local durationObject = recharging and GetBrewDurationObject(brew, cooldown) or nil
-				if durationObject ~= nil then
-					_timeText = TRB.Functions.BarText:DurationTimerPrecision(durationObject)
-				end
-			end
-
-			-- The time is secret in combat, so conditions only see whether it is counting.
-			lookupLogic[brew.timeVariable] = recharging and 1 or 0
-			lookup[brew.timeVariable] = _timeText
-			if brew.chargesVariable ~= nil then
-				lookupLogic[brew.chargesVariable] = _charges
-				lookup[brew.chargesVariable] = _charges
-			end
-		end
-	end
-
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
-local function RefreshLookupData_Mistweaver()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local sharedSettings = TRB.Data.specCache["monk_mistweaver"].settings
-
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
-
-	-- Block A: Core mana ($mana, $resource, $casting, $manaMax, $resourceMax, $manaPercent, $resourcePercent)
-	if not activeVars or activeVars["$mana"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$manaMax"] or activeVars["$resourceMax"]
-		or activeVars["$manaPercent"] or activeVars["$resourcePercent"] then
-
-		local normalizedMana = snapshotData.attributes.resourceModified
-		local currentManaColor = Color:GetResolvedTextColor("current", TRB.Data.settings.monk.mistweaver.colors.text.current.color)
-		local castingManaColor = Color:GetResolvedTextColor("casting", TRB.Data.settings.monk.mistweaver.colors.text.casting.color)
-		local _castingMana = snapshotData.casting.resourceFinal
-		local _manaPercent = UnitPowerPercent("player", Enum.PowerType.Mana)
-
-		lookupLogic["$mana"] = normalizedMana
-		lookupLogic["$resource"] = normalizedMana
-		lookupLogic["$manaMax"] = TRB.Data.character.maxResource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$manaPercent"] = _manaPercent
-		lookupLogic["$resourcePercent"] = _manaPercent
-		lookupLogic["$casting"] = _castingMana
-
-		local manaFormatted = snapshotData.formatted.resourceAbbrev or ""
-		if lookupChanged(prevState, "$mana", manaFormatted, currentManaColor) then
-			local formatted = Color:WrapText(currentManaColor, manaFormatted)
-			lookup["$mana"] = formatted
-			lookup["$resource"] = formatted
-		end
-		if lookupChanged(prevState, "$manaMax", TRB.Data.character.maxResource, currentManaColor) then
-			local formatted = Color:WrapText(currentManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(TRB.Data.character.maxResource))
-			lookup["$manaMax"] = formatted
-			lookup["$resourceMax"] = formatted
-		end
-		local manaPercentFormatted = snapshotData.formatted.resourcePercent or ""
-		if lookupChanged(prevState, "$manaPercent", manaPercentFormatted, currentManaColor) then
-			local formatted = Color:WrapText(currentManaColor, manaPercentFormatted)
-			lookup["$manaPercent"] = formatted
-			lookup["$resourcePercent"] = formatted
-		end
-		if lookupChanged(prevState, "$casting", _castingMana, castingManaColor) then
-			lookup["$casting"] = Color:WrapText(castingManaColor, TRB.Functions.String:ConvertToAbbreviatedNumber(_castingMana))
-		end
-	end
-
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
-local function RefreshLookupData_Windwalker()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local specSettings = TRB.Data.settings.monk.windwalker
-	local sharedSettings = TRB.Data.specCache["monk_windwalker"].settings
-
-	local lookup = TRB.Data.lookup or {}
-	local lookupLogic = TRB.Data.lookupLogic or {}
-	local prevState = TRB.Data.prevLookupState or {}
-	local activeVars = TRB.Data.activeVariables
-
-	-- Block A: Core energy ($energy, $resource, $casting, $energyMax, $resourceMax)
-	if not activeVars or activeVars["$energy"] or activeVars["$resource"] or activeVars["$casting"]
-		or activeVars["$energyMax"] or activeVars["$resourceMax"] then
-
-		local normalizedEnergy = snapshotData.attributes.resourceModified
-		local currentEnergyColor = Color:GetResolvedTextColor("current", sharedSettings.colors.text.current.color)
-		local castingEnergyColor = Color:GetResolvedTextColor("casting", sharedSettings.colors.text.casting.color)
-
-		if TRB.Data.character.inCombat then
-			if sharedSettings.colors.text.overThreshold.enabled then
-				local _overThreshold = false
-				for _, spell --[[@as TRB.Classes.SpellThreshold]] in ipairs(TRB.Data.cache.thresholdSpells) do
-					if spell ~= nil and spell.primaryResourceType and spell.settingKey and sharedSettings.thresholds.thresholdDictionary[spell.settingKey] and sharedSettings.thresholds.thresholdDictionary[spell.settingKey].enabled and (spell.baseline or (talents.talents[spell.id] ~= nil and talents.talents[spell.id]:IsActive())) and spell:IsUsable() then
-						_overThreshold = true
-						break
-					end
-				end
-
-				if _overThreshold then
-					currentEnergyColor = Color:GetResolvedTextColor("overThreshold", sharedSettings.colors.text.overThreshold.color, "current")
-				end
-			end
-		end
-
-		local _castingEnergy = snapshotData.casting.resourceFinal
-
-		lookupLogic["$resource"] = snapshotData.attributes.resource
-		lookupLogic["$energy"] = snapshotData.attributes.resource
-		lookupLogic["$resourceMax"] = TRB.Data.character.maxResource
-		lookupLogic["$energyMax"] = TRB.Data.character.maxResource
-		lookupLogic["$casting"] = _castingEnergy
-
-		local resourceFormatted = snapshotData.formatted.resource or ""
-		local resourceChanged = lookupChanged(prevState, "$energy", resourceFormatted, currentEnergyColor)
-		local castingChanged = lookupChanged(prevState, "$casting", _castingEnergy, castingEnergyColor)
-		if resourceChanged or castingChanged then
-			local resourcePrecision = math.min(sharedSettings.precision.resource, math.log10(TRB.Data.resourceFactor or 1))
-			local currentEnergy
-			local castingEnergy
-			if sharedSettings.colors.text.overcap and sharedSettings.colors.text.overcap.enabled and TRB.Data.character.inCombat then
-				local overcapTextCurve = Color:BuildOvercapTextCurve(specSettings, currentEnergyColor, "overcap", sharedSettings.colors.text.overcap.color)
-				local textColorResult = UnitPowerPercent("player", TRB.Data.resource, true, overcapTextCurve)
-				currentEnergy = textColorResult:WrapTextInColorCode(resourceFormatted)
-				castingEnergy = Color:WrapText(castingEnergyColor, string.format("%.0f", TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor")))
-			else
-				currentEnergy = Color:WrapText(currentEnergyColor, resourceFormatted)
-				castingEnergy = Color:WrapText(castingEnergyColor, TRB.Functions.Number:RoundTo(_castingEnergy, resourcePrecision, "floor"))
-			end
-			lookup["$resource"] = currentEnergy
-			lookup["$energy"] = currentEnergy
-			lookup["$casting"] = castingEnergy
-		end
-
-		lookup["$resourceMax"] = TRB.Data.character.maxResource
-		lookup["$energyMax"] = TRB.Data.character.maxResource
-	end
-
-	-- Block B: Chi ($chi, $comboPoints, $chiMax, $comboPointsMax)
-	if not activeVars or activeVars["$chi"] or activeVars["$comboPoints"]
-		or activeVars["$chiMax"] or activeVars["$comboPointsMax"] then
-		lookupLogic["$chi"] = snapshotData.attributes.resource2
-		lookupLogic["$comboPoints"] = snapshotData.attributes.resource2
-		lookupLogic["$chiMax"] = TRB.Data.character.maxResource2
-		lookupLogic["$comboPointsMax"] = TRB.Data.character.maxResource2
-
-		lookup["$chi"] = snapshotData.formatted.resource2 or ""
-		lookup["$comboPoints"] = snapshotData.formatted.resource2 or ""
-		lookup["$chiMax"] = TRB.Data.character.maxResource2
-		lookup["$comboPointsMax"] = TRB.Data.character.maxResource2
-	end
-
-	-- Block C: Hit Combo ($hitComboStacks, $hitComboTime)
-	if not activeVars or activeVars["$hitComboStacks"] or activeVars["$hitComboTime"] then
-		local currentTime = GetTime()
-		local hitCombo = snapshots[spells.hitCombo.id].buff
-		local _hitComboTime = hitCombo:GetRemainingTime(currentTime)
-		local _hitComboStacks = (hitCombo.isActive and (hitCombo.applications or 0)) or 0
-
-		lookupLogic["$hitComboStacks"] = _hitComboStacks
-		lookupLogic["$hitComboTime"] = _hitComboTime
-		if lookupChanged(prevState, "$hitComboStacks", _hitComboStacks) then
-			lookup["$hitComboStacks"] = string.format("%.0f", _hitComboStacks)
-		end
-		if lookupChanged(prevState, "$hitComboTime", _hitComboTime) then
-			lookup["$hitComboTime"] = TRB.Functions.BarText:TimerPrecision(_hitComboTime)
-		end
-	end
-
-	TRB.Data.lookup = lookup
-	TRB.Data.lookupLogic = lookupLogic
-end
-
-local function UpdateCastingResourceFinal()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-end
-
-local function UpdateCastingResourceFinal_Mistweaver()
-	-- Do nothing for now
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	snapshotData.casting.resourceFinal = snapshotData.casting.resourceRaw
-end
-
----Applies one Combo Strikes trigger to Hit Combo: repeating the last one drops it, anything else adds a stack.
----@param spells TRB.Classes.Mainline.Monk.WindwalkerSpells
----@param snapshotData TRB.Classes.SnapshotData
----@param spellId integer
----@param currentTime number
-local function TriggerComboStrike(spells, snapshotData, spellId, currentTime)
-	if talents:IsTalentActive(spells.hitCombo) then
-		local hitCombo = snapshotData.snapshots[spells.hitCombo.id].buff
-		if spellId == snapshotData.attributes.lastComboStrike then
-			hitCombo:Reset()
-		else
-			hitCombo:GetRemainingTime(currentTime)
-			local stacks = math.min((hitCombo.isActive and hitCombo.applications or 0) + 1, spells.hitCombo.maxStacks)
-			-- InitializeCustom, not AddStack, so the snapshot stays isCustom and aura refreshes leave it alone.
-			hitCombo:InitializeCustom(spells.hitCombo.duration, currentTime, true, stacks)
-		end
-	end
-	snapshotData.attributes.lastComboStrike = spellId
-end
-
----Handles UNIT_SPELLCAST_ events for the class
----@param event trbSpellCastType
----@param spellId integer
-function TRB.Functions.Class:SpellCast(event, spellId)
-	local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local casting = snapshotData.casting
-	local currentTime = GetTime()
-
-	if TRB.Data.character.specId == 1 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-		if event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spellId == spells.invokeNiuzao.id then
-				snapshotData.snapshots[spells.invokeNiuzao.id].buff:InitializeCustom(spells.invokeNiuzao.duration, currentTime)
-			else
-				for _, brew in pairs(brewNodes) do
-					if spellId == spells[brew.spellKey].id then
-						brew.spent = math.min(brew.spent + 1, brew.maxCharges)
-						TRB.Data.lookupDirty = true
-						break
-					end
-				end
-			end
-		elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
-			if spellId == spells.cracklingJadeLightning.castId then
-				snapshotData.casting.spellId = spells.cracklingJadeLightning.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = -spells.cracklingJadeLightning:GetPrimaryResourceCost()
-				snapshotData.casting.icon = spells.cracklingJadeLightning.icon
-				UpdateCastingResourceFinal()
-			elseif spellId == spells.soothingMist.id then
-				snapshotData.casting.spellId = spells.soothingMist.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = -spells.soothingMist:GetPrimaryResourceCost()
-				snapshotData.casting.icon = spells.soothingMist.icon
-				UpdateCastingResourceFinal()
-			end
-		elseif event == "UNIT_SPELLCAST_START" then
-			if spellId == spells.vivify.id then
-				snapshotData.casting.spellId = spells.vivify.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = snapshotData.casting:ReadCastCost(spells.vivify)
-				snapshotData.casting.icon = spells.vivify.icon
-				UpdateCastingResourceFinal()
-			end
-		end
-	elseif TRB.Data.character.specId == 2 then
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-		if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED" then
-			casting:SnapshotManaSpell()
-			UpdateCastingResourceFinal_Mistweaver()
-		elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
-			if spellId == spells.soothingMist.id then
-				local manaCost = -spells.soothingMist:GetPrimaryResourceCost(true)
-
-				snapshotData.casting.spellId = spells.soothingMist.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = manaCost
-				snapshotData.casting.icon = spells.soothingMist.icon
-			end
-			
-			UpdateCastingResourceFinal_Mistweaver()
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if talents:IsTalentActive(spells.vivaciousVivification) and (spellId == spells.risingSunKick.id or spellId == spells.rushingWindKick.id) then
-				snapshotData.snapshots[spells.vivaciousVivification.id].buff:InitializeCustom(spells.vivaciousVivification.duration, currentTime)
-			elseif talents:IsTalentActive(spells.sereneSurge) and spellId == spells.envelopingMist.id then
-				snapshotData.snapshots[spells.sereneSurge.id].buff:InitializeCustom(spells.sereneSurge.duration, currentTime)
-			elseif spellId == spells.vivify.id or spellId == spells.sheilunsGift.id then
-				snapshotData.snapshots[spells.vivaciousVivification.id].buff:Reset()
-				snapshotData.snapshots[spells.sereneSurge.id].buff:Reset()
-			end
-		end
-	elseif TRB.Data.character.specId == 3 then
-		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-		if event == "UNIT_SPELLCAST_CHANNEL_START" then
-			if spellId == spells.cracklingJadeLightning.id then
-				snapshotData.casting.spellId = spells.cracklingJadeLightning.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = -spells.cracklingJadeLightning:GetPrimaryResourceCost()
-				snapshotData.casting.icon = spells.cracklingJadeLightning.icon
-				UpdateCastingResourceFinal()
-			elseif spellId == spells.soothingMist.id then
-				snapshotData.casting.spellId = spells.soothingMist.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = -spells.soothingMist:GetPrimaryResourceCost()
-				snapshotData.casting.icon = spells.soothingMist.icon
-				UpdateCastingResourceFinal()
-			end
-		elseif event == "UNIT_SPELLCAST_START" then
-			if spellId == spells.vivify.id then
-				snapshotData.casting.spellId = spells.vivify.id
-				snapshotData.casting.startTime = currentTime
-				snapshotData.casting.resourceRaw = snapshotData.casting:ReadCastCost(spells.vivify)
-				snapshotData.casting.icon = spells.vivify.icon
-				UpdateCastingResourceFinal()
-			end
-		elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-			if spells.hitCombo.attributes.comboStrikeIds[spellId] then
-				TriggerComboStrike(spells, snapshotData, spellId, currentTime)
-				-- Zenith's automatic stomp is a second Combo Strike that fires no cast event of its own.
-				if spellId == spells.zenith.id and talents:IsTalentActive(spells.zenithStomp) then
-					TriggerComboStrike(spells, snapshotData, spells.zenithStomp.id, currentTime)
-				end
-			end
-
-			if spellId == spells.strikeOfTheWindlord.id then
-				local cooldown = spells.strikeOfTheWindlord.cooldown
-				if talents:IsTalentActive(spells.communionWithWind) then
-					cooldown = cooldown + spells.communionWithWind.attributes.cooldownMod
-				end
-
-				local cachedGcd = snapshotData.attributes.gcdDuration or 1.5
-				cooldown = cooldown * (cachedGcd / 1.5)
-				snapshotData.snapshots[spells.strikeOfTheWindlord.id].cooldown:InitializeCustom(cooldown, currentTime)
-
-				-- A new application adds its length to one already running.
-				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) then
-					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
-				end
-			elseif spellId == spells.whirlingDragonPunch.id then
-				local cooldown = spells.whirlingDragonPunch.cooldown
-				if talents:IsTalentActive(spells.communionWithWind) then
-					cooldown = cooldown + spells.communionWithWind.attributes.cooldownMod
-				end
-
-				local cachedGcd = snapshotData.attributes.gcdDuration or 1.5
-				cooldown = cooldown * (cachedGcd / 1.5)
-				snapshotData.snapshots[spells.whirlingDragonPunch.id].cooldown:InitializeCustom(cooldown, currentTime)
-
-				-- A new application adds its length to one already running.
-				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) then
-					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
-				end
-			elseif spellId == spells.zenith.id then
-				-- Yu'lon's Avatar: Zenith brings a shorter Heart of the Jade Serpent of its own.
-				if talents:IsTalentActive(spells.heartOfTheJadeSerpent) and talents:IsTalentActive(spells.yulonsAvatar) then
-					snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.yulonsAvatar.attributes.heartOfTheJadeSerpentDuration, currentTime)
-				end
-			end
-		end
-	end
-end
-
----Updates data based on spell events
-local function HandleSpellEvents(self, event, ...)
-	if event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-			if spellId == spells.danceOfChiJi.id then
-				if snapshotData.attributes.danceOfChiJiActive ~= true then
-					local specSettings = TRB.Data.settings.monk[TRB.Data.character.specName]
-					TRB.Functions.AudioCues:FireOnEvent(specSettings, snapshotData, "danceOfChiJi")
-				end
-				snapshotData.attributes.danceOfChiJiActive = true
-			end
-		end
-	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
-		local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-		local spellId = ...
-		if issecretvalue(spellId) then return end
-		if TRB.Data.character.specId == 3 then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-			if spellId == spells.danceOfChiJi.id then
-				snapshotData.attributes.danceOfChiJiActive = false
-				TRB.Functions.AudioCues:ResetLatch(snapshotData, "danceOfChiJi")
-			end
-		end
-	elseif event == "ENCOUNTER_START" or event == "CHALLENGE_MODE_START" then
-		-- Hit Combo is removed when a raid encounter or a Mythic+ key starts; dungeon bosses keep it.
-		if TRB.Data.character.specId == 3 and (event == "CHALLENGE_MODE_START" or TRB.Data.character.instanceType == "raid") then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-			TRB.Data.snapshotData.snapshots[spells.hitCombo.id].buff:Reset()
-			TRB.Data.lookupDirty = true
-		end
-	end
-end
-
-
-local spellEventFrame = CreateFrame("Frame")
-spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
-
-function TRB.Functions.Class:EnableEvents()
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-	spellEventFrame:RegisterEvent("ENCOUNTER_START")
-	spellEventFrame:RegisterEvent("CHALLENGE_MODE_START")
-end
-
-function TRB.Functions.Class:DisableEvents()
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
-	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
-	spellEventFrame:UnregisterEvent("ENCOUNTER_START")
-	spellEventFrame:UnregisterEvent("CHALLENGE_MODE_START")
-end
-
--- The stagger curve depends only on its settings, so it is rebuilt only when one of them changes.
-local staggerCurve = nil
-local staggerCurveInputs = {}
-local staggerCurvePercent = nil
-
----Records the stagger bar's curve inputs, returning true when any differs from the last call.
----@param staggerBarSettings table # colors.bars.stagger
----@return boolean
-local function StaggerCurveInputsChanged(staggerBarSettings)
-	local low = staggerBarSettings.low or staggerBarSettings.light
-	local medium = staggerBarSettings.medium
-	local heavy = staggerBarSettings.heavy
-	local extreme = staggerBarSettings.extreme
-	local lowColor, lowThreshold = low and low.color, low and low.threshold
-	local mediumColor, mediumThreshold = medium and medium.color, medium and medium.threshold
-	local heavyColor, heavyThreshold = heavy and heavy.color, heavy and heavy.threshold
-	local extremeColor, extremeThreshold = extreme and extreme.color, extreme and extreme.threshold
-	local curveType = staggerBarSettings.type
-	local inputs = staggerCurveInputs
-	if inputs.built and inputs[1] == lowColor and inputs[2] == lowThreshold
-		and inputs[3] == mediumColor and inputs[4] == mediumThreshold
-		and inputs[5] == heavyColor and inputs[6] == heavyThreshold
-		and inputs[7] == extremeColor and inputs[8] == extremeThreshold and inputs[9] == curveType then
-		return false
-	end
-	inputs[1], inputs[2], inputs[3], inputs[4] = lowColor, lowThreshold, mediumColor, mediumThreshold
-	inputs[5], inputs[6], inputs[7], inputs[8] = heavyColor, heavyThreshold, extremeColor, extremeThreshold
-	inputs[9] = curveType
-	inputs.built = true
-	return true
-end
-
----Builds the stagger bar's color curve from its configured thresholds and colors.
----@param staggerBarSettings table # colors.bars.stagger
----@return any # A ColorCurve
-local function BuildStaggerCurve(staggerBarSettings)
-	-- Use configurable settings or defaults
-	---@type Enum.LuaCurveType?
-	local curveType = Enum.LuaCurveType.Step
-
-	local lightThreshold = 0.0
-	local lightR, lightG, lightB, lightA = 0.52, 1, 0.52, 1 -- default green for light stagger
-
-	-- Light/Low stagger color and threshold (renamed from "light" to "low" in new structure)
-	if staggerBarSettings.low then
-		if staggerBarSettings.low.color then
-			lightR, lightG, lightB, lightA = Color:GetRGBAFromString(staggerBarSettings.low.color, true)
-		end
-		if staggerBarSettings.low.threshold then
-			lightThreshold = staggerBarSettings.low.threshold
-		end
-	elseif staggerBarSettings.light then
-		-- Backwards compatibility with old structure
-		if staggerBarSettings.light.color then
-			lightR, lightG, lightB, lightA = Color:GetRGBAFromString(staggerBarSettings.light.color, true)
-		end
-		if staggerBarSettings.light.threshold then
-			lightThreshold = staggerBarSettings.light.threshold
-		end
-	end
-
-	local heavyR, heavyG, heavyB, heavyA = 1, 0.42, 0.42, 1 -- default red-ish for heavy stagger
-	local heavyThreshold = 0.6
-	-- Heavy stagger color and threshold
-	if staggerBarSettings.heavy then
-		if staggerBarSettings.heavy.color then
-			heavyR, heavyG, heavyB, heavyA = Color:GetRGBAFromString(staggerBarSettings.heavy.color, true)
-		end
-		if staggerBarSettings.heavy.threshold then
-			heavyThreshold = staggerBarSettings.heavy.threshold
-		end
-	end
-
-	-- Extreme stagger color and threshold
-	local extremeR, extremeG, extremeB, extremeA = 0.73, 0.07, 0.07, 1 -- default deep red for extreme stagger
-	local extremeThreshold = 1.0
-	if staggerBarSettings.extreme then
-		if staggerBarSettings.extreme.color then
-			extremeR, extremeG, extremeB, extremeA = Color:GetRGBAFromString(staggerBarSettings.extreme.color, true)
-		end
-		if staggerBarSettings.extreme.threshold then
-			extremeThreshold = staggerBarSettings.extreme.threshold
-		end
-	end
-
-	-- Curve type
-	if staggerBarSettings.type == "linear" then
-		curveType = Enum.LuaCurveType.Linear
-	elseif staggerBarSettings.type == "step" then
-		curveType = Enum.LuaCurveType.Step
-	else
-		curveType = nil
-	end
-
-	local curve = C_CurveUtil.CreateColorCurve()
-
-	if curveType == nil then
-		curve:SetType(Enum.LuaCurveType.Step)
-		curve:AddPoint(0, CreateColor(lightR, lightG, lightB, lightA))
-	else
-		local mediumThreshold = 0.3
-		local mediumR, mediumG, mediumB, mediumA = 1, 0.98, 0.72, 1 -- default yellow for medium stagger
-
-		-- Medium stagger color and threshold
-		if staggerBarSettings.medium then
-			if staggerBarSettings.medium.color then
-				mediumR, mediumG, mediumB, mediumA = Color:GetRGBAFromString(staggerBarSettings.medium.color, true)
-			end
-			if staggerBarSettings.medium.threshold then
-				mediumThreshold = staggerBarSettings.medium.threshold
-			end
-		end
-
-		-- Ensure thresholds are in ascending order
-		if mediumThreshold >= heavyThreshold then
-			mediumThreshold = heavyThreshold - 0.000001
-		end
-
-		if lightThreshold >= mediumThreshold then
-			lightThreshold = mediumThreshold - 0.000001
-		end
-
-		if heavyThreshold >= extremeThreshold then
-			heavyThreshold = extremeThreshold - 0.000001
-		end
-
-		curve:SetType(curveType)
-		curve:AddPoint(lightThreshold, CreateColor(lightR, lightG, lightB, lightA))
-		curve:AddPoint(mediumThreshold, CreateColor(mediumR, mediumG, mediumB, mediumA))
-		curve:AddPoint(heavyThreshold, CreateColor(heavyR, heavyG, heavyB, heavyA))
-		curve:AddPoint(extremeThreshold, CreateColor(extremeR, extremeG, extremeB, extremeA))
-	end
-
-	return curve
-end
-
----Evaluates the stagger bar color at the current stagger percent from the curve its settings build.
-local function UpdateStaggerColor()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	-- Get configurable color curve settings from spec settings (new custom bar structure)
-	local staggerBarSettings = nil
-	if TRB.Data.specCache and TRB.Data.specCache.monk_brewmaster then
-		local specCache = TRB.Data.specCache.monk_brewmaster
-		if specCache and specCache.settings and specCache.settings.colors and specCache.settings.colors.bars then
-			staggerBarSettings = specCache.settings.colors.bars.stagger
-		end
-	end
-
-	if staggerBarSettings == nil then
-		return
-	end
-
-	local rebuilt = StaggerCurveInputsChanged(staggerBarSettings)
-	if rebuilt then
-		staggerCurve = BuildStaggerCurve(staggerBarSettings)
-	end
-
-	-- The stagger percent is plain, so the color is only re-evaluated when it or the curve changes.
-	local staggerPercent = snapshotData.attributes.staggerPercent or 0
-	if rebuilt or staggerPercent ~= staggerCurvePercent or snapshotData.attributes.staggerColor == nil then
-		staggerCurvePercent = staggerPercent
-		snapshotData.attributes.staggerColor = staggerCurve:Evaluate(staggerPercent)
-	end
-end
-
-local function UpdateSnapshot_Brewmaster()
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-
-	local previousStagger = snapshotData.attributes.stagger
-	snapshotData.attributes.stagger = UnitStagger("player")
-
-	if issecretvalue(snapshotData.attributes.stagger) then
-		snapshotData.attributes.stagger = 0
-	else
-		-- Stagger has no event; it's polled here every tick.
-		if snapshotData.attributes.stagger ~= previousStagger then
-			TRB.Data.lookupDirty = true
-		end
-		snapshotData.attributes.staggerPercent = snapshotData.attributes.stagger / snapshotData.attributes.healthMax
-	end
-	UpdateStaggerColor()
-end
-
-local function UpdateSnapshot_Mistweaver()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local currentTime = GetTime()
-	
-	snapshots[spells.vivaciousVivification.id].buff:GetRemainingTime(currentTime)
-	snapshots[spells.sereneSurge.id].buff:GetRemainingTime(currentTime)
-end
-
-local function UpdateSnapshot_Windwalker()
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local currentTime = GetTime()
-	
-	snapshots[spells.whirlingDragonPunch.id].cooldown:GetRemainingTime(currentTime)
-	snapshots[spells.strikeOfTheWindlord.id].cooldown:GetRemainingTime(currentTime)
-	snapshots[spells.heartOfTheJadeSerpent.id].buff:GetRemainingTime(currentTime)
-
-	-- Out of combat, bar text stops refreshing once HasActiveTimers goes false, so repaint the expiry.
-	local wasHitComboActive = snapshots[spells.hitCombo.id].buff.isActive
-	snapshots[spells.hitCombo.id].buff:GetRemainingTime(currentTime)
-	if wasHitComboActive and not snapshots[spells.hitCombo.id].buff.isActive then
-		TRB.Data.lookupDirty = true
-	end
-end
-
-
--- Each spec's built-in indicators by the talents they can't be met without (any one will do), or false for never.
-local indicatorGates = {
-	brewmaster = {
-		invokeNiuzaoEnd = "invokeNiuzao",
-		invokeNiuzao = "invokeNiuzao",
-	},
-	mistweaver = {
-		vivaciousVivification = { "vivaciousVivification", "sereneSurge" },
-		heartOfTheJadeSerpent = false,
-		heartOfTheJadeSerpentReady = false,
-	},
-	windwalker = {
-		heartOfTheJadeSerpentReady = "heartOfTheJadeSerpent",
-		heartOfTheJadeSerpent = "heartOfTheJadeSerpent",
-		danceOfChiJi = { "danceOfChiJi", "revolvingWhirl" },
-		hitCombo = "hitCombo",
-	},
-}
-
--- Reused per-tick scratch tables for UpdateResourceBar (see conditionMap/barColorMap sites).
--- Held in one table so UpdateResourceBar gains a single upvalue rather than one per site.
-local scratch = {
-	-- Shared by the specs' indicator calls; only one runs per tick.
-	gateState1 = Color:NewIndicatorGateState(),
-	conditionMap1 = {},
-	energyBarColors1 = {},
-	barColorMap1 = {},
-	conditionMap2 = {},
-	manaBarColors1 = {},
-	barColorMap2 = {},
-	conditionMap3 = {},
-	energyBarColors2 = {},
-	chiBarColors1 = {},
-	chiBarOverrides1 = {},
-	indicatorTargets1 = {},
-	barColorMap3 = {},
-	staggerIndicated1 = {},
-	staggerBarColors1 = {},
-	brewColors1 = { purifyingBrew = {}, celestialBrew = {}, celestialInfusion = {}, fortifyingBrew = {}, blackOxBrew = {} },
-}
-
----Renders each brew on the Brews bar: a full node per ready charge, and its cooldown filling the next one.
----@param specSettings table
----@param specCacheSettings TRB.Classes.Settings.SpecializationSettingsBase
-local function UpdateBrews(specSettings, specCacheSettings)
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local group = barGroups.brews
-	if group == nil then
-		return
-	end
-
-	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-	local snapshots = TRB.Data.snapshotData.snapshots
-
+---Draws the brews: a full node per ready charge, and the next one filling up as it comes back.
+---@param pass TRB.Templates.BarPass
+---@param group TRB.Classes.BarGroup
+function brewmaster.barPainters.brews(pass, group)
 	local isHeld = Bar:IsGroupHeld(group, brewNodeCount, brewMapVersion)
-	for _, brew in pairs(brewNodes) do
+	for _, brew in pairs(brews) do
 		if brew.firstNode ~= nil then
-			local cooldown = snapshots[spells[brew.spellKey].id].cooldown
-			local charges = GetBrewCharges(brew, cooldown)
-			local durationObject = charges < brew.maxCharges and GetBrewDurationObject(brew, cooldown) or nil
-			if brew.drawnCharges ~= charges or brew.drawnDuration ~= durationObject then
-				brew.drawnCharges, brew.drawnDuration = charges, durationObject
+			local charges = GetCharges(brew)
+			local duration = GetRechargeDuration(brew, charges)
+			if brew.drawnCharges ~= charges or brew.drawnDuration ~= duration then
+				brew.drawnCharges, brew.drawnDuration = charges, duration
 				isHeld = false
 			end
 		end
@@ -1352,37 +250,32 @@ local function UpdateBrews(specSettings, specCacheSettings)
 	end
 	group:DropHold()
 
-	for key, brew in pairs(brewNodes) do
+	for _, brew in pairs(brews) do
 		if brew.firstNode ~= nil then
-			local charges, durationObject = brew.drawnCharges, brew.drawnDuration
-			local colors = scratch.brewColors1[key]
-			local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients(brew.targetKey), colors, specSettings.overcap)
-			-- The End Cap rides the recharging charge, or sits on the last node once every charge is ready.
+			local charges, duration, target = brew.drawnCharges, brew.drawnDuration, brew.target
+			local colors = pass.colors[target]
+			local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients(target), colors, pass.specSettings.overcap)
+			-- The End Cap rides the charge that is coming back, or sits on the last node once every charge is ready.
 			local endCapCharge = math.min(charges + 1, brew.maxCharges)
-
-			for chargeIndex = 1, brew.maxCharges do
-				local nodeIndex = brew.firstNode + chargeIndex - 1
-				local node = group:GetNode(nodeIndex)
-				if node then
-					if chargeIndex == charges + 1 and durationObject ~= nil then
-						-- Bound once per duration object; the fill then animates on its own.
-						if brewNodeDurations[node] ~= durationObject then
-							brewNodeDurations[node] = durationObject
-							Bar:SetBarNodeTimerDuration(specCacheSettings, nodeKeys.brew[nodeIndex], node, durationObject)
-						end
-					else
-						if brewNodeDurations[node] ~= nil then
-							brewNodeDurations[node] = nil
-							node:ClearTimerDuration()
-						end
-						Bar:SetBarNodeValue(specCacheSettings, nodeKeys.brew[nodeIndex], node, chargeIndex <= charges and 1 or 0, 1)
+			for charge = 1, brew.maxCharges do
+				local index = brew.firstNode + charge - 1
+				local node = group:GetNode(index) --[[@as TRB.Classes.BarNode]]
+				if charge == charges + 1 and duration ~= nil then
+					-- Set once per duration object; the fill then moves on its own.
+					if brewNodeDurations[node] ~= duration then
+						brewNodeDurations[node] = duration
+						Bar:SetBarNodeTimerDuration(pass.settings, nodeKeys.brew[index], node, duration)
 					end
-
-					Bar:PaintCurvedNode(node, brew.targetKey, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
-
-					if node.endCapConfig ~= nil then
-						node.overlaySlots.endCap:SetEndCapShown(chargeIndex == endCapCharge)
+				else
+					if brewNodeDurations[node] ~= nil then
+						brewNodeDurations[node] = nil
+						node:ClearTimerDuration()
 					end
+					Bar:SetBarNodeValue(pass.settings, nodeKeys.brew[index], node, charge <= charges and 1 or 0, 1)
+				end
+				Bar:PaintCurvedNode(node, target, colors.bar, colors.border, colors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
+				if node.endCapConfig ~= nil then
+					node.overlaySlots.endCap:SetEndCapShown(charge == endCapCharge)
 				end
 			end
 		end
@@ -1390,528 +283,257 @@ local function UpdateBrews(specSettings, specCacheSettings)
 	Bar:HoldGroup(group, brewNodeCount, brewMapVersion)
 end
 
-local function UpdateResourceBar()
-	local currentTime = GetTime()
-	local refreshText = false
-	local coreSettings = TRB.Data.settings.core
-	local classSettings = TRB.Data.settings.monk
-	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
-	local snapshots = snapshotData.snapshots
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	local primaryNode = barGroups and barGroups.primary and barGroups.primary:GetNode(1)
+-- The brew times bar text can draw, and what they were worked out from.
+local drawableTimes, drawableVars, drawableMap, drawableShown = {}, nil, nil, nil
 
-	-- Always call HideResourceBar first to ensure visibility is correctly determined
-	-- even if we return early due to missing data
-	Bar:HideResourceBar()
-
-	if TRB.Data.character.maxResource == nil then
-		return
-	end
-
-	if snapshotData.attributes == nil or snapshotData.attributes.resource == nil then
-		return
-	end
-	
-	if TRB.Data.character.specId == 1 then
-		local specSettings = classSettings.brewmaster
-		local specCacheSettings = TRB.Data.specCache.monk_brewmaster.settings
-		UpdateSnapshot_Brewmaster()
-
-		if snapshotData.attributes.isTracking then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-
-			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
-			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local sharedColors = specSettings.colors.shared
-			local invokeNiuzaoActive = snapshots[spells.invokeNiuzao.id].buff.isActive
-			local invokeNiuzaoEndMet = false
-
-			if invokeNiuzaoActive then
-				local niuzaoTimeLeft = snapshots[spells.invokeNiuzao.id].buff:GetRemainingTime(currentTime)
-				local timeThreshold = 0
-				if specSettings.endOf.invokeNiuzao.mode == "gcd" then
-					local gcd = Character:GetCurrentGCDTime()
-					timeThreshold = gcd * specSettings.endOf.invokeNiuzao.gcdsMax
-				elseif specSettings.endOf.invokeNiuzao.mode == "time" then
-					timeThreshold = specSettings.endOf.invokeNiuzao.timeMax
-				end
-				invokeNiuzaoEndMet = niuzaoTimeLeft <= timeThreshold
-			end
-
-			local conditionMap = scratch.conditionMap1
-			wipe(conditionMap)
-			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.brewmaster, spells, talents)
-			conditionMap.invokeNiuzaoEnd = invokeNiuzaoActive and invokeNiuzaoEndMet
-			conditionMap.invokeNiuzao = invokeNiuzaoActive
-			-- Overcap's combat gate is its Only In Combat modifier.
-			conditionMap.borderOvercap = true
-			local energyBarColors = scratch.energyBarColors1
-			local barColorMap = scratch.barColorMap1
-			local staggerIndicated = scratch.staggerIndicated1
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
-				wipe(energyBarColors)
-				energyBarColors.bar = specSettings.colors.bar.base
-				energyBarColors.border = specSettings.colors.bar.border.color
-				energyBarColors.background = specSettings.colors.bar.background.color
-				wipe(barColorMap)
-				barColorMap.energyBar = energyBarColors
-				-- Seeded empty, so a Stagger element holds a color only when an indicator claimed it.
-				wipe(staggerIndicated)
-				barColorMap.staggerBar = staggerIndicated
-				local brewBarColors = specSettings.colors.bars.brews
-				for key, brew in pairs(brewNodes) do
-					local nodeColors = scratch.brewColors1[key]
-					wipe(nodeColors)
-					nodeColors.bar = brewBarColors.nodeColors[key]
-					nodeColors.border = brewBarColors.border.color
-					nodeColors.background = brewBarColors.background.color
-					barColorMap[brew.targetKey] = nodeColors
-				end
-				Color:ResolveIndicatorPass(sharedColors, barColorMap)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resource
-
-				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
-				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
-					maxPrimaryBarResourceUnnormalized = math.min(specCacheSettings.maxResource.value, maxPrimaryBarResourceUnnormalized)
-				end
-				
-				if primaryNode then
-					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
-					thresholdState:Refresh(specCacheSettings)
-					thresholdData:Refresh(talents)
-					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Monk.BrewmasterSpells.thresholdSnowflakes)
-
-					Bar:ClearPrimaryPulse(barGroups)
-					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
-					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-				end
-			end
-
-			if not specSettings.displayBar.stagger.neverShow then
-				refreshText = true
-				-- Update Stagger bar using BarNodes
-				if barGroups and barGroups.stagger then
-					local staggerNode = barGroups.stagger:GetNode(1)
-					if staggerNode then
-						-- Get stagger colors and dimensions from the new custom bar structure
-						local staggerSettings = specSettings.bars and specSettings.bars.stagger or {}
-						local staggerColors = specSettings.colors and specSettings.colors.bars and specSettings.colors.bars.stagger or {}
-						local staggerBorder = staggerSettings.border or 2
-						local thresholdProperties = specSettings.thresholds and specSettings.thresholds.properties or {}
-						local thresholdSize = thresholdProperties.width or 2
-						local thresholdOverlapBorder = thresholdProperties.overlapBorder
-						
-						-- Get max scale (default 1.0 = 100% of max health)
-						local maxScale = staggerSettings.maxScale or 1.0
-						local scaledMaxHealth = snapshotData.attributes.healthMax * maxScale
-						
-						-- Set Stagger bar value with scaled max
-						staggerNode:SetMinMax(0, scaledMaxHealth)
-						staggerNode:SetValue(snapshotData.attributes.stagger)
-						
-						-- Calculate effective width (respects fullWidth setting and Edit Mode CDM width matching)
-						local staggerWidth
-						if Bar:GetMatchWidth(staggerSettings) then
-							-- When matchWidth is enabled, use effectiveWidth (which accounts for CDM width matching)
-							staggerWidth = (barGroups and barGroups.effectiveWidth) or specSettings.bar.width
-						else
-							staggerWidth = staggerSettings.width
-						end
-						
-						local cpBackgroundColor = staggerColors.background
-						if type(cpBackgroundColor) == "table" then cpBackgroundColor = cpBackgroundColor.color end
-						local cpBorderColor = staggerColors.border
-						if type(cpBorderColor) == "table" then cpBorderColor = cpBorderColor.color end
-
-						-- Border and background: gradient (on the energy scale) > flat indicator > default
-						local staggerBarColors = scratch.staggerBarColors1
-						staggerBarColors.border = staggerIndicated.border or cpBorderColor
-						staggerBarColors.background = staggerIndicated.background or cpBackgroundColor
-						local _, stBorderCurve, stBackgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("staggerBar"), staggerBarColors, specSettings.overcap)
-
-						-- Use ColorCurve for stagger bar fill color
-						staggerNode:SetColorCurve(snapshotData.attributes.staggerColor)
-						Bar:PaintCurvedNode(staggerNode, "staggerBar", false, staggerBarColors.border, staggerBarColors.background, nil, stBorderCurve, stBackgroundCurve, TRB.Data.resource)
-
-						-- Update Stagger thresholds on the BarNode (use discrete colors, configurable positions)
-						local staggerThresholds = staggerNode:GetThresholds()
-
-						-- Medium Stagger threshold (configurable position, discrete color)
-						if staggerThresholds[1] then
-							local mediumThreshold = staggerColors.medium and staggerColors.medium.threshold or 0.30
-							local mediumColor = staggerColors.medium and staggerColors.medium.color
-							-- Hide threshold if it meets or exceeds the bar's max scale
-							local showMediumThreshold = specSettings.thresholds.stagger and specSettings.thresholds.stagger.medium and specSettings.thresholds.stagger.medium.enabled and mediumThreshold < maxScale or false
-							Color:SetThresholdColor(staggerThresholds[1], mediumColor, true)
-							Threshold:RepositionThresholdCustomBar("staggerThreshold1", staggerThresholds[1], showMediumThreshold, staggerNode:GetFrame(), mediumThreshold * snapshotData.attributes.healthMax, scaledMaxHealth, staggerWidth, staggerBorder, nil, staggerSettings.fillDirection, thresholdSize, thresholdOverlapBorder)
-						end
-
-						-- Heavy Stagger threshold (configurable position, discrete color)
-						if staggerThresholds[2] then
-							local heavyThreshold = staggerColors.heavy and staggerColors.heavy.threshold or 0.60
-							local heavyColor = staggerColors.heavy and staggerColors.heavy.color
-							-- Hide threshold if it meets or exceeds the bar's max scale
-							local showHeavyThreshold = specSettings.thresholds.stagger and specSettings.thresholds.stagger.heavy and specSettings.thresholds.stagger.heavy.enabled and heavyThreshold < maxScale or false
-							Color:SetThresholdColor(staggerThresholds[2], heavyColor, true)
-							Threshold:RepositionThresholdCustomBar("staggerThreshold2", staggerThresholds[2], showHeavyThreshold, staggerNode:GetFrame(), heavyThreshold * snapshotData.attributes.healthMax, scaledMaxHealth, staggerWidth, staggerBorder, nil, staggerSettings.fillDirection, thresholdSize, thresholdOverlapBorder)
-						end
-
-						-- Extremely Heavy Stagger threshold (configurable position, discrete color)
-						if staggerThresholds[3] then
-							local extremeThreshold = staggerColors.extreme and staggerColors.extreme.threshold or 1.0
-							local extremeColor = staggerColors.extreme and staggerColors.extreme.color
-							-- Hide threshold if it meets or exceeds the bar's max scale
-							local showExtremeThreshold = specSettings.thresholds.stagger and specSettings.thresholds.stagger.extreme and specSettings.thresholds.stagger.extreme.enabled and extremeThreshold < maxScale or false
-							Color:SetThresholdColor(staggerThresholds[3], extremeColor, true)
-							Threshold:RepositionThresholdCustomBar("staggerThreshold3", staggerThresholds[3], showExtremeThreshold, staggerNode:GetFrame(), extremeThreshold * snapshotData.attributes.healthMax, scaledMaxHealth, staggerWidth, staggerBorder, nil, staggerSettings.fillDirection, thresholdSize, thresholdOverlapBorder)
-						end
+---Whether enabled bar text with a brew's time has somewhere to draw: off the Brews bar, or on a node of it while it shows.
+---@param brew TRB.Classes.Mainline.Monk.Brew
+---@return boolean
+local function CanDrawTime(brew)
+	local isShown = not brewmaster.cache.settings.displayBar.brews.neverShow
+	if drawableVars ~= TRB.Data.activeVariables or drawableMap ~= brewMapVersion or drawableShown ~= isShown then
+		drawableVars, drawableMap, drawableShown = TRB.Data.activeVariables, brewMapVersion, isShown
+		wipe(drawableTimes)
+		for _, entry in ipairs(brewmaster.cache.settings.displayText.barText) do
+			local node = brewAnchorNodes[BarText:NormalizeAnchorKey(entry.position.relativeToFrame or "")]
+			if entry.enabled and entry.text and (node == nil or (node and isShown)) then
+				for _, other in pairs(brews) do
+					if string.find(entry.text, other.timeVariable, 1, true) then
+						drawableTimes[other.timeVariable] = true
 					end
 				end
 			end
-
-			if not specSettings.displayBar.brews.neverShow then
-				refreshText = true
-				UpdateBrews(specSettings, specCacheSettings)
-			end
-
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
 		end
+	end
+	return drawableTimes[brew.timeVariable] == true
+end
 
-		-- Threshold line sounds (independent of bar visibility)
-		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
-
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	elseif TRB.Data.character.specId == 2 then
-		local specSettings = classSettings.mistweaver
-		local specCacheSettings = TRB.Data.specCache.monk_mistweaver.settings
-		UpdateSnapshot_Mistweaver()
-
-		if snapshotData.attributes.isTracking then
-			local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-
-			-- Indicators resolve ahead of the primary bar's visibility guard: the health bar and cast bar have
-			-- their own visibility, so they still need coloring when the resource bar is set to Never Show.
-			local sharedColors = specSettings.colors.shared
-			local conditionMap = scratch.conditionMap2
-			wipe(conditionMap)
-			local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.mistweaver, spells, talents)
-			conditionMap.vivaciousVivification = snapshots[spells.vivaciousVivification.id].buff.isActive or snapshots[spells.sereneSurge.id].buff.isActive
-			conditionMap.heartOfTheJadeSerpent = false
-			conditionMap.heartOfTheJadeSerpentReady = false
-			local manaBarColors = scratch.manaBarColors1
-			local barColorMap = scratch.barColorMap2
-			if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
-				wipe(manaBarColors)
-				manaBarColors.bar = specSettings.colors.bar.base
-				manaBarColors.border = specSettings.colors.bar.border.color
-				manaBarColors.background = specSettings.colors.bar.background.color
-				wipe(barColorMap)
-				barColorMap.manaBar = manaBarColors
-				Color:ResolveIndicatorPass(sharedColors, barColorMap)
-			end
-
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resourceModified
-
-				if primaryNode then
-					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					Bar:ClearPrimaryPulse(barGroups)
-					Bar:PaintNode(primaryNode, "manaBar", manaBarColors.bar, manaBarColors.border, manaBarColors.background)
-					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-				end
-			end
-
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
+---Whether a brew that bar text shows the time of is missing a charge.
+---@return boolean
+function brewmaster.HasClassTimers()
+	local activeVars = TRB.Data.activeVariables
+	for _, brew in pairs(brews) do
+		if brew.maxCharges > 0 and (not activeVars or (activeVars[brew.timeVariable] and CanDrawTime(brew))) and GetCharges(brew) < brew.maxCharges then
+			return true
 		end
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
-	elseif TRB.Data.character.specId == 3 then
-		if TRB.Data.character.maxResource2 == nil then
+	end
+	return false
+end
+
+for _, brew in pairs(brews) do
+	brewmaster.validVariables[brew.timeVariable] = function() return GetCharges(brew) < brew.maxCharges end
+	if brew.chargesVariable ~= nil then
+		brewmaster.validVariables[brew.chargesVariable] = function() return GetCharges(brew) > 0 end
+	end
+end
+
+---@param lookup table
+---@param lookupLogic table
+---@param activeVars table?
+local function RefreshBrewLookupData(lookup, lookupLogic, activeVars)
+	for _, brew in pairs(brews) do
+		local timeVariable, chargesVariable = brew.timeVariable, brew.chargesVariable
+		if not activeVars or activeVars[timeVariable] or (chargesVariable ~= nil and activeVars[chargesVariable]) then
+			local charges = GetCharges(brew)
+			local duration = GetRechargeDuration(brew, charges)
+			-- The time is secret in combat, so conditions only learn whether it is running.
+			lookupLogic[timeVariable] = charges < brew.maxCharges and 1 or 0
+			lookup[timeVariable] = duration ~= nil and BarText:DurationTimerPrecision(duration) or BarText:ZeroTimerText()
+			if chargesVariable ~= nil then
+				lookupLogic[chargesVariable], lookup[chargesVariable] = charges, charges
+			end
+		end
+	end
+end
+
+
+-- Stagger
+
+-- Its lines on the Stagger bar, lowest first, by their key in the threshold and color settings.
+local STAGGER_LEVELS = { "medium", "heavy", "extreme" }
+local STAGGER_LINE_KEYS = { "staggerThreshold1", "staggerThreshold2", "staggerThreshold3" }
+
+-- The Stagger bar's color, the text color made from it, and what they were worked out from.
+---@type colorRGBA, string?, number?
+local staggerColor, staggerTextColor, staggerPercent
+---@type LuaColorCurveObject, table?, integer?
+local staggerCurve, staggerCurveSettings, staggerCurveEpoch
+
+---Builds the curve the Stagger bar takes its color from.
+---@param colors table
+---@return LuaColorCurveObject
+local function BuildStaggerCurve(colors)
+	local curve = C_CurveUtil.CreateColorCurve()
+	if colors.type ~= "linear" and colors.type ~= "step" then
+		curve:SetType(Enum.LuaCurveType.Step)
+		curve:AddPoint(0, CreateColor(Color:GetRGBAFromString(colors.low.color, true)))
+		return curve
+	end
+	-- Each level has to start below the next one.
+	local gap = 0.000001
+	local medium = math.min(colors.medium.threshold, colors.heavy.threshold - gap)
+	local low = math.min(colors.low.threshold, medium - gap)
+	local heavy = math.min(colors.heavy.threshold, colors.extreme.threshold - gap)
+	curve:SetType(colors.type == "linear" and Enum.LuaCurveType.Linear or Enum.LuaCurveType.Step)
+	curve:AddPoint(low, CreateColor(Color:GetRGBAFromString(colors.low.color, true)))
+	curve:AddPoint(medium, CreateColor(Color:GetRGBAFromString(colors.medium.color, true)))
+	curve:AddPoint(heavy, CreateColor(Color:GetRGBAFromString(colors.heavy.color, true)))
+	curve:AddPoint(colors.extreme.threshold, CreateColor(Color:GetRGBAFromString(colors.extreme.color, true)))
+	return curve
+end
+
+---Works out the Stagger bar's color again after Stagger or its settings changed.
+local function UpdateStaggerColor()
+	local colors, epoch = brewmaster.cache.settings.colors.bars.stagger, TRB.Data.editEpoch or TRB.Functions.Settings:GetEditEpoch()
+	local percent = TRB.Data.snapshotData.attributes.staggerPercent
+	if staggerCurveSettings ~= colors or staggerCurveEpoch ~= epoch then
+		staggerCurve, staggerCurveSettings, staggerCurveEpoch = BuildStaggerCurve(colors), colors, epoch
+	elseif staggerPercent == percent then
+		return
+	end
+	staggerPercent, staggerColor, staggerTextColor = percent, staggerCurve:Evaluate(percent), nil
+end
+
+---Reads Stagger, which has no event of its own.
+function brewmaster.UpdateClassSnapshot()
+	local attributes = TRB.Data.snapshotData.attributes
+	local stagger = UnitStagger("player")
+	if issecretvalue(stagger) then
+		attributes.stagger = 0
+	else
+		if stagger ~= attributes.stagger then
+			TRB.Data.lookupDirty = true
+		end
+		attributes.stagger, attributes.staggerPercent = stagger, stagger / attributes.healthMax
+	end
+	UpdateStaggerColor()
+end
+
+local recreateResourceThresholds = TRB.Functions.Class.RecreateThresholds
+
+---Makes the lines of the resource bar, and of the Stagger bar, that aren't there yet.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+function TRB.Functions.Class:RecreateThresholds(settings, barGroups)
+	recreateResourceThresholds(self, settings, barGroups)
+	local node = barGroups.stagger ~= nil and barGroups.stagger:GetNode(1)
+	if node and #node:GetThresholds() == 0 then
+		local width, color = settings.thresholds.properties.width, settings.colors.bars.stagger.border.color
+		for _ = 1, #STAGGER_LEVELS do
+			local line = CreateFrame("Frame", nil, node:GetFrame())
+			Threshold:ResetThresholdLineCustomBar(line, width, width, color, width)
+			node:RegisterThreshold(line)
+		end
+	end
+end
+
+---Draws Stagger against the player's maximum health, with a line where each level starts.
+---@param pass TRB.Templates.BarPass
+---@param group TRB.Classes.BarGroup
+function brewmaster.barPainters.stagger(pass, group)
+	local specSettings, node = pass.specSettings, group:GetNode(1) --[[@as TRB.Classes.BarNode]]
+	local barSettings, properties = specSettings.bars.stagger, specSettings.thresholds.properties
+	local healthMax = pass.snapshotData.attributes.healthMax
+	local max = healthMax * barSettings.maxScale
+	node:SetMinMax(0, max)
+	node:SetValue(pass.snapshotData.attributes.stagger)
+
+	local colors = pass.colors.staggerBar
+	local _, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("staggerBar"), colors, specSettings.overcap)
+	node:SetColorCurve(staggerColor)
+	Bar:PaintCurvedNode(node, "staggerBar", false, colors.border, colors.background, nil, borderCurve, backgroundCurve, TRB.Data.resource)
+
+	local lines = node:GetThresholds()
+	for i = 1, #STAGGER_LEVELS do
+		local level, line = STAGGER_LEVELS[i], lines[i]
+		local levelColors = specSettings.colors.bars.stagger[level]
+		local isShown = specSettings.thresholds.stagger[level].enabled and levelColors.threshold < barSettings.maxScale
+		Color:SetThresholdColor(line, levelColors.color, true)
+		Threshold:RepositionThresholdCustomBar(STAGGER_LINE_KEYS[i], line, isShown, node:GetFrame(), levelColors.threshold * healthMax, max,
+			barSettings.width, barSettings.border, nil, barSettings.fillDirection, properties.width, properties.overlapBorder)
+	end
+end
+
+brewmaster.validVariables["$stagger"] = function() return TRB.Data.snapshotData.attributes.stagger > 0 end
+brewmaster.validVariables["$staggerPercent"] = function() return TRB.Data.snapshotData.attributes.staggerPercent > 0 end
+
+---The color of Stagger's text: a Color Indicator's, or else the one its setting asks for.
+---@return string|colorRGBA|nil
+local function GetStaggerTextColor()
+	local indicated = Color:GetResolvedTextColor("stagger", "")
+	if indicated ~= "" then
+		return indicated
+	end
+	local textColors = brewmaster.cache.settings.colors.text.stagger
+	if textColors.mode == "custom" then
+		return textColors.color
+	elseif textColors.mode == "none" then
+		return nil
+	end
+	-- An edit in the options can draw bar text before the first bar update.
+	UpdateStaggerColor()
+	staggerTextColor = staggerTextColor or Color:ConvertColorDecimalToHex(staggerColor:GetRGBA())
+	return staggerTextColor
+end
+
+---@param lookup table
+---@param lookupLogic table
+---@param prevState table
+---@param activeVars table?
+function brewmaster.RefreshClassLookupData(lookup, lookupLogic, prevState, activeVars)
+	if not activeVars or activeVars["$stagger"] or activeVars["$staggerPercent"] then
+		local attributes, color = TRB.Data.snapshotData.attributes, GetStaggerTextColor()
+		local stagger, percent = attributes.stagger, attributes.staggerPercent
+		lookupLogic["$stagger"], lookupLogic["$staggerPercent"] = stagger, percent
+		if lookupChanged(prevState, "$stagger", stagger, color) then
+			local text = TRB.Functions.String:ConvertToAbbreviatedNumber(stagger)
+			lookup["$stagger"] = color ~= nil and Color:WrapText(color, text) or text
+		end
+		if lookupChanged(prevState, "$staggerPercent", percent, color) then
+			local text = string.format("%.1f", percent * 100)
+			lookup["$staggerPercent"] = color ~= nil and Color:WrapText(color, text) or text
+		end
+	end
+	RefreshBrewLookupData(lookup, lookupLogic, activeVars)
+end
+
+
+-- Brewmaster
+
+---Bar text is anchored to the brews' nodes before the first bar update.
+---@param settings table
+function brewmaster.OnBarsBuilding(settings)
+	MapBrews(settings)
+end
+
+---@param spellId integer?
+function brewmaster.OnSpellCastSucceeded(spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
+	if spellId == spells.invokeNiuzao.id then
+		TRB.Data.snapshotData.snapshots[spells.invokeNiuzao.id].buff:InitializeCustom(spells.invokeNiuzao.duration, GetTime())
+		return
+	end
+	for key, brew in pairs(brews) do
+		if spellId == spells[key].id then
+			brew.spent = math.min(brew.spent + 1, brew.maxCharges)
 			return
 		end
-		local specSettings = classSettings.windwalker
-		local specCacheSettings = TRB.Data.specCache.monk_windwalker.settings
-		UpdateSnapshot_Windwalker()
-		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-		local heartOfTheJadeSerpentReady = talents:IsTalentActive(spells.heartOfTheJadeSerpent) and
-			((talents:IsTalentActive(spells.strikeOfTheWindlord) and snapshots[spells.strikeOfTheWindlord.id].cooldown:IsUsable()) or (talents:IsTalentActive(spells.whirlingDragonPunch) and snapshots[spells.whirlingDragonPunch.id].cooldown:IsUsable()))
-		local heartOfTheJadeSerpentActive = snapshots[spells.heartOfTheJadeSerpent.id].buff.isActive
-		local danceOfChiJiActive = snapshotData.attributes.danceOfChiJiActive == true
-		local sharedColors = specSettings.colors.shared
-		local conditionMap = scratch.conditionMap3
-		wipe(conditionMap)
-		local unavailable = Color:GetUnavailableIndicators(scratch.gateState1, indicatorGates.windwalker, spells, talents)
-		conditionMap.heartOfTheJadeSerpentReady = heartOfTheJadeSerpentReady
-		conditionMap.heartOfTheJadeSerpent = heartOfTheJadeSerpentActive
-		conditionMap.danceOfChiJi = danceOfChiJiActive
-		conditionMap.hitCombo = snapshots[spells.hitCombo.id].buff.isActive
-			and snapshots[spells.hitCombo.id].buff.applications >= specSettings.stacks.hitCombo.min
-		-- Overcap's combat gate is its Only In Combat modifier.
-		conditionMap.borderOvercap = true
-		local energyBarColors = scratch.energyBarColors2
-		local chiBarColors = scratch.chiBarColors1
-		local chiBarOverrides = scratch.chiBarOverrides1
-		local barColorMap = scratch.barColorMap3
-		local indicatorTargets = scratch.indicatorTargets1
-		if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, indicatorTargets, unavailable) then
-			wipe(energyBarColors)
-			energyBarColors.bar = specSettings.colors.bar.base
-			energyBarColors.border = specSettings.colors.bar.border.color
-			energyBarColors.background = specSettings.colors.bar.background.color
-			wipe(chiBarColors)
-			chiBarColors.bar = specSettings.colors.comboPoints.base
-			chiBarColors.border = specSettings.colors.comboPoints.border.color
-			chiBarColors.background = specSettings.colors.comboPoints.background.color
-			-- Wiped, not reset to false: the indicator pass only writes true and readers test truthiness.
-			wipe(chiBarOverrides)
-			wipe(barColorMap)
-			barColorMap.energyBar = energyBarColors
-			barColorMap.chiBar = chiBarColors
-
-			wipe(indicatorTargets)
-			indicatorTargets.chiBar = chiBarOverrides
-			Color:ResolveIndicatorPass(sharedColors, barColorMap, indicatorTargets)
-		end
-
-		if snapshotData.attributes.isTracking then
-			if not specSettings.displayBar.primary.neverShow then
-				refreshText = true
-				local currentResource = snapshotData.attributes.resource
-
-				local maxPrimaryBarResourceUnnormalized = TRB.Data.character.maxResourceUnmodified
-				if specCacheSettings.maxResource ~= nil and specCacheSettings.maxResource.enabled == true and specCacheSettings.maxResource.value > 0 then
-					maxPrimaryBarResourceUnnormalized = math.min(specCacheSettings.maxResource.value, maxPrimaryBarResourceUnnormalized)
-				end
-
-				if primaryNode then
-					Bar:SetBarNodePrimaryValue(specCacheSettings, "resource", primaryNode, currentResource)
-					thresholdBar:Set(primaryNode, maxPrimaryBarResourceUnnormalized)
-					thresholdState:Refresh(specCacheSettings)
-					thresholdData:Refresh(talents)
-					Threshold:UpdateSpellThresholds(thresholdBar, thresholdState, thresholdData, TRB.Classes.Mainline.Monk.WindwalkerSpells.thresholdSnowflakes)
-
-					Bar:ClearPrimaryPulse(barGroups)
-					Color:ApplyNodeGradientColors(primaryNode, "energyBar", energyBarColors, Color:GetResolvedGradients("energyBar"), TRB.Data.resource, specSettings.overcap)
-					Bar:UpdateCastingResourceOverlay(primaryNode, snapshotData, specCacheSettings)
-				end
-			end
-			
-			if not specSettings.displayBar.secondary.neverShow then
-				refreshText = true
-				local chi, maxChi = snapshotData.attributes.resource2, TRB.Data.character.maxResource2
-				local chiGroup = barGroups and barGroups.secondary
-				-- Update Chi using BarNodes
-				if chiGroup and not Bar:IsGroupHeld(chiGroup, maxChi, chi) then
-					local fillCurve, borderCurve, backgroundCurve = Color:GetGradientCurves(Color:GetResolvedGradients("chiBar"), chiBarColors, specSettings.overcap)
-					local isFillClaimed = chiBarOverrides.bar or fillCurve ~= nil
-					for x = 1, maxChi do
-						local chiNode = chiGroup:GetNode(x)
-						if chiNode then
-							local cpColor = chiBarColors.bar
-							if chi >= x then
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chiNode, 1, 1)
-								if not isFillClaimed and ((specSettings.comboPoints.sameColor and chi == (maxChi - 1)) or (not specSettings.comboPoints.sameColor and x == (maxChi - 1))) then
-									cpColor = specSettings.colors.comboPoints.penultimate
-								elseif not isFillClaimed and ((specSettings.comboPoints.sameColor and chi == maxChi) or x == maxChi) then
-									cpColor = specSettings.colors.comboPoints.final
-								end
-							else
-								Bar:SetBarNodeValue(specCacheSettings, nodeKeys.comboPoint[x], chiNode, 0, 1)
-							end
-
-							Bar:PaintCurvedNode(chiNode, "chiBar", cpColor, chiBarColors.border, chiBarColors.background, fillCurve, borderCurve, backgroundCurve, TRB.Data.resource)
-						end
-					end
-					Bar:HoldGroup(chiGroup, maxChi, chi)
-				end
-			end
-
-			if not specSettings.displayBar.health.neverShow then
-				refreshText = true
-				Bar:UpdateHealthBar(barGroups, snapshotData, specCacheSettings)
-			end
-			refreshText = Bar:UpdateTotemBars(barGroups, snapshotData, specCacheSettings) or refreshText
-		end
-
-		-- Threshold line sounds (independent of bar visibility)
-		Threshold:UpdateSpellThresholdAudio(specCacheSettings, snapshotData)
-
-		-- Chi and Hit Combo threshold audio cues (independent of bar visibility)
-		TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "chi", snapshotData.attributes.resource2)
-		TRB.Functions.AudioCues:UpdateCounter(specSettings, snapshotData, "hitComboStacks", snapshots[spells.hitCombo.id].buff.applications or 0)
-
-		TRB.Functions.BarText:UpdateResourceBarText(specCacheSettings, refreshText)
 	end
 end
 
-local function SwitchSpec()
-	TRB.Data.prevLookupState = {}
-	TRB.Data.lookupDirty = true
-	Bar:QueueRenderTransition("switchSpec", 0.8)
-	Character:DisableSpellRangeCheckUpdate()
-	TRB.Data.character.specId = TRB.Flavor.GetSpecializationIndex()
-
-	if TRB.Data.character.specId == 1 then
-		specCache.monk_brewmaster.talents:GetTalents()
-		FillSpellData_Brewmaster()
-		Character:LoadFromSpecializationCache(specCache.monk_brewmaster)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Monk.BrewmasterSpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Brewmaster
-		Bar:UpdateSanityCheckValues(specCache.monk_brewmaster.settings)
-
-		local lookup = TRB.Data.lookup or {}
-		lookup["#blackOxBrew"] = spells.blackOxBrew.icon
-		lookup["#celestialBrew"] = spells.celestialBrew.icon
-		lookup["#celestialInfusion"] = spells.celestialInfusion.icon
-		lookup["#fortifyingBrew"] = spells.fortifyingBrew.icon
-		lookup["#niuzao"] = spells.invokeNiuzao.icon
-		lookup["#purifyingBrew"] = spells.purifyingBrew.icon
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		-- Re-enables the range checks disabled above on every run, and fills the snapshots ConstructResourceBar reads.
-		TRB.Functions.Class:EventRegistration()
-
-		if TRB.Data.barConstructedForSpec ~= "monk_brewmaster" then
-			talents = specCache.monk_brewmaster.talents
-			TRB.Data.barConstructedForSpec = "monk_brewmaster"
-			ConstructResourceBar(specCache.monk_brewmaster.settings)
-		end
-	elseif TRB.Data.character.specId == 2 then
-		specCache.monk_mistweaver.talents:GetTalents()
-		FillSpellData_Mistweaver()
-		Character:LoadFromSpecializationCache(specCache.monk_mistweaver)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Mistweaver
-		Bar:UpdateSanityCheckValues(specCache.monk_mistweaver.settings)
-
-		local lookup = TRB.Data.lookup or {}
-		lookup["#hotjs"] = spells.heartOfTheJadeSerpent.icon
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		-- Re-enables the range checks disabled above on every run, and fills the snapshots ConstructResourceBar reads.
-		TRB.Functions.Class:EventRegistration()
-
-		if TRB.Data.barConstructedForSpec ~= "monk_mistweaver" then
-			talents = specCache.monk_mistweaver.talents
-			TRB.Data.barConstructedForSpec = "monk_mistweaver"
-			ConstructResourceBar(specCache.monk_mistweaver.settings)
-		end
-	elseif TRB.Data.character.specId == 3 then
-		specCache.monk_windwalker.talents:GetTalents()
-		FillSpellData_Windwalker()
-		Character:LoadFromSpecializationCache(specCache.monk_windwalker)
-
-		local spellsData = TRB.Data.spellsData --[[@as TRB.Classes.SpellsData]]
-		local spells = spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-		---@type TRB.Classes.TargetData
-		TRB.Data.snapshotData.targetData = TRB.Classes.TargetData:New()
-		local targetData = TRB.Data.snapshotData.targetData
-
-		TRB.Functions.RefreshLookupData = RefreshLookupData_Windwalker
-		Bar:UpdateSanityCheckValues(specCache.monk_windwalker.settings)
-
-		local lookup = TRB.Data.lookup or {}
-		lookup["#blackoutKick"] = spells.blackoutKick.icon
-		lookup["#cracklingJadeLightning"] = spells.cracklingJadeLightning.icon
-		lookup["#cjl"] = spells.cracklingJadeLightning.icon
-		lookup["#danceOfChiJi"] = spells.danceOfChiJi.icon
-		lookup["#detox"] = spells.detox.icon
-		lookup["#disable"] = spells.disable.icon
-		lookup["#expelHarm"] = spells.expelHarm.icon
-		lookup["#fistsOfFury"] = spells.fistsOfFury.icon
-		lookup["#fof"] = spells.fistsOfFury.icon
-		lookup["#hitCombo"] = spells.hitCombo.icon
-		lookup["#hotjs"] = spells.heartOfTheJadeSerpent.icon
-		lookup["#paralysis"] = spells.paralysis.icon
-		lookup["#risingSunKick"] = spells.risingSunKick.icon
-		lookup["#rsk"] = spells.risingSunKick.icon
-		lookup["#spinningCraneKick"] = spells.spinningCraneKick.icon
-		lookup["#sck"] = spells.spinningCraneKick.icon
-		lookup["#strikeOfTheWindlord"] = spells.strikeOfTheWindlord.icon
-		lookup["#tigerPalm"] = spells.tigerPalm.icon
-		lookup["#vivify"] = spells.vivify.icon
-		TRB.Data.lookup = lookup
-		TRB.Data.lookupLogic = {}
-
-		-- Re-enables the range checks disabled above on every run, and fills the snapshots ConstructResourceBar reads.
-		TRB.Functions.Class:EventRegistration()
-
-		if TRB.Data.barConstructedForSpec ~= "monk_windwalker" then
-			talents = specCache.monk_windwalker.talents
-			TRB.Data.barConstructedForSpec = "monk_windwalker"
-			ConstructResourceBar(specCache.monk_windwalker.settings)
-		end
-	else
-		TRB.Data.barConstructedForSpec = nil
-	end
-
-	if TRB.Data.barConstructedForSpec ~= nil then
-		TRB.Functions.Aura:ClearAuraInstanceIds()
-	end
-
-	-- EventRegistration is now called inside each spec block before ConstructResourceBar
-	-- This ensures snapshot data is populated before the bar is rendered
-	if TRB.Data.barConstructedForSpec == nil then
-		TRB.Functions.Class:EventRegistration()
-	end
-
-	C_Timer.After(0, function()
-		C_Timer.After(0.05, function()
-			TRB.Functions.Class:CheckCharacter()
-			if TRB.Data.barConstructedForSpec ~= nil then
-				Character:ResetCaches()
-				-- Reapply bar textures after spec switch to ensure health bar and other bar textures render correctly
-				if TRB.Frames.barGroups then
-					Bar:ApplyBarGroupsAppearance(specCache[TRB.Data.barConstructedForSpec].settings, TRB.Frames.barGroups)
-				end
-				-- Ensure health values are populated so the health bar displays immediately
-				Character:UpdateHealthValues()
-				TRB.Functions.Class:TriggerResourceBarUpdates()
-			end
-		end)
-	end)
-end
-
----Asks an existing install, the first time it plays a Monk, whether to show the Brewmaster Brews bar, then says where
----to change it later.
-local function ShowBrewsBarPrompt()
+---Asks an existing install, the first time it plays a Monk, whether to show the Brews bar, then says where to change it.
+function runtime.OnReady()
 	local checks = TRB.Data.settings.manualUpdateChecks
 	local prompt = checks ~= nil and checks.brewsBarPrompt or nil
 	if type(prompt) ~= "table" or prompt.answered ~= false then
 		return
 	end
 
-	---@param hidden boolean
-	local function Answer(hidden)
+	---@param isHidden boolean
+	local function Answer(isHidden)
 		-- Recorded before SetBrewsBarHidden, whose defaults follow it.
-		prompt.hidden = hidden
-		prompt.answered = true
-		TRB.Functions.Settings:SetBrewsBarHidden(TRB.Data.settings, hidden)
+		prompt.hidden, prompt.answered = isHidden, true
+		TRB.Functions.Settings:SetBrewsBarHidden(TRB.Data.settings, isHidden)
 		TRB.Functions.OptionsUi.Visibility:ApplyVisibilityChangeAllSpecs()
 		StaticPopup_Show("TwintopResourceBar_BrewsBarFollowUp")
 	end
@@ -1945,444 +567,167 @@ local function ShowBrewsBarPrompt()
 	StaticPopup_Show("TwintopResourceBar_BrewsBarPrompt")
 end
 
--- Core runs the shared load sequence (settings load/merge/migrate at ADDON_LOADED, saving at logout,
--- media validation, the deferred first-time setup and spec re-switches); this module only supplies
--- the class-specific pieces.
-TRB.Functions.Bootstrap:RegisterClassModule({
-	classId = 10,
-	specCache = specCache,
-	FillSpecializationCache = FillSpecializationCache,
-	SwitchSpec = SwitchSpec,
-	ConstructResourceBar = ConstructResourceBar,
-	fillSpellData = { FillSpellData_Windwalker, FillSpellData_Mistweaver }, -- Brewmaster fills its spell data inside SwitchSpec
-	OnReady = ShowBrewsBarPrompt,
-})
 
-function TRB.Functions.Class:CheckCharacter()
-	local specId = TRB.Flavor.GetSpecializationIndex()
-	if specId ~= TRB.Data.character.specId then
-		SwitchSpec()
+-- Mistweaver
+
+---@param event trbSpellCastType
+---@param spellId integer?
+function mistweaver.OnSpellCast(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
+	if event == "UNIT_SPELLCAST_CHANNEL_START" and spellId == spells.soothingMist.id then
+		TRB.Data.snapshotData.casting:SnapshotKnownSpell(spells.soothingMist, -spells.soothingMist:GetPrimaryResourceCost(true))
 	end
-	Character:CheckCharacter()
-	TRB.Data.character.className = "monk"
-	TRB.Data.character.maxResource = UnitPowerMax("player", TRB.Data.resource)
-	local maxComboPoints = 0
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	
-	if TRB.Data.character.specId == 1 then
-		TRB.Data.character.specName = "brewmaster"
-		TRB.Data.character.compositeKey = "monk_brewmaster"
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Energy, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Energy, false)
-
-		local maxComboPoints = 1
-		local sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-
-		if sharedSettings ~= nil then
-			if maxComboPoints ~= TRB.Data.character.maxResource2 then
-				TRB.Data.character.maxResource2 = maxComboPoints
-				if barGroups and barGroups.primary then
-					Bar:SetPosition(sharedSettings, barGroups.primary:GetContainerFrame())
-				end
-			end
-
-			if MapBrewNodes(sharedSettings.colors.bars.brews) then
-				if barGroups and barGroups.brews then
-					-- A talent change runs no layout of its own; the layout ends by running this function again.
-					if brewNodeCount > 0 and brewNodeCount ~= barGroups.brews:GetNodeCount() then
-						Bar:ApplyBarGroupsLayout(sharedSettings, barGroups)
-						Bar:ApplyBarGroupsAppearance(sharedSettings, barGroups)
-					end
-					TRB.Functions.BarText:CreateBarTextFrames()
-				end
-				TRB.Functions.BarVisibility:MarkDirty()
-				TRB.Data.lookupDirty = true
-			end
-		end
-	elseif TRB.Data.character.specId == 2 then
-		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
-		TRB.Data.character.specName = "mistweaver"
-		TRB.Data.character.compositeKey = "monk_mistweaver"
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Mana, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Mana, false)
-	elseif TRB.Data.character.specId == 3 then
-		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
-		TRB.Data.character.maxResource = UnitPowerMax("player", Enum.PowerType.Energy, true)
-		TRB.Data.character.maxResourceUnmodified = UnitPowerMax("player", Enum.PowerType.Energy, false)
-		TRB.Data.character.specName = "windwalker"
-		TRB.Data.character.compositeKey = "monk_windwalker"
-		maxComboPoints = UnitPowerMax("player", Enum.PowerType.Chi)
-		local sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-	
-		if sharedSettings ~= nil then
-			if maxComboPoints ~= TRB.Data.character.maxResource2 then
-				TRB.Data.character.maxResource2 = maxComboPoints
-				if barGroups and barGroups.primary then
-					Bar:SetPosition(sharedSettings, barGroups.primary:GetContainerFrame())
-				end
-				-- Rebuild secondary bar layout when chi count changes
-				if barGroups and barGroups.secondary then
-					-- Clear cached node count so ApplyBarGroupsLayout uses the new maxResource2
-					barGroups.secondary.lastRebuildNodeCount = nil
-					
-					barGroups.secondary:SetMaxNodes(maxComboPoints)
-					Bar:ApplySecondaryBarGroupLayout(sharedSettings, barGroups, maxComboPoints)
-					-- Apply textures and colors to any newly created nodes
-					for i = 1, maxComboPoints do
-						local node = barGroups.secondary:GetNode(i)
-						if node then
-							node:SetTextures(
-								sharedSettings.textures.comboPointsBar,
-								sharedSettings.textures.comboPointsBorder,
-								sharedSettings.textures.comboPointsBackground
-							)
-							node:SetMinMax(0, 1)
-							node:SetBorderColor(sharedSettings.colors.comboPoints.border.color)
-							node:SetBackgroundColorFromString(sharedSettings.colors.comboPoints.background.color)
-							TRB.Functions.Color:ApplyFillColor(node, sharedSettings.colors.comboPoints.base)
-							node:SetFrameLevel(TRB.Functions.Bar:GetBarFrameLevel("secondary"))
-						end
-					end
-				end
-			end
-		end
-	end	
 end
 
-function TRB.Functions.Class:EventRegistration()
-	if TRB.Data.character.specId == 1 and TRB.Data.settings.core.enabled.monk.brewmaster then
-		TRB.Functions.Class:DisableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Energy
-		TRB.Data.resourceFactor = 1
-		TRB.Data.resource2 = "CUSTOM"
-		TRB.Data.resource2Factor = 1
-	elseif TRB.Data.character.specId == 2 and TRB.Data.settings.core.enabled.monk.mistweaver then
-		TRB.Functions.Class:DisableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Mana
-		TRB.Data.resourceFactor = 1
-	elseif TRB.Data.character.specId == 3 and TRB.Data.settings.core.enabled.monk.windwalker then
-		TRB.Functions.Class:EnableEvents()
-		TRB.Data.specSupported = true
-		TRB.Data.resource = Enum.PowerType.Energy
-		TRB.Data.resourceFactor = 1
-		TRB.Data.resource2 = Enum.PowerType.Chi
-		TRB.Data.resource2Factor = 1
-	else
-		TRB.Data.specSupported = false
-		TRB.Functions.Class:DisableEvents()
+---Starts or ends the buffs that make Vivify and Sheilun's Gift better.
+---@param spellId integer?
+function mistweaver.OnSpellCastSucceeded(spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
+	local snapshots, talents = TRB.Data.snapshotData.snapshots, runtime.talents --[[@as TRB.Classes.Talents]]
+	local vivaciousVivification, sereneSurge = spells.vivaciousVivification, spells.sereneSurge
+	if (spellId == spells.risingSunKick.id or spellId == spells.rushingWindKick.id) and talents:IsTalentActive(vivaciousVivification) then
+		snapshots[vivaciousVivification.id].buff:InitializeCustom(vivaciousVivification.duration, GetTime())
+	elseif spellId == spells.envelopingMist.id and talents:IsTalentActive(sereneSurge) then
+		snapshots[sereneSurge.id].buff:InitializeCustom(sereneSurge.duration, GetTime())
+	elseif spellId == spells.vivify.id or spellId == spells.sheilunsGift.id then
+		snapshots[vivaciousVivification.id].buff:Reset()
+		snapshots[sereneSurge.id].buff:Reset()
 	end
-
-	Character:EventRegistration()
 end
 
-function TRB.Functions.Class:HideResourceBar(force)
-	if not TRB.Functions.BarVisibility:NeedsFullPass(force) then
-		return
-	end
+---@param currentTime number
+function mistweaver.UpdateClassSnapshot(currentTime)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
+	local snapshots = TRB.Data.snapshotData.snapshots
+	snapshots[spells.vivaciousVivification.id].buff:GetRemainingTime(currentTime)
+	snapshots[spells.sereneSurge.id].buff:GetRemainingTime(currentTime)
+end
 
-	---@type TRB.Classes.SnapshotData
-	local snapshotData = TRB.Data.snapshotData or TRB.Classes.SnapshotData:New()
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
+---@param pass TRB.Templates.BarPass
+function mistweaver.UpdateClassConditions(pass)
+	local spells = pass.spells --[[@as TRB.Classes.Mainline.Monk.MistweaverSpells]]
+	pass.conditions.vivaciousVivification = pass.snapshots[spells.vivaciousVivification.id].buff.isActive or pass.snapshots[spells.sereneSurge.id].buff.isActive
+end
 
-	if TRB.Data.character.specId == 1 or TRB.Data.character.specId == 2 or TRB.Data.character.specId == 3 then
-		local sharedSettings
-		if TRB.Data.specCache[TRB.Data.character.compositeKey] ~= nil then
-			sharedSettings = TRB.Data.specCache[TRB.Data.character.compositeKey].settings
-		end
 
-		-- Brewmaster (1) uses the stagger and brews bars; Windwalker (3) uses the secondary (Chi) bar
-		local hasStagger = TRB.Data.character.specId == 1
-		local hasChi = TRB.Data.character.specId == 3
-		local brewCount = hasStagger and brewNodeCount or 0
+-- Windwalker
 
-		local entries = TRB.Functions.BarVisibility:BeginEntries()
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.primary, sharedSettings and sharedSettings.displayBar.primary, true, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.stagger, sharedSettings and sharedSettings.displayBar.stagger, hasStagger, 1, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.brews, sharedSettings and sharedSettings.displayBar.brews, brewCount > 0, brewCount, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.secondary, sharedSettings and sharedSettings.displayBar.secondary, hasChi, TRB.Data.character.maxResource2, nil)
-		TRB.Functions.BarVisibility:AddEntry(entries, barGroups and barGroups.health, sharedSettings and sharedSettings.displayBar.health, true, 1, nil)
-		TRB.Functions.BarVisibility:AppendTotemEntries(entries, barGroups, sharedSettings)
-
-		if sharedSettings ~= nil then
-			local context = TRB.Functions.BarVisibility:GetGameStateContext(force)
-			TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, sharedSettings)
+---Applies a Combo Strike to Hit Combo: repeating the last one drops it, and anything else adds a stack.
+---@param spells TRB.Classes.Mainline.Monk.WindwalkerSpells
+---@param spellId integer
+local function TriggerComboStrike(spells, spellId)
+	local snapshotData, currentTime = TRB.Data.snapshotData, GetTime()
+	if runtime.talents:IsTalentActive(spells.hitCombo) then
+		local hitCombo = snapshotData.snapshots[spells.hitCombo.id].buff
+		if spellId == snapshotData.attributes.lastComboStrike then
+			hitCombo:Reset()
 		else
-			TRB.Functions.BarVisibility:HideAllEntries(entries, snapshotData, nil)
+			hitCombo:GetRemainingTime(currentTime)
+			local stacks = math.min((hitCombo.isActive and hitCombo.applications or 0) + 1, spells.hitCombo.maxStacks)
+			-- InitializeCustom, not AddStack, so the snapshot stays isCustom and aura refreshes leave it alone.
+			hitCombo:InitializeCustom(spells.hitCombo.duration, currentTime, true, stacks)
 		end
+	end
+	snapshotData.attributes.lastComboStrike = spellId
+end
+
+---Starts a cooldown the client keeps secret, and Heart of the Jade Serpent, which the same cast grants.
+---@param spells TRB.Classes.Mainline.Monk.WindwalkerSpells
+---@param spell TRB.Classes.SpellBase
+local function StartCooldown(spells, spell)
+	local snapshotData, talents, currentTime = TRB.Data.snapshotData, runtime.talents, GetTime()
+	local cooldown = spell.cooldown
+	if talents:IsTalentActive(spells.communionWithWind) then
+		cooldown = cooldown + spells.communionWithWind.attributes.cooldownMod
+	end
+	-- Haste shortens it as much as it does the GCD.
+	cooldown = cooldown * ((snapshotData.attributes.gcdDuration or 1.5) / 1.5)
+	snapshotData.snapshots[spell.id].cooldown:InitializeCustom(cooldown, currentTime)
+	if talents:IsTalentActive(spells.heartOfTheJadeSerpent) then
+		-- A new application adds its length to one already running.
+		snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.heartOfTheJadeSerpent.duration, currentTime)
+	end
+end
+
+---@param spellId integer?
+function windwalker.OnSpellCastSucceeded(spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
+	if spells.hitCombo.attributes.comboStrikeIds[spellId] then
+		TriggerComboStrike(spells, spellId)
+		-- Zenith's automatic stomp is a second Combo Strike that fires no cast event of its own.
+		if spellId == spells.zenith.id and runtime.talents:IsTalentActive(spells.zenithStomp) then
+			TriggerComboStrike(spells, spells.zenithStomp.id)
+		end
+	end
+	if spellId == spells.strikeOfTheWindlord.id then
+		StartCooldown(spells, spells.strikeOfTheWindlord)
+	elseif spellId == spells.whirlingDragonPunch.id then
+		StartCooldown(spells, spells.whirlingDragonPunch)
+	-- Yu'lon's Avatar: Zenith brings a shorter Heart of the Jade Serpent of its own.
+	elseif spellId == spells.zenith.id and runtime.talents:IsTalentActive(spells.heartOfTheJadeSerpent) and runtime.talents:IsTalentActive(spells.yulonsAvatar) then
+		TRB.Data.snapshotData.snapshots[spells.heartOfTheJadeSerpent.id].buff:AddTimeOrInitializeCustom(spells.yulonsAvatar.attributes.heartOfTheJadeSerpentDuration, GetTime())
+	end
+end
+
+windwalker.events = { "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "ENCOUNTER_START", "CHALLENGE_MODE_START" }
+
+---@param event string
+---@param spellId integer
+function windwalker.OnEvent(event, spellId)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	if event == "ENCOUNTER_START" or event == "CHALLENGE_MODE_START" then
+		-- Hit Combo is removed when a raid encounter or a Mythic+ key starts; dungeon bosses keep it.
+		if event == "CHALLENGE_MODE_START" or TRB.Data.character.instanceType == "raid" then
+			snapshotData.snapshots[spells.hitCombo.id].buff:Reset()
+		end
+	elseif spellId ~= spells.danceOfChiJi.id then
+		return
+	elseif event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+		if not snapshotData.attributes.danceOfChiJiActive then
+			AudioCues:FireOnEvent(TRB.Data.settings.monk.windwalker, snapshotData, "danceOfChiJi")
+		end
+		-- An attribute rather than a buff: the proc has no aura, so the next aura refresh would end one.
+		snapshotData.attributes.danceOfChiJiActive = true
 	else
-		TRB.Functions.BarVisibility:HideAllBarGroups(snapshotData)
+		snapshotData.attributes.danceOfChiJiActive = false
+		AudioCues:ResetLatch(snapshotData, "danceOfChiJi")
 	end
 end
 
 function TRB.Functions.Class:ResetProcsOnDeath()
-	local snapshotData = TRB.Data.snapshotData
-	if snapshotData and snapshotData.attributes then
-		snapshotData.attributes.danceOfChiJiActive = false
-		snapshotData.attributes.lastComboStrike = nil
-	end
+	local attributes = TRB.Data.snapshotData.attributes
+	attributes.danceOfChiJiActive, attributes.lastComboStrike = false, nil
 end
 
-local specValidVars
-do
-	local castingFn = function()
-		local c = TRB.Data.snapshotData.casting
-		return c.resourceRaw ~= nil and c.resourceRaw ~= 0
-	end
-	local healthVars = {
-		["$health"] = true, ["$healthMax"] = true, ["$healthPercent"] = true,
-		["$absorb"] = true, ["$incomingHeal"] = true, ["$healAbsorb"] = true,
-	}
-	-- Brewmaster
-	local brewmaster = {
-		["$resource"] = false, ["$energy"] = false,
-		["$resourceMax"] = true, ["$energyMax"] = true,
-		["$casting"] = castingFn,
-		["$stagger"] = function()
-			local s = TRB.Data.snapshotData.attributes.stagger
-			return s ~= nil and s > 0
-		end,
-		["$staggerPercent"] = function()
-			local s = TRB.Data.snapshotData.attributes.staggerPercent
-			return s ~= nil and s > 0
-		end,
-		["$niuzaoTime"] = function()
-			local spells = TRB.Data.spellsData.spells
-			return TRB.Data.snapshotData.snapshots[spells.invokeNiuzao.id].buff.isActive
-		end,
-	}
-	-- Brews: a time while a charge is missing, a count while a charge is ready.
-	for _, brew in pairs(brewNodes) do
-		local chargesFn = function()
-			if brew.maxCharges == 0 then
-				return 0
-			end
-			local spells = TRB.Data.spellsData.spells
-			return GetBrewCharges(brew, TRB.Data.snapshotData.snapshots[spells[brew.spellKey].id].cooldown)
-		end
-		brewmaster[brew.timeVariable] = function()
-			return chargesFn() < brew.maxCharges
-		end
-		if brew.chargesVariable ~= nil then
-			brewmaster[brew.chargesVariable] = function()
-				return chargesFn() > 0
-			end
-		end
-	end
-	for k, v in pairs(healthVars) do brewmaster[k] = v end
-	-- Mistweaver
-	local mistweaver = {
-		["$resource"] = false, ["$mana"] = false,
-		["$resourceMax"] = true, ["$manaMax"] = true,
-		["$resourcePercent"] = false, ["$manaPercent"] = false,
-		["$casting"] = castingFn,
-	}
-	for k, v in pairs(healthVars) do mistweaver[k] = v end
-	-- Windwalker
-	local hitComboFn = function()
-		local spells = TRB.Data.spellsData.spells
-		return TRB.Data.snapshotData.snapshots[spells.hitCombo.id].buff.isActive
-	end
-	local windwalker = {
-		["$casting"] = castingFn,
-		["$resource"] = false, ["$energy"] = false,
-		["$resourceMax"] = true, ["$energyMax"] = true,
-		["$comboPoints"] = true, ["$chi"] = true,
-		["$comboPointsMax"] = true, ["$chiMax"] = true,
-		["$hitComboStacks"] = hitComboFn, ["$hitComboTime"] = hitComboFn,
-	}
-	for k, v in pairs(healthVars) do windwalker[k] = v end
-
-	specValidVars = { [1] = brewmaster, [2] = mistweaver, [3] = windwalker }
+---@param currentTime number
+function windwalker.UpdateClassSnapshot(currentTime)
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
+	local snapshots = TRB.Data.snapshotData.snapshots
+	snapshots[spells.whirlingDragonPunch.id].cooldown:GetRemainingTime(currentTime)
+	snapshots[spells.strikeOfTheWindlord.id].cooldown:GetRemainingTime(currentTime)
+	snapshots[spells.heartOfTheJadeSerpent.id].buff:GetRemainingTime(currentTime)
+	snapshots[spells.hitCombo.id].buff:GetRemainingTime(currentTime)
 end
 
-function TRB.Functions.Class:IsValidVariableForSpec(var)
-	local valid = TRB.Functions.BarText:IsValidVariableBase(var)
-	if valid then return valid end
-
-	local specVars = specValidVars[TRB.Data.character.specId]
-	if not specVars then return false end
-
-	local entry = specVars[var]
-	if entry == true then return true end
-	if not entry then return false end
-	return entry() or false
-end
-
----Gets the Frame for the requested bar text variable, if the frame is currently enabled, and if it is visible.
----@param relativeToFrame string
----@return Frame? # Relative to Frame
----@return boolean # Is Enabled?
----@return boolean # Is Visible?
-function TRB.Functions.Class:GetBarTextFrame(relativeToFrame)
-	local barGroups = TRB.Frames.barGroups --[[@as { [string]: TRB.Classes.BarGroup }]]
-	if not (barGroups and barGroups.primary) then
-		return nil, true, false
-	end
-
-	local normalizedRelativeFrame = TRB.Functions.BarText:NormalizeAnchorKey(relativeToFrame or "")
-	if normalizedRelativeFrame == "Resource" or normalizedRelativeFrame == "ResourceBar" then
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode then
-			local isVisible = barGroups.primary.isVisible and primaryNode.isVisible
-			return primaryNode:GetFrame(), true, isVisible
-		end
-		return nil, true, false
-	elseif normalizedRelativeFrame == "HealthBar" then
-		if barGroups and barGroups.health then
-			local healthNode = barGroups.health:GetNode(1)
-			if healthNode then
-				local isVisible = barGroups.health.isVisible and healthNode.isVisible
-				return healthNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, true, false
-	elseif normalizedRelativeFrame == "StaggerBar" then
-		-- Brewmaster Stagger bar
-		if barGroups and barGroups.stagger then
-			local staggerNode = barGroups.stagger:GetNode(1)
-			if staggerNode then
-				local isVisible = barGroups.stagger.isVisible and staggerNode.isVisible
-				return staggerNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, true, false
-	elseif brewFrames[normalizedRelativeFrame] then
-		-- Brewmaster Brews bar; a brew that isn't on the bar has no node
-		local nodeIndex = brewFrameNodes[normalizedRelativeFrame]
-		if nodeIndex ~= nil and barGroups.brews then
-			local brewNode = barGroups.brews:GetNode(nodeIndex)
-			if brewNode then
-				local isVisible = barGroups.brews.isVisible and brewNode.isVisible
-				return brewNode:GetFrame(), true, isVisible
-			end
-		end
-		return nil, false, false
-	end
-
-	-- Handle secondary resources (Chi for Windwalker, also supports Stagger for Brewmaster via ComboPoint1)
-	local comboPointPrefix = "ComboPoint"
-	if string.sub(normalizedRelativeFrame, 1, string.len(comboPointPrefix)) == comboPointPrefix then
-		local comboPoint = tonumber(string.sub(normalizedRelativeFrame, string.len(comboPointPrefix) + 1))
-		if comboPoint then
-			-- For Brewmaster, ComboPoint1 refers to the Stagger bar
-			if TRB.Data.character.specId == 1 and barGroups.stagger then
-				local staggerNode = barGroups.stagger:GetNode(comboPoint)
-				if staggerNode then
-					local isVisible = barGroups.stagger.isVisible and staggerNode.isVisible
-					return staggerNode:GetFrame(), true, isVisible
-				end
-			-- For Windwalker, ComboPointN refers to Chi
-			elseif barGroups.secondary then
-				local cpNode = barGroups.secondary:GetNode(comboPoint)
-				if cpNode then
-					local isVisible = barGroups.secondary.isVisible and cpNode.isVisible
-					return cpNode:GetFrame(), true, isVisible
-				end
-			end
-		end
-		return nil, true, false
-	end
-
-	return nil, true, false
-end
-
----Recreates thresholds when re-enabling a previously disabled spec
----Monk override: handles primary bar + Brewmaster stagger bar thresholds
----@param settings TRB.Classes.Settings.SpecializationSettingsBase
----@param barGroups table<string, TRB.Classes.BarGroup>
-function TRB.Functions.Class:RecreateThresholds(settings, barGroups)
-	-- Primary bar thresholds
-	if barGroups.primary then
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode then
-			local existingThresholds = primaryNode:GetThresholds()
-			local thresholdSpells = TRB.Data.cache.thresholdSpells
-			if thresholdSpells and #thresholdSpells > 0 and (not existingThresholds or #existingThresholds ~= #thresholdSpells) then
-				primaryNode:ClearThresholds()
-				for _ = 1, #thresholdSpells do
-					local thresholdFrame = CreateFrame("Frame", nil, primaryNode:GetFrame())
-					Threshold:ResetThresholdLine(thresholdFrame, settings, true)
-					primaryNode:RegisterThreshold(thresholdFrame)
-				end
-			end
-		end
-	end
-
-	-- Brewmaster: Stagger bar thresholds (Medium, Heavy, Extreme)
-	if TRB.Data.character.specId == 1 and barGroups.stagger then
-		local staggerNode = barGroups.stagger:GetNode(1)
-		if staggerNode then
-			local existingThresholds = staggerNode:GetThresholds()
-			if not existingThresholds or #existingThresholds ~= 3 then
-				staggerNode:ClearThresholds()
-				local staggerSettings = settings.bars and settings.bars["stagger"]
-				local staggerColors = settings.colors and settings.colors.bars and settings.colors.bars.stagger
-				local thresholdSize = settings.thresholds and settings.thresholds.properties and settings.thresholds.properties.width or 2
-				local isVerticalStagger = Bar:IsVerticalFill(staggerSettings and staggerSettings.fillDirection)
-				local staggerFrame = staggerNode:GetFrame()
-				local thresholdWidth = isVerticalStagger and (staggerFrame and staggerFrame:GetWidth() or (staggerSettings and staggerSettings.width) or 30) or thresholdSize
-				local thresholdHeight = isVerticalStagger and thresholdSize or (staggerFrame and staggerFrame:GetHeight() or (staggerSettings and staggerSettings.height) or 24)
-				local borderColor = staggerColors and staggerColors.border and staggerColors.border.color
-				
-				for _ = 1, 3 do
-					local thresholdFrame = CreateFrame("Frame", nil, staggerNode:GetFrame())
-					Threshold:ResetThresholdLineCustomBar(thresholdFrame, thresholdWidth, thresholdHeight, borderColor, thresholdSize)
-					staggerNode:RegisterThreshold(thresholdFrame)
-				end
-			end
-		end
-	end
-end
-
----Returns true while a timer variable is counting: Invoke Niuzao or a brew in bar text (Brewmaster), or
----Hit Combo (Windwalker). Mistweaver has no timer variables.
+---@param pass TRB.Templates.BarPass
+---@param spell TRB.Classes.SpellBase
 ---@return boolean
-function TRB.Functions.Class:HasActiveTimers()
-	if TRB.Data.character.specId == 1 then -- Brewmaster
-		local snapshotData = TRB.Data.snapshotData
-		local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-		if snapshotData and spells and spells.invokeNiuzao then
-			local snapshot = snapshotData.snapshots[spells.invokeNiuzao.id]
-			if snapshot and snapshot.buff and snapshot.buff.isActive then
-				return true
-			end
-
-			local activeVars = TRB.Data.activeVariables
-			for _, brew in pairs(brewNodes) do
-				if brew.maxCharges > 0 and (not activeVars or (activeVars[brew.timeVariable] and CanBrewTimeTextDraw(brew)))
-					and GetBrewCharges(brew, snapshotData.snapshots[spells[brew.spellKey].id].cooldown) < brew.maxCharges then
-					return true
-				end
-			end
-		end
-	elseif TRB.Data.character.specId == 3 then -- Windwalker
-		local snapshotData = TRB.Data.snapshotData
-		local spells = TRB.Data.spellsData and TRB.Data.spellsData.spells
-		if snapshotData and spells and spells.hitCombo then
-			local snapshot = snapshotData.snapshots[spells.hitCombo.id]
-			if snapshot and snapshot.buff and snapshot.buff.isActive then
-				return true
-			end
-		end
-	end
-	return false
+local function IsReady(pass, spell)
+	return runtime.talents:IsTalentActive(spell) and pass.snapshots[spell.id].cooldown:IsUsable()
 end
 
-function TRB.Functions.Class:TriggerResourceBarUpdates()
-	if Bar:IsRenderTransitionActive() then
-		Bar:HideResourceBar(true)
-		return
-	end
+---@param pass TRB.Templates.BarPass
+function windwalker.UpdateClassConditions(pass)
+	local spells, conditions = pass.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]], pass.conditions
+	local hitCombo = pass.snapshots[spells.hitCombo.id].buff
+	conditions.heartOfTheJadeSerpentReady = IsReady(pass, spells.strikeOfTheWindlord) or IsReady(pass, spells.whirlingDragonPunch)
+	conditions.danceOfChiJi = pass.snapshotData.attributes.danceOfChiJiActive == true
+	conditions.hitCombo = hitCombo.isActive and hitCombo.applications >= pass.specSettings.stacks.hitCombo.min
+end
 
-	if not TRB.Data.specSupported or talents == nil then
-		return
-	end
-	if TRB.Data.character.specId ~= 1 and TRB.Data.character.specId ~= 2 and TRB.Data.character.specId ~= 3 then
-		Bar:HideResourceBar(true)
-		return
-	end
-
-	UpdateResourceBar()
+---@param pass TRB.Templates.BarPass
+function windwalker.UpdateClassAudio(pass)
+	local spells = pass.spells --[[@as TRB.Classes.Mainline.Monk.WindwalkerSpells]]
+	AudioCues:UpdateCounter(pass.specSettings, pass.snapshotData, "hitComboStacks", pass.snapshots[spells.hitCombo.id].buff.applications or 0)
 end

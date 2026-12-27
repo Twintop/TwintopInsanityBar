@@ -6,4 +6,4 @@ end
 -- Warlock runtime (The Burning Crusade Classic). The runtime template installs the resource, health,
 -- combo point, bar text and spec-switching behavior for the archetypes declared in Classes\WarlockClasses.lua;
 -- ability tracking specific to this class is layered on top of the returned runtime table.
-local runtime = TRB.TBC.Templates.Runtime:Install("warlock")
+local runtime = TRB.Templates.Runtime:Install("warlock")

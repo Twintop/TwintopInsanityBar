@@ -89,13 +89,12 @@ function hooks.afterEvents(ctx)
 		return false
 	end
 
-	local flavorTable = ({ forever = TRB.Forever, classic = TRB.Classic, tbc = TRB.TBC })[TRB.Flavor.id]
-	if flavorTable == nil or ctx.classId ~= 4 then
+	if TRB.Flavor.id == "mainline" or ctx.classId ~= 4 then
 		check("only a Forever, Classic, or TBC Rogue offers Slice and Dice bar text", not Offers("$sliceAndDiceTime"))
 		return errors
 	end
 
-	local runtime = flavorTable.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local Class = TRB.Functions.Class
 	local snapshot = TRB.Data.snapshotData.snapshots[SLICE_AND_DICE_RANK_1]
 	local buff = snapshot ~= nil and snapshot.buff or nil
@@ -172,8 +171,9 @@ function hooks.afterEvents(ctx)
 	local ending, active = shared.indicatorColors.sliceAndDiceEnd, shared.indicatorColors.sliceAndDice
 	local function FillOnly(indicator)
 		local targets = indicator ~= nil and indicator.targets or {}
+		local comboPoints = targets.comboPointsBar or {}
 		return targets.resourceBar ~= nil and targets.resourceBar.bar == true and targets.resourceBar.border ~= true
-			and targets.resourceBar.background ~= true and targets.comboPointsBar == nil
+			and targets.resourceBar.background ~= true and not (comboPoints.bar or comboPoints.border or comboPoints.background)
 	end
 	check("Stealth, Active, and Ending lead the list in that order", stealthAt == 1 and activeAt == 2 and endingAt == 3)
 	check("both color the Energy bar's fill by default", FillOnly(ending) and FillOnly(active)

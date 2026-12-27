@@ -1,7 +1,7 @@
 local _, TRB = ...
+local L = TRB.Localization
 
-TRB.Classes = TRB.Classes or {}
-TRB.Classes.Mainline.Warrior = TRB.Classes.Mainline.Warrior or {}
+-- Warrior (Mainline): Rage, with Whirlwind's charges and an Enrage bar for Fury and the defensive buffs' bars for Protection.
 
 ---@class TRB.Classes.Mainline.Warrior.WarriorBaseSpells : TRB.Classes.SpecializationSpellsBase
 ---@field public executeMinimum TRB.Classes.SpellThreshold -- Implemented by specializations
@@ -9,17 +9,11 @@ TRB.Classes.Mainline.Warrior = TRB.Classes.Mainline.Warrior or {}
 ---@field public hamstring TRB.Classes.SpellThreshold
 ---@field public impendingVictory TRB.Classes.SpellThreshold
 ---@field public shieldBlock TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Warrior.WarriorBaseSpells = setmetatable({}, {__index = TRB.Classes.SpecializationSpellsBase})
-TRB.Classes.Mainline.Warrior.WarriorBaseSpells.__index = TRB.Classes.Mainline.Warrior.WarriorBaseSpells
 
----Creates a new WarriorBaseSpells
----@return TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-function TRB.Classes.Mainline.Warrior.WarriorBaseSpells:New()
-    ---@type TRB.Classes.SpecializationSpellsBase
-    local base = TRB.Classes.SpecializationSpellsBase
-    self = setmetatable(base:New(), TRB.Classes.Mainline.Warrior.WarriorBaseSpells) --[[@as TRB.Classes.Mainline.Warrior.WarriorBaseSpells]]
-	
-	self.hamstring = TRB.Classes.SpellThreshold:New({
+---Adds the abilities every Warrior spec has to a new spell set.
+---@param spells TRB.Classes.Mainline.Warrior.WarriorBaseSpells
+local function FillWarriorBaseSpells(spells)
+	spells.hamstring = TRB.Classes.SpellThreshold:New({
 		id = 1715,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "hamstring",
@@ -27,7 +21,7 @@ function TRB.Classes.Mainline.Warrior.WarriorBaseSpells:New()
 		isTalent = false,
 		baseline = true
 	})
-	self.impendingVictory = TRB.Classes.SpellThreshold:New({
+	spells.impendingVictory = TRB.Classes.SpellThreshold:New({
 		id = 202168,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "impendingVictory",
@@ -35,7 +29,7 @@ function TRB.Classes.Mainline.Warrior.WarriorBaseSpells:New()
 		isTalent = true,
 		hasCooldown = true
 	})
-	self.shieldBlock = TRB.Classes.SpellThreshold:New({
+	spells.shieldBlock = TRB.Classes.SpellThreshold:New({
 		id = 2565,
 		castId = 2565,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -48,8 +42,6 @@ function TRB.Classes.Mainline.Warrior.WarriorBaseSpells:New()
 		rangeCheck = false,
 		duration = 6
 	})
-
-    return self
 end
 
 ---@class TRB.Classes.Mainline.Warrior.ArmsSpells : TRB.Classes.Mainline.Warrior.WarriorBaseSpells
@@ -61,15 +53,14 @@ end
 ---@field public mortalStrike TRB.Classes.SpellThreshold
 ---@field public rend TRB.Classes.SpellThreshold
 ---@field public cleave TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Warrior.ArmsSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Warrior.WarriorBaseSpells})
-TRB.Classes.Mainline.Warrior.ArmsSpells.__index = TRB.Classes.Mainline.Warrior.ArmsSpells
 
-function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
-	---@type TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	local base = TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Warrior.ArmsSpells) --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells]]
+---Adds the Arms abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Warrior.ArmsSpells
+local function FillArmsSpells(spells)
+	FillWarriorBaseSpells(spells)
+
 	--Warrior Class Baseline Abilities
-	self.executeMinimum = TRB.Classes.SpellThreshold:New({
+	spells.executeMinimum = TRB.Classes.SpellThreshold:New({
 		id = 163201,
 		healthMinimum = 0.2,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -81,7 +72,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		hasCooldown = true,
 		isSnowflake = true
 	})
-	self.executeMaximum = TRB.Classes.SpellThreshold:New({
+	spells.executeMaximum = TRB.Classes.SpellThreshold:New({
 		id = 163201,
 		healthMinimum = 0.2,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -94,7 +85,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		isSnowflake = true,
 		canHaveAudioCue = false
 	})
-	self.slam = TRB.Classes.SpellThreshold:New({
+	spells.slam = TRB.Classes.SpellThreshold:New({
 		id = 1464,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "slam",
@@ -103,7 +94,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		baseline = true,
 		hasCooldown = false
 	})
-	self.whirlwind = TRB.Classes.SpellThreshold:New({
+	spells.whirlwind = TRB.Classes.SpellThreshold:New({
 		id = 1680,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "whirlwind",
@@ -117,7 +108,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 	-- Arms Baseline Abilities
 
 	-- Warrior Class Talents
-	self.impendingVictory = TRB.Classes.SpellThreshold:New({
+	spells.impendingVictory = TRB.Classes.SpellThreshold:New({
 		id = 202168,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "impendingVictory",
@@ -125,7 +116,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		isTalent = true,
 		hasCooldown = true
 	})
-	self.thunderClap = TRB.Classes.SpellThreshold:New({
+	spells.thunderClap = TRB.Classes.SpellThreshold:New({
 		id = 6343,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "thunderClap",
@@ -136,7 +127,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 	})
 
 	--Arms Talent abilities
-	self.mortalStrike = TRB.Classes.SpellThreshold:New({
+	spells.mortalStrike = TRB.Classes.SpellThreshold:New({
 		id = 12294,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "mortalStrike",
@@ -144,11 +135,11 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		isTalent = true,
 		hasCooldown = true
 	})
-	self.improvedExecute = TRB.Classes.SpellBase:New({
+	spells.improvedExecute = TRB.Classes.SpellBase:New({
 		id = 316405,
 		isTalent = true
 	})
-	self.rend = TRB.Classes.SpellThreshold:New({
+	spells.rend = TRB.Classes.SpellThreshold:New({
 		id = 772,
 		debuffId = 388539,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -159,7 +150,7 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		baseDuration = 15,
 		pandemic = true
 	})
-	self.cleave = TRB.Classes.SpellThreshold:New({
+	spells.cleave = TRB.Classes.SpellThreshold:New({
 		id = 845,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "cleave",
@@ -169,41 +160,11 @@ function TRB.Classes.Mainline.Warrior.ArmsSpells:New()
 		isSnowflake = true,
 		rangeCheck = false
 	})
-
-	return self
-end
-
----Fills barTextVariables for Arms Warrior options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Warrior.ArmsSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Warrior.ArmsSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ArmsSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#cleave", icon = spells.cleave.icon, description = spells.cleave.name, printInSettings = true },
-		{ variable = "#impendingVictory", icon = spells.impendingVictory.icon, description = spells.impendingVictory.name, printInSettings = true },
-		{ variable = "#mortalStrike", icon = spells.mortalStrike.icon, description = spells.mortalStrike.name, printInSettings = true },
-		{ variable = "#rend", icon = spells.rend.icon, description = spells.rend.name, printInSettings = true },
-		{ variable = "#shieldBlock", icon = spells.shieldBlock.icon, description = spells.shieldBlock.name, printInSettings = true },
-		{ variable = "#slam", icon = spells.slam.icon, description = spells.slam.name, printInSettings = true },
-		{ variable = "#whirlwind", icon = spells.whirlwind.icon, description = spells.whirlwind.name, printInSettings = true },
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$rage", description = L["WarriorArmsBarTextVariable_rage"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$rageMax", description = L["WarriorArmsBarTextVariable_rageMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-	})
 end
 
 ---Gets built-in castbar channel tick profiles for Arms, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Warrior.ArmsSpells.GetCastbarTickProfiles()
+local function ArmsTickProfiles()
 	return {
 		-- Demolish: 3 hits landing on a 4-tick rhythm, skipping the 3rd. No tick at start, no chaining.
 		[436358] = { mode = "fixedCount", baseDuration = 2, tickCount = 4, skipTicks = { 3 } },
@@ -250,7 +211,7 @@ local function ExecuteMaximum(line)
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Warrior.ArmsSpells.thresholdSnowflakes = {
+local armsSnowflakes = {
 	spells = {
 		executeMinimum = ExecuteMinimum,
 		executeMaximum = ExecuteMaximum,
@@ -275,7 +236,6 @@ TRB.Classes.Mainline.Warrior.ArmsSpells.thresholdSnowflakes = {
 	},
 }
 
-
 ---@class TRB.Classes.Mainline.Warrior.FurySpells : TRB.Classes.Mainline.Warrior.WarriorBaseSpells
 ---@field public improvedWhirlwind TRB.Classes.SpellBase
 ---@field public unhinged TRB.Classes.SpellBase
@@ -286,15 +246,17 @@ TRB.Classes.Mainline.Warrior.ArmsSpells.thresholdSnowflakes = {
 ---@field public impendingVictory TRB.Classes.SpellThreshold
 ---@field public thunderClap TRB.Classes.SpellThreshold
 ---@field public rampage TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Warrior.FurySpells = setmetatable({}, {__index = TRB.Classes.Mainline.Warrior.WarriorBaseSpells})
-TRB.Classes.Mainline.Warrior.FurySpells.__index = TRB.Classes.Mainline.Warrior.FurySpells
+---@field public execute TRB.Classes.SpellThreshold
+---@field public suddenDeath TRB.Classes.SpellBase
+---@field public crashingThunder TRB.Classes.SpellBase
 
-function TRB.Classes.Mainline.Warrior.FurySpells:New()
-	---@type TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	local base = TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Warrior.FurySpells) --[[@as TRB.Classes.Mainline.Warrior.FurySpells]]
+---Adds the Fury abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Warrior.FurySpells
+local function FillFurySpells(spells)
+	FillWarriorBaseSpells(spells)
+
 	--Warrior base abilities
-	self.execute = TRB.Classes.SpellThreshold:New({
+	spells.execute = TRB.Classes.SpellThreshold:New({
 		id = 5308,
 		castId = 280735,
 		healthMinimum = 0.2,
@@ -307,7 +269,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		hasCooldown = true,
 		isSnowflake = true
 	})
-	self.executeMinimum = TRB.Classes.SpellThreshold:New({
+	spells.executeMinimum = TRB.Classes.SpellThreshold:New({
 		id = 5308,
 		castId = 280735,
 		healthMinimum = 0.2,
@@ -320,7 +282,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		hasCooldown = true,
 		isSnowflake = true
 	})
-	self.executeMaximum = TRB.Classes.SpellThreshold:New({
+	spells.executeMaximum = TRB.Classes.SpellThreshold:New({
 		id = 5308,
 		castId = 280735,
 		healthMinimum = 0.2,
@@ -334,7 +296,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		isSnowflake = true,
 		canHaveAudioCue = false
 	})
-	self.slam = TRB.Classes.SpellThreshold:New({
+	spells.slam = TRB.Classes.SpellThreshold:New({
 		id = 1464,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "slam",
@@ -343,7 +305,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		baseline = true,
 		hasCooldown = false
 	})
-	self.improvedWhirlwind = TRB.Classes.SpellBase:New({
+	spells.improvedWhirlwind = TRB.Classes.SpellBase:New({
 		id = 85739,
 		talentId = 12950,
 		isTalent = true,
@@ -366,15 +328,16 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 	
 	--Fury base abilities
 	-- id is the passive the Cooldown Manager keys its buff entry by; buffId is the aura that lands.
-	self.enrage = TRB.Classes.SpellBase:New({
+	spells.enrage = TRB.Classes.SpellBase:New({
 		id = 184361,
 		buffId = 184362,
+		simpleBuff = "always",
 		isTalent = false,
 		baseline = true,
 	})
 
 	-- Warrior Class Talents
-	self.impendingVictory = TRB.Classes.SpellThreshold:New({
+	spells.impendingVictory = TRB.Classes.SpellThreshold:New({
 		id = 202168,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "impendingVictory",
@@ -382,7 +345,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		isTalent = true,
 		hasCooldown = true
 	})
-	self.thunderClap = TRB.Classes.SpellThreshold:New({
+	spells.thunderClap = TRB.Classes.SpellThreshold:New({
 		id = 6343,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "thunderClap",
@@ -396,7 +359,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 	-- Fury Talent abilities
 	
 	--Talents
-	self.rampage = TRB.Classes.SpellThreshold:New({
+	spells.rampage = TRB.Classes.SpellThreshold:New({
 		id = 184367,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "rampage",
@@ -404,16 +367,16 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 		isTalent = true,
 		hasCooldown = false
 	})
-	self.improvedExecute = TRB.Classes.SpellBase:New({
+	spells.improvedExecute = TRB.Classes.SpellBase:New({
 		id = 316402,
 		isTalent = true
 	})
-	self.suddenDeath = TRB.Classes.SpellBase:New({
+	spells.suddenDeath = TRB.Classes.SpellBase:New({
 		id = 280776,
 		isTalent = true
 	})
 	
-	self.bladestorm = TRB.Classes.SpellBase:New({
+	spells.bladestorm = TRB.Classes.SpellBase:New({
 		id = 446035,
 		talentId = 227847,
 		isTalent = true,
@@ -422,7 +385,7 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 	})
 
 	-- Mountain Thane	
-	self.crashingThunder = TRB.Classes.SpellBase:New({
+	spells.crashingThunder = TRB.Classes.SpellBase:New({
 		id = 436707,
 		isTalent = true,
 		builderIds = {
@@ -432,56 +395,22 @@ function TRB.Classes.Mainline.Warrior.FurySpells:New()
 	})
 
 	-- Slayer
-	self.unhinged = TRB.Classes.SpellBase:New({
+	spells.unhinged = TRB.Classes.SpellBase:New({
 		id = 386628,
 		isTalent = true
 	})
-
-	return self
 end
 
----Fills barTextVariables for Fury Warrior options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Warrior.FurySpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Warrior.FurySpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.FurySpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#bladestorm", icon = spells.bladestorm.icon, description = spells.bladestorm.name, printInSettings = true },
-		{ variable = "#enrage", icon = spells.enrage.icon, description = spells.enrage.name, printInSettings = true },
-		{ variable = "#execute", icon = spells.execute.icon, description = spells.execute.name, printInSettings = true },
-		{ variable = "#impendingVictory", icon = spells.impendingVictory.icon, description = spells.impendingVictory.name, printInSettings = true },
-		{ variable = "#shieldBlock", icon = spells.shieldBlock.icon, description = spells.shieldBlock.name, printInSettings = true },
-		{ variable = "#slam", icon = spells.slam.icon, description = spells.slam.name, printInSettings = true },
-		{ variable = "#whirlwind", icon = spells.improvedWhirlwind.icon, description = spells.improvedWhirlwind.name, printInSettings = true }
-	})
-
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$rage", description = L["WarriorFuryBarTextVariable_rage"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$rageMax", description = L["WarriorFuryBarTextVariable_rageMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-
-		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false },
-		{ variable = "$whirlwindCharges", description = "", printInSettings = false, color = false },
-
-		{ variable = "$wwTime", description = L["WarriorFuryBarTextVariable_wwTime"], printInSettings = true, color = false },
-		{ variable = "$whirlwindTime", description = "", printInSettings = false, color = false },
-
-		{ variable = "$enrageTime", description = L["WarriorFuryBarTextVariable_enrageTime"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-	})
-end
-
----Gets built-in castbar channel tick profiles for Fury, keyed by spell id. Fresh tables each call.
----@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Warrior.FurySpells.GetCastbarTickProfiles()
-	return {}
+---Fury's own bar text values.
+---@return table[]
+local function FuryBarTextValues()
+	return {
+		{ variable = "$wwCharges", description = L["WarriorFuryBarTextVariable_wwCharges"], printInSettings = true, color = false, stacks = "improvedWhirlwind" },
+		{ variable = "$whirlwindCharges", description = "", printInSettings = false, color = false, stacks = "improvedWhirlwind" },
+		{ variable = "$wwTime", description = L["WarriorFuryBarTextVariable_wwTime"], printInSettings = true, color = false, timer = "improvedWhirlwind" },
+		{ variable = "$whirlwindTime", description = "", printInSettings = false, color = false, timer = "improvedWhirlwind" },
+		{ variable = "$enrageTime", description = L["WarriorFuryBarTextVariable_enrageTime"], printInSettings = true, color = false, timer = "enrage", secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
+	}
 end
 
 ---@param line TRB.Classes.ThresholdLine
@@ -501,7 +430,7 @@ local function FuryExecute(line)
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Warrior.FurySpells.thresholdSnowflakes = {
+local furySnowflakes = {
 	steadySpells = {
 		execute = FuryExecute,
 		executeMinimum = FuryExecute,
@@ -536,16 +465,16 @@ TRB.Classes.Mainline.Warrior.FurySpells.thresholdSnowflakes = {
 ---@field public revenge TRB.Classes.SpellThreshold
 ---@field public slam TRB.Classes.SpellThreshold
 ---@field public whirlwind TRB.Classes.SpellThreshold
-TRB.Classes.Mainline.Warrior.ProtectionSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Warrior.WarriorBaseSpells})
-TRB.Classes.Mainline.Warrior.ProtectionSpells.__index = TRB.Classes.Mainline.Warrior.ProtectionSpells
+---@field public suddenDeath TRB.Classes.SpellBase
 
-function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
-	---@type TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	local base = TRB.Classes.Mainline.Warrior.WarriorBaseSpells
-	self = setmetatable(base:New(), TRB.Classes.Mainline.Warrior.ProtectionSpells) --[[@as TRB.Classes.Mainline.Warrior.ProtectionSpells]]
+---Adds the Protection abilities to a new spell set.
+---@param spells TRB.Classes.Mainline.Warrior.ProtectionSpells
+local function FillProtectionSpells(spells)
+	FillWarriorBaseSpells(spells)
+
 	--Warrior base abilities	
 
-	self.executeMinimum = TRB.Classes.SpellThreshold:New({
+	spells.executeMinimum = TRB.Classes.SpellThreshold:New({
 		id = 163201,
 		healthMinimum = 0.2,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -556,7 +485,7 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 		baseline = true,
 		isSnowflake = true
 	})
-	self.executeMaximum = TRB.Classes.SpellThreshold:New({
+	spells.executeMaximum = TRB.Classes.SpellThreshold:New({
 		id = 163201,
 		healthMinimum = 0.2,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -569,9 +498,9 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 		canHaveAudioCue = false
 	})
 
-	self.shieldBlock.hasCharges = true
+	spells.shieldBlock.hasCharges = true
 
-	self.slam = TRB.Classes.SpellThreshold:New({
+	spells.slam = TRB.Classes.SpellThreshold:New({
 		id = 1464,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "slam",
@@ -579,7 +508,7 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 		isTalent = false,
 		baseline = true
 	})
-	self.whirlwind = TRB.Classes.SpellThreshold:New({
+	spells.whirlwind = TRB.Classes.SpellThreshold:New({
 		id = 1680,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "whirlwind",
@@ -590,33 +519,33 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 	})
 
 	-- Protection Abilites
-	self.enduringDefenses = TRB.Classes.SpellBase:New({
+	spells.enduringDefenses = TRB.Classes.SpellBase:New({
 		id = 386027,
 		isTalent = true,
 		durationModPerRank = 1
 	})
-	self.shieldCharge = TRB.Classes.SpellBase:New({
+	spells.shieldCharge = TRB.Classes.SpellBase:New({
 		id = 385952,
 		castId = 385954,
 		isTalent = true
 	})
-	self.heavyRepercussions = TRB.Classes.SpellBase:New({
+	spells.heavyRepercussions = TRB.Classes.SpellBase:New({
 		id = 203177,
 		isTalent = true,
 		durationMod = 1
 	})
-	self.shieldSlam = TRB.Classes.SpellBase:New({
+	spells.shieldSlam = TRB.Classes.SpellBase:New({
 		id = 23922,
 		isTalent = false,
 		baseline = true
 	})
 
-	self.suddenDeath = TRB.Classes.SpellBase:New({
+	spells.suddenDeath = TRB.Classes.SpellBase:New({
 		id = 52437,
 		talentId = 29725,
 		isTalent = true
 	})
-	self.ignorePain = TRB.Classes.SpellThreshold:New({
+	spells.ignorePain = TRB.Classes.SpellThreshold:New({
 		id = 190456,
 		castId = 190456,
 		primaryResourceType = Enum.PowerType.Rage,
@@ -631,7 +560,7 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 			TRB.Classes.BuffCustomProperty:New(1, "number", "absorb", 1)
 		}
 	})
-	self.revenge = TRB.Classes.SpellThreshold:New({
+	spells.revenge = TRB.Classes.SpellThreshold:New({
 		id = 6572,
 		primaryResourceType = Enum.PowerType.Rage,
 		settingKey = "revenge",
@@ -640,59 +569,32 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
 		rangeCheck = false
 	})
 
-	self.violentOutburst = TRB.Classes.SpellBase:New({
+	spells.violentOutburst = TRB.Classes.SpellBase:New({
 		id = 386478,
 		talentId = 386477,
 		isTalent = true,
 		duration = 30
 	})
-
-
-	return self
 end
 
----Fills barTextVariables for Protection Warrior options panel display
----@param specCacheEntry TRB.Classes.SpecCache
-function TRB.Classes.Mainline.Warrior.ProtectionSpells.FillBarTextVariables(specCacheEntry)
-	local L = TRB.Localization
-	if getmetatable(specCacheEntry.spellsData.spells) == TRB.Classes.SpecializationSpellsBase then
-		specCacheEntry.spellsData.spells = TRB.Classes.Mainline.Warrior.ProtectionSpells:New()
-	end
-	specCacheEntry.spellsData:FillSpellData()
-	local spells = specCacheEntry.spellsData.spells --[[@as TRB.Classes.Mainline.Warrior.ProtectionSpells]]
-
-	specCacheEntry.barTextVariables.icons = TRB.Functions.BarText:GetCommonIcons({
-		{ variable = "#ignorePain", icon = spells.ignorePain.icon, description = spells.ignorePain.name, printInSettings = true },
-		{ variable = "#impendingVictory", icon = spells.impendingVictory.icon, description = spells.impendingVictory.name, printInSettings = true },
-		{ variable = "#shieldBlock", icon = spells.shieldBlock.icon, description = spells.shieldBlock.name, printInSettings = true },
-		{ variable = "#slam", icon = spells.slam.icon, description = spells.slam.name, printInSettings = true },
-		{ variable = "#suddenDeath", icon = spells.suddenDeath.icon, description = spells.suddenDeath.name, printInSettings = true },
-		{ variable = "#violentOutburst", icon = spells.violentOutburst.icon, description = spells.violentOutburst.name, printInSettings = true }
-	})
-	local varCategory = TRB.Functions.BarText.VariableCategory
-	specCacheEntry.barTextVariables.values = TRB.Functions.BarText:GetCommonValues({
-		{ variable = "$rage", description = L["WarriorProtectionBarTextVariable_rage"], printInSettings = true, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$resource", description = "", printInSettings = false, color = false, secret = true, category = varCategory.RESOURCES },
-		{ variable = "$rageMax", description = L["WarriorProtectionBarTextVariable_rageMax"], printInSettings = true, color = false, category = varCategory.RESOURCES },
-		{ variable = "$resourceMax", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		{ variable = "$casting", description = "", printInSettings = false, color = false, category = varCategory.RESOURCES },
-		
-		{ variable = "$ignorePainTime", description = L["WarriorProtectionBarTextVariable_ignorePainTime"], printInSettings = true, color = false },
+---Protection's own bar text values.
+---@return table[]
+local function ProtectionBarTextValues()
+	return {
+		{ variable = "$ignorePainTime", description = L["WarriorProtectionBarTextVariable_ignorePainTime"], printInSettings = true, color = false, timer = "ignorePain" },
 		-- Absorb pool has no source but the Cooldown Manager; the time above is snapshot-driven.
 		{ variable = "$ignorePainAbsorb", description = L["WarriorProtectionBarTextVariable_ignorePainAbsorb"], printInSettings = true, color = false, secret = true, logicType = "number", booleanCheck = true, cdm = TRB.Data.constants.cdmDependency.REQUIRED },
-
-		{ variable = "$shieldBlockTime", description = L["WarriorProtectionBarTextVariable_shieldBlockTime"], printInSettings = true, color = false },
+		{ variable = "$shieldBlockTime", description = L["WarriorProtectionBarTextVariable_shieldBlockTime"], printInSettings = true, color = false, timer = "shieldBlock" },
 		{ variable = "$shieldBlockCharges", description = L["WarriorProtectionBarTextVariable_shieldBlockCharges"], printInSettings = true, color = false, secret = true },
 		{ variable = "$shieldBlockMaxCharges", description = L["WarriorProtectionBarTextVariable_shieldBlockMaxCharges"], printInSettings = true, color = false, secret = true },
-
-		{ variable = "$voTime", description = L["WarriorProtectionBarTextVariable_voTime"], printInSettings = true, color = false },
-		{ variable = "$violentOutburstTime", description = "", printInSettings = false, color = false },
-	})
+		{ variable = "$voTime", description = L["WarriorProtectionBarTextVariable_voTime"], printInSettings = true, color = false, timer = "violentOutburst" },
+		{ variable = "$violentOutburstTime", description = "", printInSettings = false, color = false, timer = "violentOutburst" },
+	}
 end
 
 ---Gets built-in castbar channel tick profiles for Protection, keyed by spell id. Fresh tables each call.
 ---@return table<integer, TRB.Classes.Settings.CastbarTickProfile>
-function TRB.Classes.Mainline.Warrior.ProtectionSpells.GetCastbarTickProfiles()
+local function ProtectionTickProfiles()
 	return {
 		-- Demolish: 3 hits landing on a 4-tick rhythm, skipping the 3rd. No tick at start, no chaining.
 		[436358] = { mode = "fixedCount", baseDuration = 2, tickCount = 4, skipTicks = { 3 } },
@@ -700,189 +602,133 @@ function TRB.Classes.Mainline.Warrior.ProtectionSpells.GetCastbarTickProfiles()
 end
 
 ---@type TRB.Classes.ThresholdSnowflakes
-TRB.Classes.Mainline.Warrior.ProtectionSpells.thresholdSnowflakes = {
+local protectionSnowflakes = {
 	spells = {
 		executeMinimum = ExecuteMinimum,
 		executeMaximum = ExecuteMaximum,
 	},
 }
 
-
---[[
-    BarGroups Factory for Warrior
-    Creates the appropriate BarGroup instances for each Warrior specialization.
-    
-    Arms: Primary bar (N=1) only
-    Fury: Primary bar (N=1) only
-    Protection: Primary bar (N=1) + Defensive Buffs (N=2) for Shield Block and Ignore Pain
-]]
-
----@class TRB.Classes.Mainline.Warrior.BarGroupsFactory
-TRB.Classes.Mainline.Warrior.BarGroupsFactory = {}
-TRB.Classes.Mainline.Warrior.BarGroupsFactory.__index = TRB.Classes.Mainline.Warrior.BarGroupsFactory
-
----Creates BarGroup instances for the specified Warrior specialization
----@param specId integer # 1=Arms, 2=Fury, 3=Protection
----@param parentFrame Frame # The parent frame to attach bar groups to
----@return table<string, TRB.Classes.BarGroup> # Table of bar groups keyed by name
-function TRB.Classes.Mainline.Warrior.BarGroupsFactory:CreateForSpec(specId, parentFrame)
-    local barGroups = {}
-
-    -- Primary Rage bar (1 node) - all specs
-    -- Primary bar groups are parented directly to UIParent for proper positioning
-    barGroups.primary = TRB.Classes.BarGroup:New(
-        UIParent,
-        "TwintopResourceBarFrame",
-        1,
-        true -- isPrimary
-    )
-
-    -- Protection has defensives bar for defensive buffs (Shield Block + Ignore Pain)
-    -- Defensives bars are parented to UIParent for independent visibility
-    if specId == 3 then
-        barGroups.defensives = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame_Defensives",
-            3, -- Ignore Pain (Time), Ignore Pain (Absorb), Shield Block
-            false -- not primary
-        )
-    end
-
-    -- Fury has Whirlwind stacks bar (4 nodes) via secondary, plus a stand-alone Enrage bar
-    if specId == 2 then
-        barGroups.secondary = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame_Secondary",
-            4,
-            false
-        )
-        barGroups.enrage = TRB.Classes.BarGroup:New(
-            UIParent,
-            "TwintopResourceBarFrame_Enrage",
-            1,
-            false -- not primary
-        )
-    end
-
-    -- Health bar (1 node) - all specs
-    barGroups.health = TRB.Classes.BarGroup:New(
-        UIParent,
-        "TwintopResourceBarFrame_Health",
-        1,
-        false -- not primary
-    )
-
-    return barGroups
-end
-
----Gets the bar group configuration for a spec
----@param specId integer
----@return table # Configuration describing the bar groups for this spec
-function TRB.Classes.Mainline.Warrior.BarGroupsFactory:GetSpecConfiguration(specId)
-    if specId == 3 then -- Protection
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Rage"
-            },
-            defensives = {
-                maxNodes = 3,
-                isPrimary = false,
-				resourceType = "DefensiveBuffs",
-				allowContainerAnchor = false
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            }
-        }
-    elseif specId == 2 then -- Fury
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Rage"
-            },
-            secondary = {
-                maxNodes = 4,
-                isPrimary = false,
-                resourceType = "WhirlwindCharges"
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            }
-        }
-    else -- Arms
-        return {
-            primary = {
-                maxNodes = 1,
-                isPrimary = true,
-                resourceType = "Rage"
-            },
-            health = {
-                maxNodes = 1,
-                isPrimary = false,
-                resourceType = "Health"
-            }
-        }
-    end
-end
-
--- Register barTextVariables fillers for cross-class options panel support
-TRB.Data.barTextVariablesRegistry = TRB.Data.barTextVariablesRegistry or {}
-TRB.Data.barTextVariablesRegistry["warrior_arms"] = TRB.Classes.Mainline.Warrior.ArmsSpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["warrior_fury"] = TRB.Classes.Mainline.Warrior.FurySpells.FillBarTextVariables
-TRB.Data.barTextVariablesRegistry["warrior_protection"] = TRB.Classes.Mainline.Warrior.ProtectionSpells.FillBarTextVariables
-
--- Register built-in castbar channel tick profiles for spec default settings
-TRB.Data.castbarTickProfilesRegistry = TRB.Data.castbarTickProfilesRegistry or {}
-TRB.Data.castbarTickProfilesRegistry["warrior_arms"] = TRB.Classes.Mainline.Warrior.ArmsSpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["warrior_fury"] = TRB.Classes.Mainline.Warrior.FurySpells.GetCastbarTickProfiles
-TRB.Data.castbarTickProfilesRegistry["warrior_protection"] = TRB.Classes.Mainline.Warrior.ProtectionSpells.GetCastbarTickProfiles
-
--- Register audio cue vocabularies
-do
-	local L = TRB.Localization
-
-	TRB.Functions.AudioCues:Register("warrior_protection", {
-		builtIns = {
+TRB.Templates.Classes:DefineClass("warrior", {
+	arms = {
+		archetype = "rage",
+		spells = FillArmsSpells,
+		icons = { "cleave", "impendingVictory", "mortalStrike", "rend", "shieldBlock", "slam", "whirlwind" },
+		castingLabel = false,
+		tickProfiles = ArmsTickProfiles,
+		thresholdSnowflakes = armsSnowflakes,
+	},
+	fury = {
+		archetype = "rage",
+		spells = FillFurySpells,
+		icons = {
+			"bladestorm", "enrage", "execute", "impendingVictory", "shieldBlock", "slam",
+			{ spell = "improvedWhirlwind", names = { "whirlwind" } },
+		},
+		buffs = { "bladestorm", "enrage", "improvedWhirlwind", "suddenDeath" },
+		barTextValues = FuryBarTextValues,
+		indicators = {
 			{
-				id = "violentOutburst",
-				label = L["WarriorAudioViolentOutburstProc"],
-				trigger = L["WarriorAudioTriggerViolentOutburst"],
-				tooltip = L["WarriorAudioCheckboxViolentOutburstTooltip"],
+				key = "enrage",
+				buff = "enrage",
+				gate = true,
+				color = "FFFFCC55",
+				targets = { rageBar = { bar = true } },
+				label = L["WarriorFuryCheckboxEnrage"],
+				tooltip = L["WarriorFuryIndicatorEnrageTooltip"],
+				colorLabel = L["WarriorFuryIndicatorEnrageColor"],
+				cdm = TRB.Data.constants.cdmDependency.REQUIRED,
+			},
+			{
+				key = "zeroStackBackground",
+				gate = "improvedWhirlwind",
+				color = "FF333333",
+				targets = { whirlwindBar = { background = true } },
+				modifiers = { onlyInCombat = true },
+				label = L["WarriorFuryCheckboxZeroStackBackground"],
+				tooltip = L["WarriorFuryIndicatorZeroStackBackgroundTooltip"],
+				colorLabel = L["WarriorFuryIndicatorZeroStackBackgroundColor"],
 			},
 		},
-	})
-end
-
--- Spec descriptors: the traits Core needs to know about these specs (see Core\Classes\SpecDescriptor.lua).
--- Everything class-specific that shared code used to hard-code by class/spec id is declared here instead.
-do
-	local L = TRB.Localization
-	local SpecDescriptor = TRB.Classes.SpecDescriptor
-	SpecDescriptor:Declare("warrior_fury", {
-		secondary = { exportable = true, colorsBarKey = "whirlwind" },
-		talentGatedBars = { secondary = "improvedWhirlwind" },
-		customBars = { "whirlwind", "enrage" },
-		barTextAnchorFrames = {
-			secondary = {
-				{ label = L["WhirlwindCharge1"], frame = "Whirlwind_Charge_1" }, { label = L["WhirlwindCharge2"], frame = "Whirlwind_Charge_2" }, { label = L["WhirlwindCharge3"], frame = "Whirlwind_Charge_3" }, { label = L["WhirlwindCharge4"], frame = "Whirlwind_Charge_4" },
-			},
-			enrage = { { label = L["EnrageBar"], frame = "EnrageBar" } },
+		thresholdSnowflakes = furySnowflakes,
+		secondary = {
+			resourceType = "WhirlwindCharges",
+			name = L["ResourceWarriorWhirlwind"],
+			tabLabel = L["TabWhirlwind"],
+			frameName = "TwintopResourceBarFrame_Secondary",
+			colorTarget = { key = "whirlwindBar", label = L["BarNameWhirlwindBar"] },
+			maxNodes = 4,
+			buff = "improvedWhirlwind",
+			nodeLabels = { L["WhirlwindCharge1"], L["WhirlwindCharge2"], L["WhirlwindCharge3"], L["WhirlwindCharge4"] },
+			nodeFrame = "Whirlwind_Charge",
+			descriptor = { colorsBarKey = "whirlwind" },
 		},
-	})
-	SpecDescriptor:Declare("warrior_protection", {
-		customBars = { "defensives" },
-		cooldownSpells = { "shieldBlock" },
-		barTextAnchorFrames = {
-			defensives = {
-				{ label = L["IgnorePainTime"], frame = "IgnorePain" }, { label = L["IgnorePainAbsorb"], frame = "IgnorePainAbsorb" }, { label = L["ShieldBlock"], frame = "ShieldBlock" },
+		bars = {
+			{
+				key = "enrage",
+				frameName = "TwintopResourceBarFrame_Enrage",
+				maxNodes = 1,
+				colorTarget = "enrageBar",
+				smooth = true,
+				startsHidden = true,
+				anchors = { { label = L["EnrageBar"], frame = "EnrageBar" } },
 			},
 		},
-	})
-end
+	},
+	protection = {
+		archetype = "rage",
+		spells = FillProtectionSpells,
+		icons = { "ignorePain", "impendingVictory", "shieldBlock", "slam", "suddenDeath", "violentOutburst" },
+		buffs = { "suddenDeath", "violentOutburst" },
+		barTextValues = ProtectionBarTextValues,
+		indicators = {
+			{
+				key = "violentOutburst",
+				buff = "violentOutburst",
+				color = "FF00FF00",
+				targets = { rageBar = { border = true } },
+				label = L["WarriorIndicatorViolentOutburst"],
+				tooltip = L["WarriorIndicatorViolentOutburstTooltip"],
+				colorLabel = L["WarriorIndicatorViolentOutburstColor"],
+			},
+		},
+		tickProfiles = ProtectionTickProfiles,
+		thresholdSnowflakes = protectionSnowflakes,
+		bars = {
+			{
+				key = "defensives",
+				name = L["TabDefensives"],
+				frameName = "TwintopResourceBarFrame_Defensives",
+				maxNodes = 3,
+				resourceType = "DefensiveBuffs",
+				colorTarget = {
+					nodes = {
+						{ key = "defensivesIgnorePainTimeBar", label = L["BarNameDefensivesIgnorePainTimeBar"] },
+						{ key = "defensivesIgnorePainAbsorbBar", label = L["BarNameDefensivesIgnorePainAbsorbBar"] },
+						{ key = "defensivesShieldBlockBar", label = L["BarNameDefensivesShieldBlockBar"] },
+					},
+				},
+				smooth = true,
+				allowContainerAnchor = false,
+				anchors = {
+					{ label = L["IgnorePainTime"], frame = "IgnorePain" },
+					{ label = L["IgnorePainAbsorb"], frame = "IgnorePainAbsorb" },
+					{ label = L["ShieldBlock"], frame = "ShieldBlock" },
+				},
+			},
+		},
+		audioCues = {
+			builtIns = {
+				{
+					id = "violentOutburst",
+					label = L["WarriorAudioViolentOutburstProc"],
+					trigger = L["WarriorAudioTriggerViolentOutburst"],
+					tooltip = L["WarriorAudioCheckboxViolentOutburstTooltip"],
+					sound = "Interface\\Addons\\TwintopInsanityBar\\Sounds\\AirHorn.ogg",
+					soundName = L["LSMSoundAirHorn"],
+				},
+			},
+		},
+		descriptor = { cooldownSpells = { "shieldBlock" } },
+	},
+})

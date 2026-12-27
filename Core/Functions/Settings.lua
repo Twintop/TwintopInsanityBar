@@ -3253,6 +3253,60 @@ function TRB.Functions.Settings:ApplySharedFontDefaultsToBarTextEntries(textSett
 	return textSettings
 end
 
+-- Where a default bar text entry sits at each anchor point, in words and in pixels.
+local barTextPoints = {
+	LEFT = { xPos = 2, name = L["PositionLeft"], entryName = L["PositionLeft"] },
+	CENTER = { xPos = 0, name = L["PositionCenter"], entryName = L["PositionMiddle"] },
+	RIGHT = { xPos = -2, name = L["PositionRight"], entryName = L["PositionRight"] },
+}
+
+---What sets one default bar text entry apart from the others.
+---@class TRB.Classes.Settings.DefaultBarTextOptions
+---@field public text string
+---@field public point "LEFT"|"CENTER"|"RIGHT"|nil # where in its frame it sits; nil is CENTER
+---@field public justify "LEFT"|"CENTER"|"RIGHT"|nil # nil is point
+---@field public frame string? # key of the bar or node it is on; nil is the resource bar
+---@field public frameName string? # localized, for a frame of its own
+---@field public name string? # localized; nil names it after its point
+---@field public fontSize number? # nil is 14
+
+---Creates a default bar text entry
+---@param options TRB.Classes.Settings.DefaultBarTextOptions
+---@return TRB.Classes.Settings.DisplayTextEntry
+function TRB.Functions.Settings:DefaultBarTextEntry(options)
+	local point = options.point or "CENTER"
+	local justify = options.justify or point
+	return TRB.Functions.Settings:ApplySharedFontDefaultsToBarTextEntry({
+		useDefaultFontColor = false,
+		useDefaultFontFace = false,
+		useDefaultFontSize = false,
+		useDefaultFontOutline = false,
+		useDefaultFontShadow = false,
+		enabled = true,
+		name = options.name or barTextPoints[point].entryName,
+		guid = TRB.Functions.String:Guid(),
+		constrainToParent = false,
+		maxWidthPercent = 100,
+		text = options.text,
+		fontFace = TRB.Data.constants.defaultSettings.fonts.fontFace,
+		fontFaceName = TRB.Data.constants.defaultSettings.fonts.fontFaceName,
+		fontJustifyHorizontal = justify,
+		fontJustifyHorizontalName = barTextPoints[justify].name,
+		fontSize = options.fontSize or 14,
+		fontOutline = "OUTLINE",
+		fontShadow = { enabled = false, color = "FF000000", xOffset = 1, yOffset = -1 },
+		color = { color = "FFFFFFFF" },
+		position = {
+			xPos = barTextPoints[point].xPos,
+			yPos = 0,
+			relativeTo = point,
+			relativeToName = barTextPoints[point].name,
+			relativeToFrame = options.frame or "Resource",
+			relativeToFrameName = options.frameName or L["MainResourceBar"],
+		},
+	})
+end
+
 ---Creates a default bar text entry for buff time display with icon
 ---@param variable string # The bar text variable name without $ (e.g., "bestialWrathTime")
 ---@param icon string # The icon reference without # (e.g., "bestialWrath")
@@ -3261,62 +3315,10 @@ end
 ---@param regularPosition "LEFT"|"CENTER"|"RIGHT"? # Position for regular layout (default: RIGHT)
 ---@return TRB.Classes.Settings.DisplayTextEntry
 function TRB.Functions.Settings:DefaultBuffTimeBarTextEntry(variable, icon, classic, classicPosition, regularPosition)
-	classicPosition = classicPosition or "CENTER"
-	regularPosition = regularPosition or "RIGHT"
-
-	---@param position "LEFT"|"CENTER"|"RIGHT"
-	---@return TRB.Classes.Settings.DisplayTextEntry
-	local function BuildEntry(position)
-		local xPos = 0
-		local name = L["PositionMiddle"]
-		local fontJustifyHorizontalName = L["PositionCenter"]
-
-		if position == "LEFT" then
-			xPos = 2
-			name = L["PositionLeft"]
-			fontJustifyHorizontalName = L["PositionLeft"]
-		elseif position == "RIGHT" then
-			xPos = -2
-			name = L["PositionRight"]
-			fontJustifyHorizontalName = L["PositionRight"]
-		end
-
-		return TRB.Functions.Settings:ApplySharedFontDefaultsToBarTextEntry({
-			useDefaultFontColor = false,
-			useDefaultFontFace = false,
-			useDefaultFontSize = false,
-			useDefaultFontOutline = false,
-			useDefaultFontShadow = false,
-			enabled = true,
-			name = name,
-			guid = TRB.Functions.String:Guid(),
-			constrainToParent = false,
-			maxWidthPercent = 100,
-			text = "{$" .. variable .. "}[#" .. icon .. "$" .. variable .. "]",
-			fontFace = TRB.Data.constants.defaultSettings.fonts.fontFace,
-			fontFaceName = TRB.Data.constants.defaultSettings.fonts.fontFaceName,
-			fontJustifyHorizontal = position,
-			fontJustifyHorizontalName = fontJustifyHorizontalName,
-			fontSize = 14,
-			fontOutline = "OUTLINE",
-			fontShadow = { enabled = false, color = "FF000000", xOffset = 1, yOffset = -1 },
-			color = { color = "FFFFFFFF" },
-			position = {
-				xPos = xPos,
-				yPos = 0,
-				relativeTo = position,
-				relativeToName = fontJustifyHorizontalName,
-				relativeToFrame = "Resource",
-				relativeToFrameName = L["MainResourceBar"]
-			}
-		})
-	end
-
-	if classic then
-		return BuildEntry(classicPosition)
-	else
-		return BuildEntry(regularPosition)
-	end
+	return TRB.Functions.Settings:DefaultBarTextEntry({
+		text = "{$" .. variable .. "}[#" .. icon .. "$" .. variable .. "]",
+		point = classic and (classicPosition or "CENTER") or (regularPosition or "RIGHT"),
+	})
 end
 
 ---Get the locale-specific default font constants

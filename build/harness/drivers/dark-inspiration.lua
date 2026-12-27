@@ -102,7 +102,7 @@ function hooks.afterEvents(ctx)
 		return errors
 	end
 
-	local runtime = TRB.Forever.Runtime
+	local runtime = TRB.Templates.Runtime.installed
 	local snapshot = TRB.Data.snapshotData.snapshots[DARK_INSPIRATION]
 	local buff = snapshot ~= nil and snapshot.buff or nil
 	check("Dark Inspiration has a snapshot", buff ~= nil)

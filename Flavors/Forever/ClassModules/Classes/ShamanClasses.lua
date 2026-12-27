@@ -42,7 +42,7 @@ local function BarTextValues()
 	}
 end
 
-TRB.Forever.Templates.Classes:DefineClass("shaman", {
+TRB.Templates.Classes:DefineClass("shaman", {
 	general = {
 		archetype = "mana",
 		spells = FillSpells,
@@ -55,8 +55,6 @@ TRB.Forever.Templates.Classes:DefineClass("shaman", {
 			name = L["ResourceShamanElementalShield"],
 			colorLabels = {
 				header = L["ForeverShamanElementalShieldColorsHeader"],
-				penultimate = L["ForeverShamanElementalShieldColorPickerPenultimate"],
-				final = L["ForeverShamanElementalShieldColorPickerFinal"],
 				sameColor = L["ForeverShamanElementalShieldCheckboxUseHighestForAll"],
 				sameColorTooltip = string.format(L["ForeverShamanElementalShieldCheckboxUseHighestForAllTooltip"], 3, 2),
 				border = L["ForeverShamanElementalShieldColorPickerBorder"],
@@ -64,13 +62,11 @@ TRB.Forever.Templates.Classes:DefineClass("shaman", {
 			},
 			nodeLabels = { L["ForeverShamanElementalShield1"], L["ForeverShamanElementalShield2"], L["ForeverShamanElementalShield3"] },
 			maxNodes = 3,
+			borderColor = "FF0070DE",
 			colors = {
-				border = { color = "FF0070DE" },
-				background = { color = "66000000" },
-				base = { color = "FF33BBFF", color2 = "FF33BBFF", gradientDirection = "disabled" },
-				penultimate = { color = "FF33BBFF", color2 = "FF33BBFF", gradientDirection = "disabled" },
-				final = { color = "FF33BBFF", color2 = "FF33BBFF", gradientDirection = "disabled" },
-				sameColor = false,
+				{ key = "base", color = "FF33BBFF" },
+				{ key = "penultimate", color = "FF33BBFF", label = L["ForeverShamanElementalShieldColorPickerPenultimate"] },
+				{ key = "final", color = "FF33BBFF", label = L["ForeverShamanElementalShieldColorPickerFinal"] },
 			},
 			audioCueSource = {
 				id = "elementalShield",

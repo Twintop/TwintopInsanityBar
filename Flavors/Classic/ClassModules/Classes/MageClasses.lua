@@ -35,7 +35,7 @@ local function FillSpells(spells)
 	})
 end
 
-TRB.Classic.Templates.Classes:DefineClass("mage", {
+TRB.Templates.Classes:DefineClass("mage", {
 	general = {
 		archetype = "mana",
 		spells = FillSpells,
