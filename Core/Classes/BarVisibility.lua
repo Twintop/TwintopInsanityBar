@@ -1595,8 +1595,8 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 					targetAlpha = 0
 					fadeDuration = 0
 					fadeDelay = 0
-					-- A bar that has to hide goes at once, also during a fade: another one can have its place by now.
-					if entry.barGroup.currentAlpha > 0 then
+					-- A fade under way goes on, but a bar leaves with its shapeshift form: another one can have its place by now.
+					if entry.barGroup.currentAlpha > 0 and self:IsHiddenByForm(visSettings) then
 						entry.barGroup.targetAlpha = -1
 					end
 				elseif hasCurve and boolShow then

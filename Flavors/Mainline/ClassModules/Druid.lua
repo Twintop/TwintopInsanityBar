@@ -952,6 +952,33 @@ end
 
 -- Restoration
 
+local wasTreeOfLife = false
+
+function restoration.OnSpecLoaded()
+	TRB.Functions.Forms:Refresh()
+	wasTreeOfLife = TRB.Data.character.currentShapeshiftForm == "treeOfLife"
+end
+
+---Starts the Incarnation that Reforestation grants. Without a cast of its own, taking the form while none runs is what tells of it.
+local function CheckReforestation()
+	TRB.Functions.Forms:Refresh()
+	local isTreeOfLife = TRB.Data.character.currentShapeshiftForm == "treeOfLife"
+	if isTreeOfLife and not wasTreeOfLife then
+		local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+		local buff = TRB.Data.snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff
+		buff:GetRemainingTime()
+		if not buff.isActive and talents:IsTalentActive(spells.reforestation) then
+			local extraDuration = talents:IsTalentActive(spells.potentEnchantments) and spells.potentEnchantments.attributes.durationMod or 0
+			buff:InitializeCustom(spells.reforestation.duration + extraDuration, GetTime())
+			TRB.Data.lookupDirty = true
+		end
+	end
+	wasTreeOfLife = isTreeOfLife
+end
+
+restoration.events = { "UPDATE_SHAPESHIFT_FORM" }
+restoration.OnEvent = CheckReforestation
+
 ---@param spellId integer?
 function restoration.OnSpellCastSucceeded(spellId)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
