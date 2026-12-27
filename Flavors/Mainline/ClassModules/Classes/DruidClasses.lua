@@ -299,7 +299,7 @@ local function FillBalanceSpells(spells)
         resourceMod = 3
     })
     spells.theEternalMoon = TRB.Classes.SpellBase:New({
-        id = 424058,
+        id = 424113,
         isTalent = true,
         moonResourceMod = 3,
         furyResourceMod = 6
@@ -344,6 +344,7 @@ local function FillFeralSpells(spells)
         primaryResourceType = Enum.PowerType.Energy,
         comboPointsGenerated = 1,
         settingKey = "swipe",
+        isClearcasting = true,
         isSnowflake = true,
         isTalent = false,
         baseline = true,
@@ -614,7 +615,6 @@ end
 ---@field public lifebloom TRB.Classes.SpellBase
 ---@field public incarnationTreeOfLife TRB.Classes.SpellBase
 ---@field public reforestation TRB.Classes.SpellBase
----@field public cenariusGuidance TRB.Classes.SpellBase
 ---@field public clearcasting TRB.Classes.SpellBase
 ---@field public omenOfClarity TRB.Classes.SpellBase
 
@@ -648,10 +648,6 @@ local function FillRestorationSpells(spells)
         castId = 33891,
         isTalent = true,
         duration = 30
-    })
-    spells.cenariusGuidance = TRB.Classes.SpellBase:New({
-        id = 393371,
-        isTalent = true
     })
     -- Every few Swiftmends grant Incarnation: Tree of Life.
     spells.reforestation = TRB.Classes.SpellBase:New({
@@ -820,6 +816,7 @@ end
 
 ---@class TRB.Classes.Mainline.Druid.ThresholdState : TRB.Classes.ThresholdState
 ---@field public apexPredatorsCraving boolean
+---@field public isClearcasting boolean
 
 ---@param line TRB.Classes.ThresholdLine
 ---@return boolean
@@ -895,9 +892,7 @@ local feralSnowflakes = {
 	before = {
 		-- A Clearcasting-empowered ability keeps the over color and skips every other rule.
 		isClearcasting = function(line)
-			local spells = line.data.spells --[[@as TRB.Classes.Mainline.Druid.FeralSpells]]
-			local applications = line.state.snapshotData.snapshots[spells.clearcasting.id].buff.applications
-			return applications ~= nil and applications > 0
+			return (line.state --[[@as TRB.Classes.Mainline.Druid.ThresholdState]]).isClearcasting
 		end,
 	},
 	spells = {

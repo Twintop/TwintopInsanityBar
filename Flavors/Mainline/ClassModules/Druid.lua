@@ -283,6 +283,9 @@ end
 -- Each cast that generates Astral Power, with the Eclipse that Soul of the Forest makes it generate more in.
 local generators = { wrath = "eclipseSolar", starfire = "eclipseLunar", stellarFlare = false, newMoon = false, halfMoon = false, fullMoon = false }
 
+-- Each talent that makes a moon call down Minor Moons, with the attribute that says what one of them generates.
+local minorMoons = { boundlessMoonlight = "resourceMod", theEternalMoon = "moonResourceMod" }
+
 ---@param event trbSpellCastType
 ---@param spellId integer?
 function balance.OnSpellCast(event, spellId)
@@ -302,6 +305,13 @@ function balance.OnSpellCast(event, spellId)
 			end
 			if eclipseKey and talents:IsTalentActive(spells.soulOfTheForest) and snapshotData.snapshots[spells[eclipseKey].id].buff.isActive then
 				amount = amount * (1 + spells.soulOfTheForest.attributes.modifier[key])
+			end
+			-- The Minor Moons that a moon calls down generate some of their own.
+			for talentKey, resourceKey in pairs(minorMoons) do
+				local moons = spell.attributes[talentKey]
+				if moons ~= nil and talents:IsTalentActive(spells[talentKey]) then
+					amount = amount + moons * spells[talentKey].attributes[resourceKey]
+				end
 			end
 			snapshotData.casting:SnapshotKnownSpell(spell, amount)
 			return
@@ -546,7 +556,8 @@ end
 
 ---@param state TRB.Classes.ThresholdState
 function feral.RefreshThresholdState(state)
-	(state --[[@as TRB.Classes.Mainline.Druid.ThresholdState]]).apexPredatorsCraving = isBiteFree
+	local druidState = state --[[@as TRB.Classes.Mainline.Druid.ThresholdState]]
+	druidState.apexPredatorsCraving, druidState.isClearcasting = isBiteFree, isClearcasting
 end
 
 ---@param pass TRB.Templates.BarPass
@@ -930,7 +941,6 @@ function restoration.UpdateClassConditions(pass)
 	local talents, isHealing = runtime.talents --[[@as TRB.Classes.Talents]], healingForms[TRB.Data.character.currentShapeshiftForm] == true
 	local incarnation = snapshots[spells.incarnationTreeOfLife.id].buff
 	conditions.incarnation = isHealing and incarnation.isActive
-		and (talents:IsTalentActive(spells.cenariusGuidance) or snapshots[spells.clearcasting.id].buff.isActive)
 	conditions.incarnationEnd = conditions.incarnation and incarnation.remaining <= Character:GetEndOfWindow(pass.specSettings.endOf.incarnation)
 	conditions.noEfflorescence = isHealing and talents:IsTalentActive(spells.efflorescence) and not snapshots[spells.efflorescence.id].buff.isActive
 	conditions.clearcasting = isHealing and isClearcasting
