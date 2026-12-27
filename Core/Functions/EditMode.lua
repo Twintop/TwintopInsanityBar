@@ -282,6 +282,10 @@ function TRB.Functions.EditMode:UpdateAllWrapperSizes(settings)
 	end
 end
 
+-- Roots whose wrapper the current shapeshift form hides.
+---@type table<string, boolean>
+local rootsHiddenByForm = {}
+
 ---Hides or shows the wrappers of tree roots that give up their room in some shapeshift forms (descriptor
 ---`forms.freesSpace`), so that none lingers as an empty container or captures mouse events.
 ---@param settings table # The active spec's settings
@@ -317,6 +321,7 @@ function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 		end
 		return false
 	end
+	rootsHiddenByForm = {}
 	for rootBarKey, rootNode in pairs(forest or {}) do
 		local wrapper = editModeWrapperFrames[rootBarKey]
 		if wrapper ~= nil and IsHiddenByForm(rootBarKey) ~= nil then
@@ -324,6 +329,7 @@ function TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 				wrapper:Show()
 			else
 				wrapper:Hide()
+				rootsHiddenByForm[rootBarKey] = true
 			end
 		end
 	end
@@ -1329,6 +1335,13 @@ end
 function TRB.Functions.EditMode:OnEditModeEnter()
 	TRB.Functions.BarVisibility:Unsettle()
 	TRB.Functions.Preview:SetActive(false)
+
+	local specCache = TRB.Data.specCache and TRB.Data.specCache[TRB.Data.character.compositeKey]
+	for rootBarKey in pairs(rootsHiddenByForm) do
+		editModeWrapperFrames[rootBarKey]:Show()
+		self:UpdateWrapperSize(specCache and specCache.settings, rootBarKey)
+	end
+	rootsHiddenByForm = {}
 
 	-- Raise ALL wrapper frames' strata so selection frames can receive mouse events
 	for _, wrapperFrame in pairs(editModeWrapperFrames) do
