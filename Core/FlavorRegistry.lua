@@ -301,10 +301,8 @@ TRB.Data.specRegistry = {}
 ---@type table<number, table<number, TRB.Data.SpecRegistryEntry>>
 TRB.Data.specRegistryByIds = {}
 
--- Per-spec maximum primary resource values, keyed by class -> spec -> resource token -> max. Shared by
--- the class options panels (default maxResource / overcap config) and the custom-threshold form
--- sub-targets (e.g. Druid's per-form primary thresholds), so the numbers are never duplicated.
--- Populated from each spec's manifest `resources` table.
+-- Per-spec maximum resource values, keyed by class -> spec -> resource token -> max, so the numbers are never
+-- duplicated. Populated from each spec's manifest `resources` table.
 ---@type table<string, table<string, table<string, number>>>
 TRB.Data.maxResource = {}
 

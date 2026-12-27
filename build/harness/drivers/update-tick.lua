@@ -325,27 +325,8 @@ function hooks.afterEvents(ctx)
 
 	-- The specialization whose custom bars are drawn.
 	local character = TRB.Data.character
-	local otherKey = Character:GetCompositeKeyFromIds(character.classId, character.specId + 1) or "driver_other"
-	local getCompositeKeyFromIds = Character.GetCompositeKeyFromIds
-	Character.GetCompositeKeyFromIds = function(self, classId, specId)
-		return specId == character.specId + 1 and otherKey or getCompositeKeyFromIds(self, classId, specId)
-	end
-	local getDisplayKey = Class.GetActiveDisplayCompositeKey
-	---@param displayed string? # What the character's form shows
-	---@param allBars boolean
-	---@return string drawn
-	local function Drawn(displayed, allBars)
-		Class.GetActiveDisplayCompositeKey = function() return displayed end
-		functions.EditMode.IsShowingAllBars = function() return allBars end
-		local own = functions.CustomBars:IsDisplayedSpec(character.classId, character.specId)
-		local other = functions.CustomBars:IsDisplayedSpec(character.classId, character.specId + 1)
-		return (own and "own" or "") .. (other and "other" or "")
-	end
-	check("Custom bars are the character's own specialization's", Drawn(character.compositeKey, false) == "own" and Drawn(nil, false) == "own")
-	check("Or the one its form shows", Drawn(otherKey, false) == "other")
-	check("But its own again while every bar is placed", Drawn(otherKey, true) == "own" and Drawn(character.compositeKey, true) == "own")
-	Class.GetActiveDisplayCompositeKey, functions.EditMode.IsShowingAllBars = getDisplayKey, isShowingAllBars
-	Character.GetCompositeKeyFromIds = getCompositeKeyFromIds
+	check("Custom bars are the character's own specialization's", functions.CustomBars:IsDisplayedSpec(character.classId, character.specId)
+		and not functions.CustomBars:IsDisplayedSpec(character.classId, character.specId + 1) and not functions.CustomBars:IsDisplayedSpec(nil, nil))
 
 	-- Counter cues, against a twin that judges every update.
 	local compositeKey = character.compositeKey

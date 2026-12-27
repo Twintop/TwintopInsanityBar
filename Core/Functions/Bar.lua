@@ -610,14 +610,13 @@ end
 function TRB.Functions.Bar:PrintDiagnostics()
 	local barGroups = TRB.Frames.barGroups
 	local settings = TRB.Functions.Class:GetActiveDisplaySettings()
-	print(string.format("|cFFFF8800TRB Bars:|r spec=%s form=%s (id %s, live %s) specSupported=%s transition=%s editMode=%s preview=%s dirty=%s", tostring(TRB.Data.character and TRB.Data.character.compositeKey), tostring(TRB.Data.character and TRB.Data.character.currentShapeshiftForm),
+	print(string.format("|cFFFF8800TRB Bars:|r spec=%s form=%s (id %s, live %s) place=%s specSupported=%s transition=%s editMode=%s preview=%s dirty=%s", tostring(TRB.Data.character and TRB.Data.character.compositeKey), tostring(TRB.Data.character and TRB.Data.character.currentShapeshiftForm),
 		tostring(TRB.Data.character and TRB.Data.character.currentShapeshiftFormId), tostring(GetShapeshiftFormID and GetShapeshiftFormID()),
-		tostring(TRB.Data.specSupported), tostring((self:IsRenderTransitionActive())), tostring((TRB.Functions.EditMode:IsInEditMode())), tostring((TRB.Functions.Preview:IsActive())), tostring((TRB.Functions.BarVisibility:IsDirty(false)))))
+		tostring(barGroups and barGroups.standIn or "primary"), tostring(TRB.Data.specSupported), tostring((self:IsRenderTransitionActive())), tostring((TRB.Functions.EditMode:IsInEditMode())), tostring((TRB.Functions.Preview:IsActive())), tostring((TRB.Functions.BarVisibility:IsDirty(false)))))
 	if barGroups == nil or settings == nil then
 		print("  no bar groups or settings")
 		return
 	end
-	settings = self:ResolveFormIndependentBarSettings(settings)
 	local forest = self:BuildAnchorForest(settings, barGroups, false, true)
 	local barKeyToRoot = BuildBarKeyToRootMap(forest)
 	local keys = {}
@@ -734,55 +733,6 @@ function TRB.Functions.Bar:GetPosition(settings)
 	TRB.Functions.Bar:SetPositionXY(xOfs, yOfs)
 end
 
-
-
----Sets the position of the bar system
----In the new BarGroups architecture, this positions the WRAPPER frame, not the container
----@param settings TRB.Classes.Settings.SpecializationSettingsBase
----@param containerFrame frame # Deprecated parameter, kept for API compatibility. The wrapper frame is used instead.
-function TRB.Functions.Bar:SetPosition(settings, containerFrame)
-	if settings == nil then
-		return
-	end
-
-	-- In the new BarGroups architecture, position is applied to the WRAPPER frame.
-	-- The primary container is a CHILD of the wrapper at CENTER/0,0.
-	-- Setting position on the container would cause a multiplicative offset bug.
-	local wrapperFrame = TRB.Functions.EditMode:GetWrapperFrame()
-	local targetFrame = wrapperFrame or containerFrame
-	
-	-- Check if Edit Mode layout is enabled
-	local editModeLayoutEnabled = TRB.Functions.EditMode:IsLayoutEnabled()
-	
-	-- Check anchor frame - if anchor frame is set, don't override position here
-	-- Anchor positioning is handled by ApplyBarGroupsLayout and ApplyAnchorFramePositioning
-	local anchorFrameKey = TRB.Functions.EditMode:GetAnchorFrameKey()
-	if editModeLayoutEnabled and anchorFrameKey ~= "none" then
-		local customFrameName = TRB.Functions.EditMode:GetCustomFrameName()
-		if TRB.Functions.EditMode:IsAnchorFrameAvailable(anchorFrameKey, customFrameName) then
-			-- Anchor positioning is active - position is controlled by ApplyBarGroupsLayout
-			-- Just redraw thresholds and return
-			TRB.Functions.Threshold:RedrawThresholdLines()
-			return
-		end
-	end
-	
-	-- Check if Edit Mode should control positioning (free position mode)
-	local editModePosition = TRB.Functions.EditMode:GetActivePosition()
-	if editModePosition and editModePosition.point then
-		-- Edit Mode position: Use the saved Edit Mode position
-		targetFrame:ClearAllPoints()
-		targetFrame:SetPoint(editModePosition.point, editModePosition.x, editModePosition.y)
-	else
-		-- Legacy position: Uses CENTER anchor with xPos/yPos offset
-		local xPos = settings.bar.xPos or 0
-		local yPos = settings.bar.yPos or -200
-		targetFrame:ClearAllPoints()
-		targetFrame:SetPoint("CENTER", UIParent, "CENTER", xPos, yPos)
-	end
-
-	TRB.Functions.Threshold:RedrawThresholdLines()
-end
 
 
 --[[
@@ -975,6 +925,243 @@ function TRB.Functions.Bar:ConstructBarGroups(settings, barGroups)
 	end
 end
 
+-- The primary group is the resource bar's place. In the shapeshift forms a spec's descriptor names (`inPlaceBars`), another
+-- of its bars is drawn there instead, with its own size, look, and lines.
+
+---Works out which bar has the resource bar's place.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups TRB.Classes.BarGroups
+---@return boolean # whether the place still has to be dressed for that bar
+function TRB.Functions.Bar:RefreshPlace(settings, barGroups)
+	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	local inPlaceBars = descriptor and descriptor.inPlaceBars
+	if inPlaceBars == nil or barGroups.primary == nil then
+		return false
+	end
+	for _, barKey in pairs(inPlaceBars) do
+		local group, bar = barGroups[barKey], settings.bars[barKey]
+		if group ~= nil then
+			group.parked = bar ~= nil and bar.inPlace == true
+		end
+	end
+	local barKey = inPlaceBars[TRB.Data.character.currentShapeshiftForm or descriptor.forms.defaultForm]
+	local group = barKey ~= nil and barGroups[barKey] or nil
+	barGroups.standIn = group ~= nil and group.parked and barKey or nil
+	return barGroups.primary.occupant ~= (barGroups.standIn or "primary")
+end
+
+---Whether a bar isn't drawn at all right now: the resource bar while another has its place, or a bar that is only drawn
+---there in other forms.
+---@param barGroups TRB.Classes.BarGroups
+---@param barKey string
+---@return boolean
+function TRB.Functions.Bar:IsDisplaced(barGroups, barKey)
+	if barKey == "primary" then
+		return barGroups.standIn ~= nil
+	end
+	local group = barGroups[barKey]
+	return group ~= nil and group.parked == true and barKey ~= barGroups.standIn
+end
+
+---The group a bar is drawn in, or nil while it isn't drawn at all.
+---@param barGroups TRB.Classes.BarGroups
+---@param barKey string
+---@return TRB.Classes.BarGroup?
+function TRB.Functions.Bar:GetDrawnGroup(barGroups, barKey)
+	if barKey == barGroups.standIn then
+		return barGroups.primary
+	elseif self:IsDisplaced(barGroups, barKey) then
+		return nil
+	end
+	return barGroups[barKey]
+end
+
+---The size of the resource bar's place, and the settings its border and fill direction come from. A bar that matches both
+---its width and its height to the resource bar takes those two from it as well.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups TRB.Classes.BarGroups?
+---@return number width
+---@return number height
+---@return table barSettings
+function TRB.Functions.Bar:GetPlaceDimensions(settings, barGroups)
+	local own = settings.bar
+	local standIn = barGroups ~= nil and barGroups.standIn or nil
+	local bar = standIn ~= nil and settings.bars[standIn] or nil
+	if bar == nil then
+		return own.width, own.height, own
+	end
+	local matchWidth, matchHeight = self:GetMatchWidth(bar), self:GetMatchHeight(bar)
+	return matchWidth and own.width or bar.width, matchHeight and own.height or bar.height, matchWidth and matchHeight and own or bar
+end
+
+---Whether the casting overlay on a node covers the bar's full height: by the spending settings while it shows a cost.
+---@param slot TRB.Classes.OverlaySlot
+---@param castingSettings table?
+---@param spendingSettings table?
+---@return boolean
+local function IsCastingOverlayFullHeight(slot, castingSettings, spendingSettings)
+	if slot.insetClipFrame and slot.insetClipFrame:IsShown() and spendingSettings and spendingSettings.enabled then
+		return spendingSettings.fullHeight == true
+	end
+	return castingSettings ~= nil and castingSettings.fullHeight == true
+end
+
+---Applies a custom bar's textures and resting colors to the nodes it is drawn with.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barTypeDef TRB.Classes.BarTypeDefinition
+---@param barGroup TRB.Classes.BarGroup
+---@param frameLevel integer
+local function ApplyCustomBarAppearance(settings, barTypeDef, barGroup, frameLevel)
+	local key = barTypeDef.key
+	-- Under a texture lock the main bar's textures win: a panel only syncs the per-bar keys it built
+	-- dropdowns for, and the global panel builds none for class-specific bars.
+	local textures = settings.textures
+	local barTexture = textures and ((not textures.lockBar and textures[key .. "Bar"]) or textures.resourceBar)
+	local borderTexture = textures and ((not textures.lockBorder and textures[key .. "Border"]) or textures.border)
+	local backgroundTexture = textures and ((not textures.lockBackground and textures[key .. "Background"]) or textures.background)
+
+	-- Get colors from nested structure, falling back to registry defaults for
+	-- newly-added or partially-migrated custom bars.
+	local defaultBarColors = barTypeDef:GetDefaultColors() or {}
+	local barColors = settings.colors and settings.colors.bars and settings.colors.bars[key] or {}
+
+	-- Propagate the definition's end cap policy to the group for the visibility sweep
+	if barTypeDef.endCapMode then
+		barGroup.endCapMode = barTypeDef.endCapMode
+	end
+
+	-- Apply to all nodes (use enabled count for multi-node bars with per-node enable)
+	local nodeCount = barTypeDef.maxNodes or 1
+	if barTypeDef.nodeColors and barColors then
+		local enabledCount = barTypeDef:GetEnabledNodeCount(barColors)
+		if enabledCount > 0 then
+			nodeCount = enabledCount
+		end
+	end
+	for i = 1, nodeCount do
+		local node = barGroup:GetNode(i)
+		if node then
+			-- Set textures
+			if barTexture and borderTexture and backgroundTexture then
+				node:SetTextures(barTexture, borderTexture, backgroundTexture)
+			end
+
+			-- Get colors (handle both raw string and { color = "..." } objects)
+			local borderColor = barColors.border or defaultBarColors.border
+			if type(borderColor) == "table" then borderColor = borderColor.color end
+			local backgroundColor = barColors.background or defaultBarColors.background
+			if type(backgroundColor) == "table" then backgroundColor = backgroundColor.color end
+
+			-- Get bar color entry - could be simple or threshold-based
+			local barColorEntry = nil
+			if barTypeDef.colorCurveType then
+				-- Threshold-based - use the "low" color entry as default
+				barColorEntry = barColors.low or defaultBarColors.low
+			else
+				-- Simple bar color entry
+				barColorEntry = barColors.bar or defaultBarColors.bar
+			end
+
+			-- Only multi-node secret bars lose the end cap, where which node is highest is
+			-- unknowable. A single node caps its own fill edge regardless of secrecy.
+			if barTypeDef.usesSecretValue and barTypeDef.isMultiNode then
+				node:ApplyEndCap(nil)
+			else
+				node:ApplyEndCap(barColors.endCap or defaultBarColors.endCap, borderColor)
+			end
+
+			-- Apply colors with fallbacks
+			node:SetBorderColor(borderColor)
+			node:SetBackgroundColorFromString(backgroundColor)
+			if barColorEntry then
+				TRB.Functions.Color:ApplyFillColor(node, barColorEntry)
+			end
+
+			node:SetFrameLevel(frameLevel)
+		end
+	end
+end
+
+---Applies the textures and resting colors of the bar that has the resource bar's place. The casting overlay there keeps
+---the resource bar's own.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups TRB.Classes.BarGroups
+local function ApplyPlaceAppearance(settings, barGroups)
+	local primaryNode = barGroups.primary:GetNode(1)
+	if primaryNode == nil then
+		return
+	end
+	local frameLevel = TRB.Functions.Bar:GetBarFrameLevel("primary")
+	if barGroups.standIn ~= nil then
+		ApplyCustomBarAppearance(settings, TRB.Classes.BarTypeRegistry:GetInstance():Get(barGroups.standIn), barGroups.primary, frameLevel)
+	else
+		primaryNode:SetTextures(
+			settings.textures.resourceBar,
+			settings.textures.border,
+			settings.textures.background
+		)
+		primaryNode:ApplyEndCap(settings.colors.bar.endCap, settings.colors.bar.border.color)
+		TRB.Functions.Color:ApplyFillColor(primaryNode, settings.colors.bar.base)
+		primaryNode:SetBorderColor(settings.colors.bar.border.color)
+		primaryNode:SetBackgroundColorFromString(settings.colors.bar.background.color)
+		primaryNode:SetFrameLevel(frameLevel)
+	end
+
+	-- Apply casting overlay appearance via named slot (if it exists)
+	local castingSlot = primaryNode:GetOverlaySlot("casting")
+	if castingSlot then
+		local castingTexture = settings.textures.castingBar or settings.textures.resourceBar
+		local castingColor = settings.colors.bar.casting
+		local spendingSettings = settings.colors.bar.spending
+		castingSlot.texture = castingTexture
+		castingSlot:SetFullHeight(IsCastingOverlayFullHeight(castingSlot, castingColor, spendingSettings))
+		if castingColor then
+			castingSlot.color = castingColor
+		end
+		-- Resolve spending color for inset overlay
+		local spendingColor = castingColor
+		if spendingSettings and spendingSettings.enabled and spendingSettings.color then
+			spendingColor = spendingSettings
+		end
+		castingSlot.spendingColor = spendingColor
+		castingSlot:RefreshAppearance()
+	end
+end
+
+---Clears what the last bar in the resource bar's place left on its frames, and dresses them for the bar that has it now.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups TRB.Classes.BarGroups
+local function DressPlace(settings, barGroups)
+	TRB.Functions.Bar:ClearPrimaryPulse(barGroups)
+	barGroups.primary:DropHold()
+	ApplyPlaceAppearance(settings, barGroups)
+	TRB.Functions.Threshold:ResetPlaceLines(settings, barGroups)
+	barGroups.primary.occupant = barGroups.standIn or "primary"
+end
+
+---Follows a shapeshift form change: the bars are laid out again when another one comes into the resource bar's place, else
+---only the room that bars give up by form is worked out again. Call it before the bars update.
+---@param isForced boolean? # Lay out also when the place keeps its bar, for a change of a bar's `inPlace` setting
+---@return boolean # false while a load hasn't built the bars, which lays them out itself
+function TRB.Functions.Bar:SwitchPlace(isForced)
+	local barGroups, compositeKey = TRB.Frames.barGroups, TRB.Data.character.compositeKey
+	if barGroups == nil or compositeKey == nil or TRB.Data.barConstructedForSpec ~= compositeKey then
+		return false
+	end
+	local settings = TRB.Data.specCache[compositeKey].settings
+	if self:RefreshPlace(settings, barGroups) or isForced then
+		self:ApplyBarGroupsLayout(settings, barGroups)
+	else
+		self:RefreshWrapperPositioning()
+	end
+	-- Text can sit on another bar in the new form, and new frames start out empty. They all show, so a pass hides those of
+	-- hidden bars; else a bar that shows later wouldn't get its text drawn.
+	TRB.Functions.BarText:CreateBarTextFrames()
+	TRB.Functions.BarText:InvalidateLookupMemoization()
+	TRB.Functions.BarVisibility:MarkDirty()
+	return true
+end
+
 ---Applies size/position/layout updates to existing bar groups (OOP system only).
 ---This is safe to call from Options UI sliders for live updates.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -1006,20 +1193,9 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	EnsureSkyridingBarGroups(settings, barGroups)
 	EnsureUserBarGroups(barGroups)
 
+	local placeChanged = self:RefreshPlace(settings, barGroups)
+	local placeWidth, placeHeight, placeBar = self:GetPlaceDimensions(settings, barGroups)
 	local strata = TRB.Data.settings.core.strata.level
-
-	-- ========================
-	-- A spec whose secondary bar borrows another spec's combo point settings (descriptor
-	-- `secondary.sharedFrom`, e.g. non-Feral Druids using Feral's) lays out with those settings
-	-- (anchor, dimensions, textures, colors). This must happen BEFORE building the anchor forest
-	-- so the correct anchor config (e.g., barKey="screen" for CDM binding) is used for tree
-	-- construction.
-	-- ========================
-	local layoutSettings = settings
-	if barGroups.secondary then
-		layoutSettings = self:ResolveSharedSecondarySettings(settings, false)
-	end
-	layoutSettings = self:ResolveFormIndependentBarSettings(layoutSettings)
 
 	-- ========================
 	-- Build the anchor forest and per-root metadata
@@ -1028,12 +1204,12 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	-- positioning scaffolds. Children of hidden bars keep their relative anchors
 	-- intact and are not promoted to roots (which would stack them on top of each
 	-- other). HideResourceBar handles the actual show/hide of individual bars.
-	local forest = self:BuildAnchorForest(layoutSettings, barGroups, false, true)
+	local forest = self:BuildAnchorForest(settings, barGroups, false, true)
 	local barKeyToRoot = BuildBarKeyToRootMap(forest)
 	local effectiveParentOf = BuildEffectiveParentMap(forest)
 	-- Preview Mode drags read which stack a bar belongs to, and save into the settings its root was placed from.
 	barGroups.barKeyToRoot = barKeyToRoot
-	barGroups.layoutSettings = layoutSettings
+	barGroups.layoutSettings = settings
 	-- Anchor depth drives frame level, so recompute it here: this is the one place the anchor
 	-- topology changes. GetBarFrameLevel reads the cached map for every bar's level.
 	barGroups.barDepths = BuildBarDepthMap(forest)
@@ -1046,9 +1222,9 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		local rootHeightMatch = TRB.Functions.EditMode:IsHeightMatchingEnabled(nil, rootBarKey)
 		local rootEffWidth
 		if rootBarKey == "primary" then
-			rootEffWidth = settings.bar.width
+			rootEffWidth = placeWidth
 		else
-			local rootBarSettings = self:GetBarSettings(layoutSettings, rootBarKey)
+			local rootBarSettings = self:GetBarSettings(settings, rootBarKey)
 			-- For multi-node bars (e.g., secondary/combo points), barSettings.width is
 			-- per-node width. The total rendered width is nodeCount * nodeWidth + spacing.
 			-- Without this, the root effective width would be just one node's width.
@@ -1073,14 +1249,14 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		end
 
 		-- Resolve root effective height: use the bar's OWN settings height, not settings.bar.height.
-		-- For primary, that IS settings.bar.height; for non-primary roots (mana, stagger, etc.)
+		-- For primary, that is the place's height; for non-primary roots (mana, stagger, etc.)
 		-- it must be the bar's own barSettings.height, otherwise the wrapper uses the wrong base
 		-- height when height matching is disabled.
 		local rootEffHeight
 		if rootBarKey == "primary" then
-			rootEffHeight = settings.bar.height
+			rootEffHeight = placeHeight
 		else
-			local rootBarSettings = self:GetBarSettings(layoutSettings, rootBarKey)
+			local rootBarSettings = self:GetBarSettings(settings, rootBarKey)
 			local rootGroup = barGroups[rootBarKey]
 			rootEffHeight = self:GetMultiNodeBarTotalHeight(rootBarKey, rootBarSettings, rootGroup)
 			if rootEffHeight == 0 then
@@ -1115,7 +1291,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	-- Primary root's effectiveWidth is the canonical one for secondary bar width matching
 	local primaryRootKey = barKeyToRoot["primary"] or "primary"
 	local primaryRootMeta = rootMetadata[primaryRootKey]
-	local effectiveWidth = primaryRootMeta and primaryRootMeta.effectiveWidth or settings.bar.width
+	local effectiveWidth = primaryRootMeta and primaryRootMeta.effectiveWidth or placeWidth
 	barGroups.effectiveWidth = effectiveWidth
 
 	-- Store per-root effective widths for ResolveBarWidth
@@ -1172,6 +1348,12 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			if rootWrapper and primary.containerFrame:GetParent() ~= rootWrapper then
 				primary.containerFrame:SetParent(rootWrapper)
 			end
+			-- The bars it hangs on are anchored again below. Until then they may still hang on it, when one of them comes out of its place.
+			local ancestorKey = effectiveParentOf["primary"]
+			while ancestorKey ~= nil and ancestorKey ~= primaryRootKey do
+				barGroups[ancestorKey].containerFrame:ClearAllPoints()
+				ancestorKey = effectiveParentOf[ancestorKey]
+			end
 			local primaryAnchor = self:GetBarAnchor(settings, "primary")
 			if primaryAnchor and primaryAnchor.barKey and primaryAnchor.barKey ~= "screen" then
 				local anchorGroup = barGroups[primaryAnchor.barKey]
@@ -1193,7 +1375,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 
 		-- Primary bar height: use effectiveHeight from root metadata if available
 		-- (accounts for anchor frame height matching), otherwise fall back to settings.
-		local primaryHeight = (primaryRootMeta and primaryRootMeta.effectiveHeight) or settings.bar.height
+		local primaryHeight = (primaryRootMeta and primaryRootMeta.effectiveHeight) or placeHeight
 
 		-- Primary group container matches the node's outer dimensions
 		primary.containerFrame:SetWidth(primaryWidth)
@@ -1206,7 +1388,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			primary:SetFrameStrata(strata)
 
 			-- Set dimensions (outer dimensions including border)
-			primaryNode:SetDimensions(primaryWidth, primaryHeight, settings.bar.border)
+			primaryNode:SetDimensions(primaryWidth, primaryHeight, placeBar.border)
 
 			-- Set frame level. Container first: SetFrameLevel on a parent shifts its children by
 			-- the same delta, so levelling the node first would have it dragged off that level.
@@ -1215,7 +1397,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			primaryNode:SetFrameLevel(primaryLevel)
 
 			-- Apply fill direction from settings
-			primaryNode:SetFillDirection(settings.bar.fillDirection)
+			primaryNode:SetFillDirection(placeBar.fillDirection)
 
 			-- Primary node should fill the primary group container
 			local primaryNodeFrame = primaryNode:GetFrame()
@@ -1224,12 +1406,14 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 				primaryNodeFrame:SetAllPoints(primary.containerFrame)
 			end
 
-			-- Set min/max values
-			local max = TRB.Data.character.maxResource or effectiveWidth
-			if settings.maxResource ~= nil and settings.maxResource.enabled == true and settings.maxResource.value > 0 then
-				max = math.min(settings.maxResource.value * TRB.Data.resourceFactor, TRB.Data.character.maxResource or max)
+			-- Set min/max values, which another bar in the place sets as it is drawn
+			if barGroups.standIn == nil then
+				local max = TRB.Data.character.maxResource or effectiveWidth
+				if settings.maxResource ~= nil and settings.maxResource.enabled == true and settings.maxResource.value > 0 then
+					max = math.min(settings.maxResource.value * TRB.Data.resourceFactor, TRB.Data.character.maxResource or max)
+				end
+				primaryNode:SetMinMax(0, max)
 			end
-			primaryNode:SetMinMax(0, max)
 
 			primary:SetDragAndDrop(false, settings)
 
@@ -1246,9 +1430,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 
 
 	-- Configure secondary bar groups (combo points, arcane charges, runes, etc.)
-	-- DRUID SPECIAL CASE: layoutSettings already has Feral's comboPoints merged in
-	-- (done above, before BuildAnchorForest) so we can use it directly.
-	local hasComboPointSettings = layoutSettings.comboPoints ~= nil
+	local hasComboPointSettings = settings.comboPoints ~= nil
 
 	if barGroups.secondary and hasComboPointSettings then
 		-- Resolve anchor group for secondary bar from settings
@@ -1256,7 +1438,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		if forest["secondary"] ~= nil then
 			secondaryAnchorKey = "screen"
 		else
-			local secondaryAnchor = self:GetBarAnchor(layoutSettings, "secondary")
+			local secondaryAnchor = self:GetBarAnchor(settings, "secondary")
 			secondaryAnchorKey = effectiveParentOf["secondary"] or ((secondaryAnchor and secondaryAnchor.barKey) or "primary")
 		end
 		local secondaryAnchorGroup
@@ -1267,7 +1449,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		-- Some secondary resources use stepped min/max (i-1, i) instead of discrete (0, 1); the spec's
 		-- descriptor says which.
 		local secondaryMinMaxMode = self:GetSecondaryMinMaxMode()
-		self:ConstructSecondaryBarGroup(layoutSettings, secondaryAnchorGroup, barGroups.secondary, false, secondaryMinMaxMode == "stepped" and "stepped" or nil)
+		self:ConstructSecondaryBarGroup(settings, secondaryAnchorGroup, barGroups.secondary, false, secondaryMinMaxMode == "stepped" and "stepped" or nil)
 		-- A "resource" secondary (a true 0..max bar whose values may be secret) keeps node 1 in that
 		-- range so SetValue() works without scaling/clamping.
 		if secondaryMinMaxMode == "resource" then
@@ -1295,7 +1477,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		if forest["health"] ~= nil then
 			healthAnchorKey = "screen"
 		else
-			local healthAnchor = self:GetBarAnchor(layoutSettings, "health")
+			local healthAnchor = self:GetBarAnchor(settings, "health")
 			healthAnchorKey = effectiveParentOf["health"] or ((healthAnchor and healthAnchor.barKey) or "primary")
 		end
 		local healthAnchorGroup
@@ -1303,20 +1485,20 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			healthAnchorGroup = barGroups[healthAnchorKey] or barGroups.primary
 		end
 		-- healthAnchorGroup may be nil if barKey="screen"; ConstructAnchoredBarGroup handles this
-		self:ConstructHealthBarGroup(layoutSettings, healthAnchorGroup, barGroups.health, true)
+		self:ConstructHealthBarGroup(settings, healthAnchorGroup, barGroups.health, true)
 	end
 
 	-- Configure custom bar groups from the registry (stagger, defensives, mana, etc.)
-	self:ApplyCustomBarGroupsLayout(layoutSettings, barGroups)
+	self:ApplyCustomBarGroupsLayout(settings, barGroups)
 	-- Re-apply anchored groups in tree order so every descendant measures its anchor
 	-- after that anchor has been resized in this layout pass.
-	self:ApplyAnchoredBarGroupsLayoutInTreeOrder(layoutSettings, barGroups, forest)
+	self:ApplyAnchoredBarGroupsLayoutInTreeOrder(settings, barGroups, forest)
 
 	-- Driven off the groups themselves so a new bar's Smooth checkbox works without being listed here.
 	-- Self-driven bars (cast bars, GCD, mirror timers) fill from their own updaters.
 	if settings.displayBar then
 		for barKey, barGroup in pairs(barGroups) do
-			local barDisplaySettings = settings.displayBar[barKey]
+			local barDisplaySettings = settings.displayBar[barKey == "primary" and barGroups.standIn or barKey]
 			if barDisplaySettings ~= nil and type(barGroup) == "table" and barGroup.SetSmooth ~= nil and
 				not TRB.Classes.BarTypeRegistry:IsSelfDriven(barKey) then
 				-- A timer-driven fill has no Smooth option, and a preset or copied entry may still carry one.
@@ -1334,14 +1516,14 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	-- Both dimensions are collapsed to support all stacking orientations:
 	-- height=0 for vertical stacking (TOP/BOTTOM anchors), width=0 for horizontal stacking.
 	-- Uses IsBarVisible (settings-only) rather than IsBarVisibleForLayout (form-aware)
-	-- because at construction time the Druid's current shapeshift form may not be
-	-- known yet. Runtime form-based collapse is handled by ProcessBars after
-	-- HideResourceBar determines the correct visibility per form.
+	-- because at construction time the current shapeshift form may not be known yet.
+	-- Runtime form-based collapse is handled by ProcessBars after HideResourceBar
+	-- determines the correct visibility per form.
 	-- Also consults IsBarTalentGatedHidden so talent-gated bars (e.g., Holy Priest's
 	-- Lightweaver) collapse at layout time — talents are known at construction time.
 	-- ========================
 	for barKey, _ in pairs(barKeyToRoot) do
-		if not self:IsBarVisible(layoutSettings, barKey, false) or self:IsBarTalentGatedHidden(barKey) then
+		if not self:IsBarVisible(settings, barKey, false) or self:IsBarTalentGatedHidden(barKey) then
 			local barGroup = barGroups[barKey]
 			if barGroup and barGroup.containerFrame then
 				barGroup.containerFrame:SetHeight(0.001)
@@ -1374,14 +1556,14 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 				wrapperFrame:SetPoint(editModePosition.point, editModePosition.x, editModePosition.y)
 			else
 				-- No saved Edit Mode position yet; use root bar's screen position as default
-				local rootAnchor = self:GetBarAnchor(layoutSettings, rootBarKey)
+				local rootAnchor = self:GetBarAnchor(settings, rootBarKey)
 				local xPos = (rootAnchor and rootAnchor.barKey == "screen" and rootAnchor.xOffset) or settings.bar.xPos or 0
 				local yPos = (rootAnchor and rootAnchor.barKey == "screen" and rootAnchor.yOffset) or settings.bar.yPos or -200
 				wrapperFrame:SetPoint("CENTER", UIParent, "CENTER", xPos, yPos)
 			end
 		else
 			-- Edit Mode disabled - use root bar's screen position
-			local rootAnchor = self:GetBarAnchor(layoutSettings, rootBarKey)
+			local rootAnchor = self:GetBarAnchor(settings, rootBarKey)
 			local xPos = (rootAnchor and rootAnchor.barKey == "screen" and rootAnchor.xOffset) or settings.bar.xPos or 0
 			local yPos = (rootAnchor and rootAnchor.barKey == "screen" and rootAnchor.yOffset) or settings.bar.yPos or -200
 			wrapperFrame:SetPoint("CENTER", UIParent, "CENTER", xPos, yPos)
@@ -1409,10 +1591,15 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	-- Per-root anchor frame positioning / wrapper sizing (must be done after all bars are laid out)
 	for rootBarKey, meta in pairs(rootMetadata) do
 		if meta.useAnchorFrame then
-			self:ApplyAnchorFramePositioning(barGroups, meta, layoutSettings, rootBarKey)
+			self:ApplyAnchorFramePositioning(barGroups, meta, settings, rootBarKey)
 		else
-			TRB.Functions.EditMode:UpdateWrapperSize(layoutSettings, rootBarKey)
+			TRB.Functions.EditMode:UpdateWrapperSize(settings, rootBarKey)
 		end
+	end
+	TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
+
+	if placeChanged then
+		DressPlace(settings, barGroups)
 	end
 
 	-- There may be class-specific updates needed after layout changes. Only run this if we're not looping.
@@ -1512,7 +1699,7 @@ end
 
 ---Lightweight wrapper refresh that recalculates wrapper/CDM positioning without
 ---triggering a full bar reconstruction or render transition.
----Called when the visible set of bars changes (e.g., Druid form switch) so that
+---Called when the visible set of bars changes (e.g., a shapeshift form switch) so that
 ---the wrapper size, root bar offset, and CDM anchor are updated to match.
 function TRB.Functions.Bar:RefreshWrapperPositioning()
 	local barGroups = TRB.Frames.barGroups
@@ -1520,33 +1707,13 @@ function TRB.Functions.Bar:RefreshWrapperPositioning()
 		return
 	end
 
-	-- Get current spec settings. Use the class-resolved display settings so form-aware
-	-- classes (Druid) use the form-spec settings here. Falls back to the active
-	-- compositeKey for all other classes.
-	local settings
-	settings = TRB.Functions.Class:GetActiveDisplaySettings()
-	if not settings and TRB.Data.specCache and TRB.Data.character.compositeKey then
-		local specCache = TRB.Data.specCache[TRB.Data.character.compositeKey]
-		if specCache then
-			settings = specCache.settings
-		end
-	end
+	local settings = TRB.Functions.Class:GetActiveDisplaySettings()
 	if not settings then
 		return
 	end
 
-	local editModeLayoutEnabled = TRB.Functions.EditMode:IsLayoutEnabled()
-
-	-- A spec borrowing another spec's combo point settings (descriptor `secondary.sharedFrom`) builds
-	-- its forest with those dimensions.
-	local layoutSettings = settings
-	if barGroups.secondary then
-		layoutSettings = self:ResolveSharedSecondarySettings(settings, true)
-	end
-	layoutSettings = self:ResolveFormIndependentBarSettings(layoutSettings)
-
 	-- Build forest to iterate per-root (include hidden bars as scaffolds)
-	local forest = self:BuildAnchorForest(layoutSettings, barGroups, false, true)
+	local forest = self:BuildAnchorForest(settings, barGroups, false, true)
 
 	for rootBarKey, _ in pairs(forest) do
 		local anchorFrameKey = TRB.Functions.EditMode:GetAnchorFrameKey(nil, rootBarKey)
@@ -1565,15 +1732,13 @@ function TRB.Functions.Bar:RefreshWrapperPositioning()
 				yOffset = TRB.Functions.EditMode:GetVerticalOffset(nil, rootBarKey),
 				effectiveWidth = rootEffWidth,
 			}
-			self:ApplyAnchorFramePositioning(barGroups, meta, layoutSettings, rootBarKey)
+			self:ApplyAnchorFramePositioning(barGroups, meta, settings, rootBarKey)
 		else
-			TRB.Functions.EditMode:UpdateWrapperSize(layoutSettings, rootBarKey)
+			TRB.Functions.EditMode:UpdateWrapperSize(settings, rootBarKey)
 		end
 	end
 
-	-- Druid form-switch: hide/show wrappers for form-dependent tree roots (e.g., combo
-	-- points hidden when not in cat form, mana hidden when not in moonkin form).
-	TRB.Functions.EditMode:RefreshFormWrapperVisibility(layoutSettings, forest)
+	TRB.Functions.EditMode:RefreshFormWrapperVisibility(settings, forest)
 end
 
 ---Puts the health curve's last color back on the health bar's fill, which new textures may reset.
@@ -1593,13 +1758,6 @@ end
 function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 	if settings == nil or settings.bar == nil or barGroups == nil then
 		return
-	end
-
-	local function GetActiveCastingOverlayFullHeight(slot, castingSettings, spendingSettings)
-		if slot and slot.insetClipFrame and slot.insetClipFrame:IsShown() and spendingSettings and spendingSettings.enabled then
-			return spendingSettings.fullHeight == true
-		end
-		return castingSettings and castingSettings.fullHeight == true
 	end
 
 	self:TouchRenderTransition(0.35)
@@ -1628,39 +1786,7 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 	end
 
 	if barGroups.primary then
-		local primaryNode = barGroups.primary:GetNode(1)
-		if primaryNode then
-			primaryNode:SetTextures(
-				settings.textures.resourceBar,
-				settings.textures.border,
-				settings.textures.background
-			)
-			primaryNode:ApplyEndCap(settings.colors.bar.endCap, settings.colors.bar.border.color)
-			TRB.Functions.Color:ApplyFillColor(primaryNode, settings.colors.bar.base)
-			primaryNode:SetBorderColor(settings.colors.bar.border.color)
-			primaryNode:SetBackgroundColorFromString(settings.colors.bar.background.color)
-			primaryNode:SetFrameLevel(self:GetBarFrameLevel("primary"))
-
-			-- Apply casting overlay appearance via named slot (if it exists)
-			local castingSlot = primaryNode:GetOverlaySlot("casting")
-			if castingSlot then
-				local castingTexture = settings.textures.castingBar or settings.textures.resourceBar
-				local castingColor = settings.colors.bar.casting
-				local spendingSettings = settings.colors.bar.spending
-				castingSlot.texture = castingTexture
-				castingSlot:SetFullHeight(GetActiveCastingOverlayFullHeight(castingSlot, castingColor, spendingSettings))
-				if castingColor then
-					castingSlot.color = castingColor
-				end
-				-- Resolve spending color for inset overlay
-				local spendingColor = castingColor
-				if spendingSettings and spendingSettings.enabled and spendingSettings.color then
-					spendingColor = spendingSettings
-				end
-				castingSlot.spendingColor = spendingColor
-				castingSlot:RefreshAppearance()
-			end
-		end
+		ApplyPlaceAppearance(settings, barGroups)
 	end
 
 	-- Apply casting overlay appearance on secondary bar nodes (if they exist)
@@ -1671,7 +1797,7 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 				local secCastingSlot = secondaryNode:GetOverlaySlot("casting")
 				if secCastingSlot then
 					secCastingSlot.texture = secondaryCastingTexture
-					secCastingSlot:SetFullHeight(GetActiveCastingOverlayFullHeight(secCastingSlot, secondaryCastingSettings, secondarySpendingSettings))
+					secCastingSlot:SetFullHeight(IsCastingOverlayFullHeight(secCastingSlot, secondaryCastingSettings, secondarySpendingSettings))
 					if secondaryCastingSettings then
 						secCastingSlot.color = secondaryCastingSettings
 					end
@@ -1686,29 +1812,13 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 		end
 	end
 
-	-- A spec whose secondary bar borrows another spec's combo point settings (descriptor
-	-- `secondary.sharedFrom`, e.g. non-Feral Druids: no comboPoints of their own, but a secondary bar
-	-- group for combo points in cat form) needs that spec's COMPLETE combo point data (dimensions AND
-	-- colors) before the secondary bar can be styled. If any piece is missing (e.g. during early
-	-- initialization before the other spec's FillSpecializationCacheSettings has run), or the borrowing
-	-- is switched off for this spec, skip combo point appearance.
 	local hasComboPointSettings = settings.comboPoints ~= nil and settings.colors ~= nil and settings.colors.comboPoints ~= nil
-	local effectiveSettings = settings
 	local activeDescriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
 	local secondaryColorsBarKey = activeDescriptor and activeDescriptor.secondary and activeDescriptor.secondary.colorsBarKey
-	if activeDescriptor and activeDescriptor.secondary and activeDescriptor.secondary.sharedFrom then
-		local resolved, borrowed, sharedSettings = self:ResolveSharedSecondarySettings(settings, false)
-		if borrowed and sharedSettings and sharedSettings.colors and sharedSettings.colors.comboPoints then
-			hasComboPointSettings = true
-			effectiveSettings = resolved
-		else
-			hasComboPointSettings = false
-		end
-	end
 
 	local secondaryColors, secondaryFill = nil, nil
 	if hasComboPointSettings then
-		secondaryColors = effectiveSettings.colors.comboPoints
+		secondaryColors = settings.colors.comboPoints
 		secondaryFill = secondaryColors.base
 	elseif secondaryColorsBarKey ~= nil and settings.colors and settings.colors.bars and settings.colors.bars[secondaryColorsBarKey] and settings.textures then
 		-- A secondary bar drawn with a custom bar's colors gets them here, so options changes reach its nodes.
@@ -1722,9 +1832,9 @@ function TRB.Functions.Bar:ApplyBarGroupsAppearance(settings, barGroups)
 			local node = barGroups.secondary:GetNode(i)
 			if node then
 				node:SetTextures(
-					effectiveSettings.textures.comboPointsBar,
-					effectiveSettings.textures.comboPointsBorder,
-					effectiveSettings.textures.comboPointsBackground
+					settings.textures.comboPointsBar,
+					settings.textures.comboPointsBorder,
+					settings.textures.comboPointsBackground
 				)
 
 				-- Secondary node min/max belongs with appearance (initial construct / appearance updates),
@@ -2773,24 +2883,7 @@ function TRB.Functions.Bar:GetBarSettings(settings, barKey)
 	if barKey == "primary" then
 		return settings.bar
 	elseif barKey == "secondary" then
-		if settings.comboPoints then
-			return settings.comboPoints
-		end
-
-		-- A spec that borrows another spec's combo point settings (descriptor `secondary.sharedFrom`,
-		-- e.g. non-Feral Druids) can anchor bars to the combo point bar even when the secondary bar is
-		-- not created. Its own settings carry no comboPoints block, so fall back to the shared ones to
-		-- preserve the configured anchor chain.
-		local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
-		local sharedFrom = descriptor and descriptor.secondary and descriptor.secondary.sharedFrom
-		if sharedFrom ~= nil then
-			local sharedSettings = TRB.Functions.Character:GetSpecSettingsByKey(sharedFrom)
-			if sharedSettings and sharedSettings.comboPoints then
-				return sharedSettings.comboPoints
-			end
-		end
-
-		return nil
+		return settings.comboPoints
 	elseif barKey == "health" then
 		return settings.healthBar
 	else
@@ -3170,6 +3263,15 @@ function TRB.Functions.Bar:ApplySecondaryBarGroupLayout(settings, barGroups, nod
 	self:ApplyMultiNodeBarGroupLayout(settings, barGroups, "secondary", secondaryGroup, settings and settings.comboPoints, nodeCount)
 end
 
+---The key of the bar whose frames hold what is anchored to a bar: the resource bar's for a bar that is drawn in its place.
+---@param barGroups table<string, TRB.Classes.BarGroup>?
+---@param barKey string
+---@return string
+local function GetAnchorHost(barGroups, barKey)
+	local group = barGroups ~= nil and barGroups[barKey] or nil
+	return group ~= nil and group.parked and "primary" or barKey
+end
+
 ---Resolves the actual width for a bar, following the matchWidth chain if necessary.
 ---This handles bars that match their anchor's width, which may itself match another bar's width.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -3178,13 +3280,13 @@ end
 ---@return number # The resolved width for this bar
 function TRB.Functions.Bar:ResolveBarWidth(settings, barKey, visited)
 	visited = visited or {}
+	local barGroups = TRB.Frames.barGroups
+	barKey = GetAnchorHost(barGroups, barKey)
 	if visited[barKey] then
 		-- Cycle detected, fall back to primary bar width
 		return settings.bar.width
 	end
 	visited[barKey] = true
-
-	local barGroups = TRB.Frames.barGroups
 
 	if barKey == "primary" then
 		-- Primary bar uses effectiveWidth (accounts for CDM width matching)
@@ -3235,20 +3337,21 @@ end
 ---@return number # The resolved height for this bar
 function TRB.Functions.Bar:ResolveBarHeight(settings, barKey, visited)
 	visited = visited or {}
+	local barGroups = TRB.Frames.barGroups
+	barKey = GetAnchorHost(barGroups, barKey)
 	if visited[barKey] then
 		-- Cycle detected, fall back to primary bar height
 		return settings.bar.height
 	end
 	visited[barKey] = true
 
-	local barGroups = TRB.Frames.barGroups
-
 	if barKey == "primary" then
 		-- Primary bar uses effectiveHeight if available (accounts for anchor frame height matching)
 		if barGroups and barGroups.rootEffectiveHeights and barGroups.rootEffectiveHeights["primary"] then
 			return barGroups.rootEffectiveHeights["primary"]
 		end
-		return settings.bar.height
+		local _, placeHeight = self:GetPlaceDimensions(settings, barGroups)
+		return placeHeight
 	elseif barKey == "screen" then
 		-- Screen-anchored bars don't have a reference height to match
 		return settings.bar.height
@@ -3333,8 +3436,27 @@ function TRB.Functions.Bar:GetVisibilityKey(barKey)
 	end
 end
 
+---Resolves the displayBar key that decides about a bar's frames right now: the resource bar's place follows the bar that
+---has it.
+---@param self table
+---@param barKey string
+---@return string visKey
+local function GetLiveVisibilityKey(self, barKey)
+	local barGroups = TRB.Frames.barGroups
+	return self:GetVisibilityKey(barKey == "primary" and barGroups ~= nil and barGroups.standIn or barKey)
+end
+
+---Whether a bar has frames of its own that never show, because it is only drawn in the resource bar's place.
+---@param barKey string
+---@return boolean
+local function IsParked(barKey)
+	local barGroups = TRB.Frames.barGroups
+	local group = barGroups ~= nil and barGroups[barKey] or nil
+	return group ~= nil and group.parked == true
+end
+
 ---Checks if a bar is visible for layout purposes, considering both settings-based
----visibility (neverShow, maxResource2) and runtime state (Druid form-based visibility).
+---visibility (neverShow, maxResource2) and runtime state (shapeshift form-based visibility).
 ---This is used by the layout collapse code and bounding-box calculation so hidden bars
 ---don't reserve space in the layout.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
@@ -3385,19 +3507,10 @@ function TRB.Functions.Bar:IsBarVisibleForLayout(settings, barKey, includeHidden
 		end
 	end
 
-	-- Form-based visibility: for a class whose display follows shapeshift forms (descriptor `forms`),
-	-- bars such as the secondary (combo points) and mana bars are eligible or not depending on the
-	-- current form and the spec's options. The class module decides; the flags it reads
-	-- (enableFormSwitching, showComboPoints) live on the ACTIVE spec's saved settings, not on the
-	-- form-resolved layoutSettings passed in here, because when the active spec differs from the
-	-- displayed spec (e.g., Guardian in travel form -> layoutSettings is Restoration's) `settings`
-	-- would be the wrong spec's checkboxes.
 	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
-	if descriptor and descriptor.forms and descriptor.forms.IsBarEligibleForLayout then
-		local eligible = descriptor.forms.IsBarEligibleForLayout(barKey, TRB.Functions.Character:GetActiveRawSpecSettings())
-		if eligible ~= nil then
-			return eligible
-		end
+	local freesSpace = descriptor and descriptor.forms and descriptor.forms.freesSpace
+	if freesSpace ~= nil and freesSpace[barKey] and TRB.Functions.BarVisibility:IsHiddenByForm(settings.displayBar[self:GetVisibilityKey(barKey)]) then
+		return false
 	end
 
 	return true
@@ -3410,6 +3523,7 @@ end
 ---@return boolean
 function TRB.Functions.Bar:IsBarVisible(settings, barKey, includeHidden)
 	if includeHidden then return true end
+	if IsParked(barKey) then return false end
 	-- Self-driven bars (the cast bars, the GCD bar and the mirror timers) have runtime-driven visibility;
 	-- at layout they always count as visible so the container is never collapsed and layout space stays
 	-- reserved.
@@ -3418,7 +3532,7 @@ function TRB.Functions.Bar:IsBarVisible(settings, barKey, includeHidden)
 	if barKey == "secondary" and (TRB.Data.character.maxResource2 or 0) == 0 then
 		return false
 	end
-	local visKey = self:GetVisibilityKey(barKey)
+	local visKey = GetLiveVisibilityKey(self, barKey)
 	local visibilitySetting = settings.displayBar and settings.displayBar[visKey]
 	if not visibilitySetting then return true end
 	-- Support both new (neverShow) and legacy (visibility) formats
@@ -3435,7 +3549,8 @@ end
 ---@param barKey string
 ---@return boolean
 function TRB.Functions.Bar:IsBarNeverShow(settings, barKey)
-	local visKey = self:GetVisibilityKey(barKey)
+	if IsParked(barKey) then return true end
+	local visKey = GetLiveVisibilityKey(self, barKey)
 	local visibilitySetting = settings and settings.displayBar and settings.displayBar[visKey]
 	if not visibilitySetting then return false end
 	-- Support both new (neverShow) and legacy (visibility) formats
@@ -3443,115 +3558,6 @@ function TRB.Functions.Bar:IsBarNeverShow(settings, barKey)
 		return visibilitySetting.neverShow == true
 	end
 	return visibilitySetting.visibility == "never"
-end
-
----Resolves the settings that drive the secondary bar when the active spec borrows another spec's
----secondary configuration (declared through its descriptor's `secondary.sharedFrom`, e.g. Druid
----non-Feral specs borrowing Feral's combo points). Returns a shallow copy of `settings` with the
----borrowed comboPoints dimensions swapped in -- plus textures and colors unless `layoutOnly` -- or
----`settings` itself when nothing is borrowed.
----@param settings table
----@param layoutOnly boolean? # Swap only the comboPoints dimensions (anchor forests, wrapper sizing)
----@param ignorePredicate boolean? # Borrow even when the descriptor's IsSharedActive says the borrowing is off (tree traversal needs the dimensions regardless)
----@return table effectiveSettings
----@return boolean borrowed
----@return table? sharedSettings # The settings borrowed from, when borrowed
-function TRB.Functions.Bar:ResolveSharedSecondarySettings(settings, layoutOnly, ignorePredicate)
-	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
-	local secondary = descriptor and descriptor.secondary
-	if secondary == nil or secondary.sharedFrom == nil then
-		return settings, false, nil
-	end
-	if not ignorePredicate and secondary.IsSharedActive ~= nil and not secondary.IsSharedActive(TRB.Functions.Character:GetActiveRawSpecSettings()) then
-		return settings, false, nil
-	end
-	local sharedSettings = TRB.Functions.Character:GetSpecSettingsByKey(secondary.sharedFrom)
-	if sharedSettings == nil or sharedSettings.comboPoints == nil then
-		return settings, false, nil
-	end
-
-	local effective = TRB.Functions.Table:ShallowCopy(settings)
-	effective.comboPoints = sharedSettings.comboPoints
-	if not layoutOnly then
-		-- New nested tables, not shared references, so the active spec's own textures/colors stay untouched.
-		if sharedSettings.textures then
-			local newTextures = {}
-			if settings.textures then
-				for k, v in pairs(settings.textures) do
-					newTextures[k] = v
-				end
-			end
-			newTextures.comboPointsBar = sharedSettings.textures.comboPointsBar
-			newTextures.comboPointsBorder = sharedSettings.textures.comboPointsBorder
-			newTextures.comboPointsBackground = sharedSettings.textures.comboPointsBackground
-			effective.textures = newTextures
-		end
-		if sharedSettings.colors and sharedSettings.colors.comboPoints then
-			local newColors = {}
-			if settings.colors then
-				for k, v in pairs(settings.colors) do
-					newColors[k] = v
-				end
-			end
-			newColors.comboPoints = sharedSettings.colors.comboPoints
-			effective.colors = newColors
-		end
-	end
-	return effective, true, sharedSettings
-end
-
----Returns `settings` with the active spec's own layout and visibility swapped in for each descriptor
----`formIndependentBars` key, as when a Druid form lays out with another spec's settings.
----@param settings table
----@return table effectiveSettings
-function TRB.Functions.Bar:ResolveFormIndependentBarSettings(settings)
-	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
-	local barKeys = descriptor and descriptor.formIndependentBars
-	-- A bar the user added lays out with its own spec's settings, and a form's pass can be given another's.
-	local userBars = TRB.Functions.CustomBars:GetRuntime()
-	local userBarSettings = #userBars > 0 and TRB.Functions.CustomBars:GetDisplayedSettings() or nil
-	if userBarSettings == settings then
-		userBarSettings = nil
-	end
-	if barKeys == nil and userBarSettings == nil then
-		return settings
-	end
-
-	local effective
-	---@param barKey string
-	---@param source table? # The settings the bar keeps
-	local function Keep(barKey, source)
-		local sourceBar = source ~= nil and source.bars ~= nil and source.bars[barKey] or nil
-		if source ~= nil and sourceBar ~= nil and (settings.bars == nil or settings.bars[barKey] ~= sourceBar) then
-			if effective == nil then
-				-- New nested tables, not shared references, so the form spec's own settings stay untouched.
-				effective = {}
-				for k, v in pairs(settings) do
-					effective[k] = v
-				end
-				-- Layer, don't copy: spec-cache bars are OverlayOn proxies, and pairs() misses every layered bar.
-				effective.bars = setmetatable({}, { __index = settings.bars })
-				effective.displayBar = {}
-				for k, v in pairs(settings.displayBar or {}) do
-					effective.displayBar[k] = v
-				end
-			end
-			effective.bars[barKey] = sourceBar
-			effective.displayBar[barKey] = source.displayBar and source.displayBar[barKey]
-		end
-	end
-	if barKeys ~= nil then
-		local ownSettings = TRB.Functions.Character:GetSpecSettingsByKey(TRB.Data.character.compositeKey)
-		for _, barKey in ipairs(barKeys) do
-			Keep(barKey, ownSettings)
-		end
-	end
-	if userBarSettings ~= nil then
-		for _, entry in ipairs(userBars) do
-			Keep(entry.key, userBarSettings)
-		end
-	end
-	return effective or settings
 end
 
 ---How the active spec's secondary bar nodes are ranged, from its descriptor: "discrete" (each node
@@ -3650,22 +3656,15 @@ end
 
 ---Enumerates all bar keys that a settings table defines, independent of live barGroups.
 ---This is used by the Options UI to determine valid anchor targets for a specific spec's
----configuration, even when a different spec is currently active (e.g., Druid forms).
----@param settings table # The spec's settings table (e.g., TRB.Data.settings.druid.feral)
+---configuration, even when a different spec is currently active.
+---@param settings table # The spec's settings table (TRB.Data.settings[className][specName])
 ---@param classId integer? # With specId, skips the bars that spec can't have; nil (the Global panel) keeps every bar
 ---@param specId integer?
 ---@return string[] # List of bar keys this settings table defines
 function TRB.Functions.Bar:GetAllBarKeysFromSettings(settings, classId, specId)
 	local keys = {}
 	if settings.bar then table.insert(keys, "primary") end
-	if settings.comboPoints then
-		table.insert(keys, "secondary")
-	elseif settings.displayBar and settings.displayBar.enableFormSwitching ~= nil then
-		-- Druid: non-Feral specs don't have comboPoints in their settings (they inherit
-		-- Feral's at runtime), but "secondary" must still be available as an anchor target
-		-- so users can anchor other bars to combo points.
-		table.insert(keys, "secondary")
-	end
+	if settings.comboPoints then table.insert(keys, "secondary") end
 	if settings.healthBar then table.insert(keys, "health") end
 
 	-- Custom bars from BarTypeRegistry that have settings
@@ -3785,7 +3784,8 @@ function TRB.Functions.Bar:GetResourceBarName(resourceType)
 	return string.format(TRB.Localization["ResourceBarName"], resourceName)
 end
 
----The primary or secondary bar named after its spec's resource, or nil without a spec or for a form-switched bar.
+---The primary or secondary bar named after its spec's resource, or nil without a spec or for a place that shows a
+---different bar per form.
 ---@param barKey string
 ---@param classId integer?
 ---@param specId integer?
@@ -3796,8 +3796,8 @@ function TRB.Functions.Bar:GetSpecResourceBarName(barKey, classId, specId)
 	end
 	local config = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	local barConfig = config and config[barKey]
-	-- A form-switched bar shows a different resource per form, so no one name fits it.
-	if barConfig == nil or barConfig.subTargetsRequireFormSwitching == true then
+	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
+	if barConfig == nil or (barKey == "primary" and descriptor ~= nil and descriptor.inPlaceBars ~= nil) then
 		return nil
 	end
 	return self:GetResourceBarName(barConfig.resourceType)
@@ -4069,25 +4069,25 @@ function TRB.Functions.Bar:BuildAnchorForest(settings, barGroups, collapseHidden
 
 		-- Orphan check: if the anchor target doesn't exist in barGroups, walk up
 		-- the settings-based anchor chain to find the nearest valid ancestor.
-		-- This handles cases where an intermediate bar wasn't created (e.g., Druid
-		-- secondary bar not created when form switching and showComboPoints are both
-		-- disabled, but the mana bar is anchored to "secondary" which normally
-		-- anchors to "primary"). Only promote to root if no valid ancestor is found.
-		if not isRoot and anchor and not barGroups[anchor.barKey] then
+		-- This handles cases where an intermediate bar wasn't created. Only promote
+		-- to root if no valid ancestor is found.
+		-- A bar that is drawn in the resource bar's place passes its children on to the resource bar.
+		local hostKey = not isRoot and anchor and GetAnchorHost(barGroups, anchor.barKey) or nil
+		if hostKey and anchor and (hostKey ~= anchor.barKey or not barGroups[hostKey]) then
 			local resolvedAnchorKey = nil
 			local visited = {}
-			local walkKey = anchor.barKey --[[@as string?]]
+			local walkKey = hostKey --[[@as string?]]
 			while walkKey and not barGroups[walkKey] do
 				if visited[walkKey] then break end
 				visited[walkKey] = true
 				local walkAnchor = self:GetBarAnchor(settings, walkKey)
 				if walkAnchor and walkAnchor.barKey and walkAnchor.barKey ~= "screen" then
-					walkKey = walkAnchor.barKey
+					walkKey = GetAnchorHost(barGroups, walkAnchor.barKey)
 				else
 					walkKey = nil
 				end
 			end
-			if walkKey and barGroups[walkKey] then
+			if walkKey and barGroups[walkKey] and walkKey ~= barKey then
 				-- Found a valid ancestor: re-anchor to it, preserving the
 				-- original anchor's attach/anchor points and offsets.
 				resolvedAnchorKey = walkKey
@@ -4294,7 +4294,10 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	local matchHeight = self:GetMatchHeight(groupSettings)
 	local growthDir = groupSettings.growthDirection or "leftRight"
 	local isVertGrowth = (growthDir == "topBottom" or growthDir == "bottomTop")
-	local fullWidth = isVertGrowth and (matchHeight or config.cdmHeightMatched) or (matchWidth or config.cdmWidthMatched)
+	-- A frame that is gone or has no size yet gives nothing to match, so the bar keeps its own size.
+	local cdmWidthMatched = config.cdmWidthMatched and (config.rootEffectiveWidth or 0) > 0
+	local cdmHeightMatched = config.cdmHeightMatched and (config.rootEffectiveHeight or 0) > 0
+	local fullWidth = isVertGrowth and (matchHeight or cdmHeightMatched) or (matchWidth or cdmWidthMatched)
 	targetGroup:SetLayout(self:GetEffectiveSpacing(groupSettings), fullWidth, "HORIZONTAL", groupSettings.growthDirection)
 
 	-- Set frame strata
@@ -4397,13 +4400,13 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	-- This handles the case where the bar's own anchor is "primary" with matchWidth=true
 	-- (resolved above to primary's width), but Edit Mode has positioned the wrapper at CDM
 	-- with a wider CDM width.
-	if config.cdmWidthMatched and config.rootEffectiveWidth then
+	if cdmWidthMatched then
 		groupWidth = config.rootEffectiveWidth
 	end
 
 	-- Height matching override: when Edit Mode has anchor frame height matching active,
 	-- use the anchor frame's height instead of settings height.
-	if config.cdmHeightMatched and config.rootEffectiveHeight then
+	if cdmHeightMatched then
 		groupHeight = config.rootEffectiveHeight
 	end
 
@@ -4434,9 +4437,9 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	if config.useApplyLayout then
 		local nodeSpacing = self:GetEffectiveSpacing(groupSettings)
 		local activeNodeCount = targetGroup.nodeCount or nodes or 1
-		if isVertGrowth and not matchHeight and not config.cdmHeightMatched then
+		if isVertGrowth and not matchHeight and not cdmHeightMatched then
 			groupHeight = ((groupSettings.height or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
-		elseif (not isVertGrowth) and not matchWidth and not config.cdmWidthMatched then
+		elseif (not isVertGrowth) and not matchWidth and not cdmWidthMatched then
 			groupWidth = ((groupSettings.width or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
 		end
 	end
@@ -5027,85 +5030,11 @@ function TRB.Functions.Bar:ApplyCustomBarGroupsAppearance(settings, barGroups, u
 		return
 	end
 	
-	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
-	local allBarTypes = registry:GetAll()
-	-- A bar the user added draws with its own spec's settings, whichever spec's this pass was given.
-	local userBarSettings = TRB.Functions.CustomBars:GetDisplayedSettings() or settings
-	local passSettings = settings
-
-	for key, barTypeDef in pairs(allBarTypes) do
+	for key, barTypeDef in pairs(TRB.Classes.BarTypeRegistry:GetInstance():GetAll()) do
 		local barGroup = barGroups[key]
-		settings = barTypeDef.isUserBar and userBarSettings or passSettings
-
 		-- Apply appearance if bar group exists, even if barSettings is missing (use fallbacks)
 		if barGroup and (not userBarsOnly or barTypeDef.isUserBar) then
-			-- Under a texture lock the main bar's textures win: a panel only syncs the per-bar keys it built
-			-- dropdowns for, and the global panel builds none for class-specific bars.
-			local textures = settings.textures
-			local barTexture = textures and ((not textures.lockBar and textures[key .. "Bar"]) or textures.resourceBar)
-			local borderTexture = textures and ((not textures.lockBorder and textures[key .. "Border"]) or textures.border)
-			local backgroundTexture = textures and ((not textures.lockBackground and textures[key .. "Background"]) or textures.background)
-
-			-- Get colors from nested structure, falling back to registry defaults for
-			-- newly-added or partially-migrated custom bars.
-			local defaultBarColors = barTypeDef:GetDefaultColors() or {}
-			local barColors = settings.colors and settings.colors.bars and settings.colors.bars[key] or {}
-
-			-- Propagate the definition's end cap policy to the group for the visibility sweep
-			if barTypeDef.endCapMode then
-				barGroup.endCapMode = barTypeDef.endCapMode
-			end
-
-			-- Apply to all nodes (use enabled count for multi-node bars with per-node enable)
-			local nodeCount = barTypeDef.maxNodes or 1
-			if barTypeDef.nodeColors and barColors then
-				local enabledCount = barTypeDef:GetEnabledNodeCount(barColors)
-				if enabledCount > 0 then
-					nodeCount = enabledCount
-				end
-			end
-			for i = 1, nodeCount do
-				local node = barGroup:GetNode(i)
-				if node then
-					-- Set textures
-					if barTexture and borderTexture and backgroundTexture then
-						node:SetTextures(barTexture, borderTexture, backgroundTexture)
-					end
-					
-					-- Get colors (handle both raw string and { color = "..." } objects)
-					local borderColor = barColors.border or defaultBarColors.border
-					if type(borderColor) == "table" then borderColor = borderColor.color end
-					local backgroundColor = barColors.background or defaultBarColors.background
-					if type(backgroundColor) == "table" then backgroundColor = backgroundColor.color end
-						
-					-- Get bar color entry - could be simple or threshold-based
-					local barColorEntry = nil
-					if barTypeDef.colorCurveType then
-						-- Threshold-based - use the "low" color entry as default
-						barColorEntry = barColors.low or defaultBarColors.low
-					else
-						-- Simple bar color entry
-						barColorEntry = barColors.bar or defaultBarColors.bar
-					end
-				
-					-- Only multi-node secret bars lose the end cap, where which node is highest is
-					-- unknowable. A single node caps its own fill edge regardless of secrecy.
-					if barTypeDef.usesSecretValue and barTypeDef.isMultiNode then
-						node:ApplyEndCap(nil)
-					else
-						node:ApplyEndCap(barColors.endCap or defaultBarColors.endCap, borderColor)
-					end
-
-					-- Apply colors with fallbacks
-					node:SetBorderColor(borderColor)
-					node:SetBackgroundColorFromString(backgroundColor)
-					if barColorEntry then
-						TRB.Functions.Color:ApplyFillColor(node, barColorEntry)
-					end
-
-					node:SetFrameLevel(self:GetBarFrameLevel(key))
-				end
-			end
+			ApplyCustomBarAppearance(settings, barTypeDef, barGroup, self:GetBarFrameLevel(key))
 		end
 	end
 	-- The Skyriding bars draw their own colors, which the pass above just replaced.

@@ -557,17 +557,12 @@ if locale == "zhCN" then
     L["DruidBalanceBarTextVariable_celestialAlignment"] = "处于天体对齐/化身：艾露恩之眷状态(仅逻辑变量)"
     L["DruidBalanceBarTextVariable_astralPower"] = "当前星界能量"
     L["DruidBalanceBarTextVariable_astralPowerMax"] = "星界能量上限"
-    L["DruidFeralBarTextVariable_energy"] = "当前能量"
-    L["DruidFeralBarTextVariable_energyMax"] = "能量上限"
     L["DruidFeralBarTextVariable_comboPoints"] = "当前连击点"
     L["DruidFeralBarTextVariable_comboPointsMax"] = "连击点上限"
     L["DruidFeralBarTextVariable_berserkTime"] = "狂暴/化身：丛林之王buff剩余时间"
     L["DruidFeralBarTextVariable_incarnationTicks"] = "化身：丛林之王剩余跳数/即将生成的连击点"
     L["DruidFeralBarTextVariable_incarnationTickTime"] = "化身：丛林之王下一次跳数/连击点生成时间"
     L["DruidFeralBarTextVariable_incarnationNextCp"] = "丛林之王生效时，下一个生成的连击点数值"
-    L["DruidRestorationBarTextVariable_mana"] = "当前法力值"
-    L["DruidRestorationBarTextVariable_manaPercent"] = "当前法力值百分比"
-    L["DruidRestorationBarTextVariable_manaMax"] = "法力值上限"
     L["DruidRestorationBarTextVariable_casting"] = "读条技能消耗的法力值"
     L["DruidRestorationBarTextVariable_efflorescenceTime"] = "百花绽放剩余时间"
     L["DruidRestorationBarTextVariable_incarnationTime"] = "化身：生命之树剩余时间"
@@ -647,9 +642,7 @@ if locale == "zhCN" then
     L["ShamanRestorationBarTextVariable_ascendanceTime"] = "升腾剩余持续时间"
     L["WarriorArmsBarTextVariable_rage"] = "当前怒气"
     L["WarriorArmsBarTextVariable_rageMax"] = "怒气上限"
-    L["DruidBalanceIcon_eclipse"] = "%s %s %s 或 %s"
     L["DruidBalanceIconDescription_eclipse"] = "当前激活的日蚀/月蚀"
-    L["DruidBalanceIcon_moon"] = "%s %s 或 %s"
     L["DruidBalanceIconDescription_moon"] = "当前月亮阶段"
     L["NewsHeaderTwintopsResourceBarUpdates"] = "双顶资源条更新日志"
     L["NewsCheckboxShowOnNewVersion"] = "新版本发布时显示"
@@ -779,9 +772,6 @@ if locale == "zhCN" then
     L["PriestShadowBarTextVariable_sotvTime"] = "虚空尖啸buff剩余时间"
     L["PriestShadowCheckboxEntropicRift"] = "熵裂"
     L["PriestShadowBarTextVariable_entropicRiftExtensionsRemaining"] = "熵裂剩余可延长次数"
-    L["DruidGuardianTextColorPickerCurrent"] = "当前怒气"
-    L["DruidGuardianTextColorPickerOverThreshold"] = "拥有足够怒气使用已启用阈值的技能"
-    L["DruidGuardianCheckboxThresholdOverTooltip"] = "当你拥有足够怒气使用「进度条显示」下已启用阈值的技能时，怒气文本颜色会发生变化。"
     L["MonkBrewmasterBarTextVariable_casting"] = "直接施放技能产生的攒/耗能量"
     L["MonkBrewmasterColorPickerCasting"] = "直接施放技能消耗的能量"
 
@@ -814,8 +804,6 @@ if locale == "zhCN" then
     L["DeathKnightBarTextVariable_runicPowerMax"] = "符文能量上限"
     L["DeathKnightColorPickerRunesBorderHeader"] = "符文边框"
     L["DeathKnightRunesCheckboxSortRunes"] = "按剩余冷却时间排序符文？"
-    L["DruidGuardianBarTextVariable_rage"] = "当前怒气"
-    L["DruidGuardianBarTextVariable_rageMax"] = "怒气上限"
     L["DruidGuardianThresholdCheckboxFrenziedRegeneration"] = "狂暴恢复"
     L["DruidGuardianThresholdCheckboxIronfur"] = "铁鬃"
     L["MageArcaneBarTextVariable_arcaneCharges"] = "当前奥术充能"
@@ -907,7 +895,6 @@ if locale == "zhCN" then
     L["MageArcaneChargesCheckboxUseHighestForAll"] = "所有奥术充能使用最高层颜色？"
     L["MageArcaneChargesCheckboxUseHighestForAllTooltip"] = "勾选后，所有奥术充能会使用当前最高层充能的颜色。例如奥术充能上限为4、当前为3层时，所有充能都会显示倒数第二层颜色，而非仅倒数第二层显示。"
     L["MageArcaneChargesColorsHeader"] = "奥术充能颜色"
-    L["DruidGuardianTextColorsHeader"] = "怒气文本颜色"
     L["ShamanEnhancementMaelstromWeaponColorsHeader"] = "漩涡武器颜色"
     L["PriestAudioCheckboxSurgeOfLight"] = "光明涌动触发时播放音效"
     L["PriestCheckboxSurgeOfLight"] = "光明涌动"
@@ -967,10 +954,6 @@ if locale == "zhCN" then
     L["DemonHunterCheckboxThresholdOvercapTooltip"] = "狂怒达到或超出设置的溢出阈值时，狂怒文本颜色发生变化。"
     L["DruidBalanceColorPickerOvercap"] = "星界能量达到或超出溢出阈值"
     L["DruidBalanceCheckboxThresholdOvercapTooltip"] = "星界能量达到或超出设置的溢出阈值时，星界能量文本颜色发生变化。"
-    L["DruidFeralColorPickerOvercap"] = "能量达到或超出溢出阈值"
-    L["DruidFeralCheckboxThresholdOvercapTooltip"] = "能量达到或超出设置的溢出阈值时，能量文本颜色发生变化。"
-    L["DruidGuardianColorPickerOvercap"] = "怒气达到或超出溢出阈值"
-    L["DruidGuardianCheckboxThresholdOvercapTooltip"] = "怒气达到或超出设置的溢出阈值时，怒气文本颜色发生变化。"
     L["HunterColorPickerOvercap"] = "集中值达到或超出溢出阈值"
     L["HunterCheckboxThresholdOvercapTooltip"] = "集中值达到或超出设置的溢出阈值时，集中值文本颜色发生变化。"
     L["PriestShadowColorPickerOvercap"] = "狂乱值达到或超出溢出阈值"
@@ -983,8 +966,6 @@ if locale == "zhCN" then
     L["WarriorCheckboxThresholdOvercapTooltip"] = "怒气达到或超出设置的溢出阈值时，怒气文本颜色发生变化。"
     L["BarTextVariableInCombatTime"] = "进入战斗时长"
     L["DemonHunterDevourerThresholdCheckboxCollapsingStarTooltip"] = "坍缩之星进度条显示施放该技能所需层数的竖线，此阈值不显示图标。"
-    L["DruidCheckboxEnableFormSwitching"] = "根据变形形态切换进度条"
-    L["DruidCheckboxEnableFormSwitchingTooltip"] = "启用后，进度条会匹配当前变形形态显示对应资源（如猫形态显示能量/连击点，熊形态显示怒气）；禁用后始终显示专精默认资源布局。"
     L["AstralPowerBar"] = "星界能量进度条"
     L["EnergyBar"] = "能量进度条"
     L["EssenceThresholdAudio"] = "精华阈值"
@@ -1092,7 +1073,6 @@ if locale == "zhCN" then
     L["DruidRestorationCheckboxNoEfflorescence"] = "无百花齐放"
     L["DruidRestorationCheckboxIncarnation"] = "化身：生命之树"
     L["HunterMarksmanshipCheckboxTrueshot"] = "强击光环"
-    L["CheckboxBorderStealth"] = "潜行"
 
 	-- Secondary Resource Audio Thresholds
     L["RogueAudioComboPointThreshold1"] = "连击点阈值1"
@@ -1159,13 +1139,9 @@ if locale == "zhCN" then
     L["FooterKofi"] = "Ko-fi上捐赠"
 
 	-- Tab Labels for Split Bar Display
-    L["TabEnergy"] = "能量"
     L["TabHealth"] = "生命值"
     L["TabTextures"] = "纹理"
     L["TabVisibility"] = "可见性"
-    L["TabRage"] = "怒气"
-    L["TabMana"] = "法力值"
-    L["TabAstralPower"] = "星界能量"
     L["TabComboPoints"] = "连击点"
     L["TabSoulFragmentsCollapsingStar"] = "灵魂残片 & 坍缩之星"
     L["TabDefensives"] = "防御技能"
@@ -1386,8 +1362,6 @@ if locale == "zhCN" then
     L["ResourceAngelicFeather"] = "天堂之羽"
 
 	-- Druid Combo Points outside Cat Form
-    L["DruidCheckboxShowComboPoints"] = "所有变形形态显示连击点"
-    L["DruidCheckboxShowComboPointsTooltip"] = "勾选后，无论当前处于何种变形形态，连击点条均会显示；取消勾选则仅在猎豹形态下显示连击点条。上方的「连击点显示时机」下拉选项仍会控制连击点条的整体显示规则。"
 
     L["DemonHunterDevourerBarTextVariable_rollingTormentFury"] = "坍缩之星结束后，通过翻滚折磨获得的恶魔之怒值"
 
@@ -1738,12 +1712,6 @@ if locale == "zhCN" then
     L["EvokerAugmentationIndicatorEssenceBurstTooltip"] = "获得精华迸发效果时，切换为此颜色。"
     L["EvokerAugmentationIndicatorEssenceBurstColor"] = "精华迸发激活"
 
-	-- Druid Indicator Colors: BarName keys
-    L["BarNameAstralPowerBar"] = "星界能量"
-    L["BarNameEnergyBar"] = "能量"
-    L["BarNameRageBar"] = "怒气"
-    L["BarNameComboPoints"] = "连击点"
-
 	-- Druid Indicator Colors: New label keys
     L["DruidBalanceCheckboxEclipseEnding"] = "日蚀/月蚀即将结束"
     L["DruidGuardianCheckboxBerserkActive"] = "狂暴/化身"
@@ -1762,20 +1730,14 @@ if locale == "zhCN" then
 	-- Druid Feral Indicator Colors (bar-agnostic tooltips and color picker labels)
     L["DruidFeralIndicatorMaxBiteTooltip"] = "能量趋近最大伤害凶猛撕咬所需值时，逐渐切换为此颜色。"
     L["DruidFeralIndicatorApexPredatorTooltip"] = "获得顶级捕食者的渴望触发效果时，切换为此颜色。"
-    L["DruidFeralIndicatorBorderStealthTooltip"] = "处于潜行状态时，切换为此颜色。"
-    L["DruidFeralIndicatorBorderOvercapTooltip"] = "能量趋近溢出阈值时，逐渐切换为此颜色。"
     L["DruidFeralIndicatorMaxBiteColor"] = "凶猛撕咬可造成最大伤害"
     L["DruidFeralIndicatorApexPredatorColor"] = "顶级捕食者的渴望触发激活"
-    L["DruidFeralIndicatorBorderStealthColor"] = "潜行中"
-    L["DruidFeralIndicatorBorderOvercapColor"] = "能量溢出"
 
 	-- Druid Guardian Indicator Colors (bar-agnostic tooltips and color picker labels)
     L["DruidGuardianIndicatorBerserkTooltip"] = "狂暴或化身：乌索克的守护者激活时，切换为此颜色。"
     L["DruidGuardianIndicatorBerserkEndTooltip"] = "狂暴将于X个公共冷却或固定时长后结束时，切换为此颜色。可在下方选项中选择判定方式。"
-    L["DruidGuardianIndicatorBorderOvercapTooltip"] = "怒气趋近溢出阈值时，逐渐切换为此颜色。"
     L["DruidGuardianIndicatorBerserkColor"] = "狂暴激活"
     L["DruidGuardianIndicatorBerserkEndColor"] = "狂暴即将结束（已配置）"
-    L["DruidGuardianIndicatorBorderOvercapColor"] = "怒气溢出"
 
 	-- Druid Restoration Indicator Colors (bar-agnostic tooltips and color picker labels)
     L["DruidRestorationIndicatorNoEfflorescenceTooltip"] = "地面未激活百花齐放时，切换为此颜色。"
@@ -2989,9 +2951,7 @@ if locale == "zhCN" then
 	L["DruidBalanceBarTextVariable_starfallNextStackTime"] = "下一个正在生效的星坠结束前的剩余秒数。"
 	L["MageFireFireBlastChargeRecharging"] = "灼烧（充能恢复中）"
 	L["ResourceDruidIronfur"] = "铁鬃"
-	L["TabIronfur"] = "铁鬃"
 	L["IronfurBar"] = "铁鬃计时条"
-	L["BarNameIronfur"] = "铁鬃"
 	L["DruidGuardianIronfurStackLineColor"] = "铁鬃叠加层数线条颜色"
 	L["DruidGuardianBarTextVariable_ironfurStacks"] = "当前生效的铁鬃层数。"
 	L["DruidGuardianBarTextVariable_ironfurTime"] = "全部当前铁鬃效果到期剩余时间（秒）。"

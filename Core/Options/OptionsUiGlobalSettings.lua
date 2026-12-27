@@ -254,7 +254,6 @@ function TRB.Functions.OptionsUi.GlobalSettings:IsEditingActiveSpec(classId, spe
 	if classId == nil and specId == nil then
 		return true -- Global panel always affects active spec
 	end
-	-- A class whose display follows shapeshift forms shares live bar state across all of its specs.
 	return TRB.Functions.Character:IsPanelForLiveSpec(classId, specId)
 end
 

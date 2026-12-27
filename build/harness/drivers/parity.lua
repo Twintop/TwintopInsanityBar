@@ -152,6 +152,18 @@ function M.WatchOtherBars(OtherBars)
 	end, seen
 end
 
+---One Color Indicator pass over a driver's own rows, as a specialization makes it.
+---@param Color table
+---@param sharedColors table
+---@param conditionMap table<string, boolean?>
+---@param barColorMap table<string, table>? # as seeded for this pass; leave out for one that only colors shared bars
+---@param unavailable table<string, boolean>?
+function M.ResolveIndicators(Color, sharedColors, conditionMap, barColorMap, unavailable)
+	if not Color:IsIndicatorPassCurrent(sharedColors, conditionMap, barColorMap, nil, unavailable) then
+		Color:ResolveIndicatorPass(sharedColors, barColorMap)
+	end
+end
+
 ---Builds every nav section's tab strip, which the options build only when a section is first shown.
 ---@param TRB table
 function M.BuildAllSections(TRB)

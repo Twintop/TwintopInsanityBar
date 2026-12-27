@@ -322,10 +322,9 @@ function hooks.afterEvents(ctx)
 		return not registered and next(enabledIds) == nil
 	end
 
-	-- A shapeshift form can draw the live spec's lines with another spec's settings, so each one alone must turn range checks on.
 	local login = entries[#entries]
-	local descriptor = Character:GetSpecDescriptor(login.classId, login.specId)
-	if descriptor ~= nil and descriptor.forms ~= nil and #entries > 1 then
+	if #RangeCheckedIds(login.compositeKey) > 0 then
+		-- Only the live spec's own settings turn range checks on.
 		for i = 1, #entries - 1 do
 			local other = entries[i]
 			UseOwnColorsWithoutRangeChecks()
@@ -335,33 +334,19 @@ function hooks.afterEvents(ctx)
 				outOfRange.enabled = true
 				Character:FillSpecializationCacheSettings(other.className, other.specName)
 				Character:RefreshSpellRangeCheckUpdate()
-				local label = login.compositeKey .. " with only " .. other.compositeKey .. "'s settings needing range checks"
-				local ownNeeds = TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(TRB.Data.specCache[login.compositeKey].settings)
-				check(label .. ": its own need none, and it has range-checked lines", not ownNeeds and #RangeCheckedIds(login.compositeKey) > 0)
-				CheckOn(label, login.compositeKey)
+				local registered = State()
+				check(login.compositeKey .. " with only " .. other.compositeKey .. "'s settings needing range checks: range checks are off", not registered and next(enabledIds) == nil)
 			end
 		end
 
-		-- Another form's line hiding with no valid target needs range checks too.
-		UseOwnColorsWithoutRangeChecks()
-		local otherDictionary = TRB.Data.specCache[entries[1].compositeKey].settings.thresholds.thresholdDictionary
-		local otherKey = next(otherDictionary)
-		if otherKey ~= nil then
-			local savedBehavior = otherDictionary[otherKey].behavior
-			otherDictionary[otherKey].behavior = { noTarget = "hideAlways" }
-			Character:RefreshSpellRangeCheckUpdate()
-			CheckOn(login.compositeKey .. " with only " .. entries[1].compositeKey .. "'s line hiding with no valid target", login.compositeKey)
-			otherDictionary[otherKey].behavior = savedBehavior
-		end
-
-		-- Global Options' out-of-range boxes reach the live spec through another spec on Global colors.
+		-- Global Options' out-of-range boxes reach a live spec on Global colors.
 		local globalOutOfRange = TRB.Data.settings.core.colors.threshold.outOfRange
 		UseOwnColorsWithoutRangeChecks()
 		globalOutOfRange.show, globalOutOfRange.enabled = true, false
-		TRB.Data.settings.core.global[entries[1].className][entries[1].specName].thresholdColors = true
-		Character:FillSpecializationCacheSettings(entries[1].className, entries[1].specName)
+		TRB.Data.settings.core.global[login.className][login.specName].thresholdColors = true
+		Character:FillSpecializationCacheSettings(login.className, login.specName)
 		Character:RefreshSpellRangeCheckUpdate()
-		local label = login.compositeKey .. " with only " .. entries[1].compositeKey .. " on Global colors"
+		local label = login.compositeKey .. " on Global colors"
 		local registered = State()
 		check(label .. ": range checks are off while Global's colors need none", not registered and next(enabledIds) == nil)
 		local globalControls = { colors = {}, checkBoxes = {} }
@@ -380,7 +365,7 @@ function hooks.afterEvents(ctx)
 	end
 
 	-- Disabling the live spec drops the immediate SwitchSpec on a spec change, leaving only Bootstrap's run to turn range checks on.
-	local from, to = entries[#entries], nil
+	local from, to = login, nil
 	for i = 1, #entries - 1 do
 		if #RangeCheckedIds(entries[i].compositeKey) > 0 then
 			to = entries[i]

@@ -53,7 +53,7 @@ end
 ---@return TRB.Templates.TextColorRow[]
 local function ListTextColors(spec, namePrefix)
 	local archetype = spec.archetype
-	local resourceName, overcap = archetype.resourceName, archetype.overcap
+	local resourceName = archetype.resourceName
 	---@type TRB.Templates.TextColorLabels
 	local labels = archetype.textColorLabels or {
 		header = L["TemplateTextColorsHeader"],
@@ -70,18 +70,30 @@ local function ListTextColors(spec, namePrefix)
 			end
 		end
 	end
-	if overcap ~= nil then
-		if overcap.textOverThreshold ~= nil then
-			rows[#rows + 1] = { key = "overThreshold", label = overcap.textOverThreshold,
-				checkbox = { name = namePrefix .. "_OverThresholdTextEnable", controlKey = "overThresholdEnabled", tooltip = overcap.textOverThresholdTooltip } }
+	---Adds the over-threshold and overcap colors of the resource a bar shows, if it can overcap.
+	---@param barKey string
+	---@param frameName string
+	local function addOvercap(barKey, frameName)
+		for _, overcap in ipairs(spec.overcaps) do
+			if overcap.barKey == barKey then
+				local overcapLabels = overcap.archetype.overcap --[[@as TRB.Templates.ArchetypeOvercap]]
+				if overcapLabels.textOverThreshold ~= nil then
+					rows[#rows + 1] = { key = overcap.overThresholdText, label = overcapLabels.textOverThreshold,
+						checkbox = { name = frameName .. "OverThresholdTextEnable", controlKey = overcap.overThresholdText .. "Enabled", tooltip = overcapLabels.textOverThresholdTooltip } }
+				end
+				rows[#rows + 1] = { key = overcap.overcapText, label = overcapLabels.textOvercap,
+					checkbox = { name = frameName .. "OvercapTextEnable", controlKey = overcap.overcapText .. "TextEnabled", tooltip = overcapLabels.textOvercapTooltip } }
+			end
 		end
-		rows[#rows + 1] = { key = "overcap", label = overcap.textOvercap,
-			checkbox = { name = namePrefix .. "_OvercapTextEnable", controlKey = "overcapTextEnabled", tooltip = overcap.textOvercapTooltip } }
 	end
+	addOvercap("primary", namePrefix .. "_")
 	for _, bar in ipairs(spec.bars) do
 		if bar.textColor ~= nil then
 			rows[#rows + 1] = { key = bar.textColor.key, label = bar.textColor.label, plain = bar.textColor.plain, ownOptions = bar.textColor.ownOptions }
 		end
+	end
+	for _, bar in ipairs(spec.bars) do
+		addOvercap(bar.key, namePrefix .. "_" .. bar.key)
 	end
 	return rows
 end
@@ -192,9 +204,14 @@ end
 ---@param bar TRB.Templates.SpecBar
 ---@return number
 local function BuildBarPanel(context, parent, controls, settings, yCoord, bar)
-	local barType = TRB.Classes.BarTypeRegistry:GetInstance():Get(bar.key)
+	local barType, resource = TRB.Classes.BarTypeRegistry:GetInstance():Get(bar.key), bar.resource
 	yCoord = OptionsUi.Layout:GenerateCustomBarDimensionsOptions(parent, controls, settings, context.classId, context.specId, yCoord, barType, context.resourceName)
-	return BuildBarTypeColors(context, parent, controls, settings, yCoord - 90, bar.key, bar)
+	yCoord = BuildBarTypeColors(context, parent, controls, settings, yCoord - 90, bar.key, bar)
+	if resource ~= nil and resource.overcap ~= nil then
+		yCoord = OptionsUi.Colors:GenerateCustomBarMaxValueOptions(parent, controls, settings, context.classId, context.specId, yCoord - 60, bar.key, resource.resourceName, 1,
+			TRB.Templates.Settings:MaxResource(context.spec, resource))
+	end
+	return yCoord
 end
 
 -- Core's own rows for the secondary colors it draws as overlays or partial fills.
@@ -227,7 +244,7 @@ end
 local function BuildSecondaryPanel(context, parent, controls, settings, yCoord)
 	local classId, specId = context.classId, context.specId
 	local secondary = context.spec.secondary --[[@as TRB.Templates.ArchetypeSecondary]]
-	yCoord = OptionsUi.Layout:GenerateComboPointDimensionsOptions(parent, controls, settings, classId, specId, yCoord, context.resourceName, secondary.name, secondary.maxNodes > 1)
+	yCoord = OptionsUi.Layout:GenerateComboPointDimensionsOptions(parent, controls, settings, classId, specId, yCoord, context.spec.secondaryResource.resourceName, secondary.name, secondary.maxNodes > 1)
 
 	yCoord = yCoord - 60
 	if secondary.colors == nil then
@@ -301,8 +318,12 @@ end
 ---@return number
 local function BuildThresholdListPanel(context, parent, controls, settings, yCoord)
 	local secondary = context.spec.secondary
+	local barTargetLabels = { primary = context.resourceName, secondary = secondary ~= nil and secondary.name or nil }
+	for _, bar in ipairs(context.spec.bars) do
+		barTargetLabels[bar.key] = BarName(bar)
+	end
 	return OptionsUi.ThresholdList:GenerateThresholdListPanel(parent, controls, settings, context.classId, context.specId, yCoord, {
-		barTargetLabels = { primary = context.resourceName, secondary = secondary ~= nil and secondary.name or nil },
+		barTargetLabels = barTargetLabels,
 		labels = context.specOptions.thresholdLabels,
 		tooltips = context.specOptions.thresholdTooltips,
 	})
@@ -432,14 +453,15 @@ end
 ---@return number
 local function BuildIndicatorColorsPanel(context, parent, controls, settings, yCoord)
 	local spec = context.spec
-	local overcap = spec.archetype.overcap
 	local indicatorDefs, endOfConfigs, stacksConfigs = {}, {}, {}
+	local gradientDefs = secretValues and {} or indicatorDefs
 	if spec.stealth then
 		indicatorDefs[1] = { key = "borderStealth", label = L["TemplateIndicatorStealth"], tooltip = L["TemplateIndicatorStealthTooltip"], colorLabel = L["TemplateIndicatorStealthColor"] }
 	end
 	for _, indicator in ipairs(spec.indicators or {}) do
 		if indicator.label ~= nil then
-			indicatorDefs[#indicatorDefs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
+			local defs = indicator.isGradient and gradientDefs or indicatorDefs
+			defs[#defs + 1] = { key = indicator.key, label = indicator.label, tooltip = indicator.tooltip, colorLabel = indicator.colorLabel, cdm = indicator.cdm }
 		end
 		local endOf, minStacks = indicator.endOf, indicator.minStacks
 		if endOf ~= nil then
@@ -463,9 +485,18 @@ local function BuildIndicatorColorsPanel(context, parent, controls, settings, yC
 			}
 		end
 	end
-	local overcapDef = overcap ~= nil and { key = "borderOvercap", label = overcap.indicatorLabel, tooltip = overcap.indicatorTooltip, colorLabel = overcap.indicatorColorLabel } or nil
-	if not secretValues then
-		indicatorDefs[#indicatorDefs + 1] = overcapDef
+	for _, overcap in ipairs(spec.overcaps) do
+		local labels = overcap.archetype.overcap --[[@as TRB.Templates.ArchetypeOvercap]]
+		local onlyBar = overcap.barKey ~= "primary"
+		gradientDefs[#gradientDefs + 1] = {
+			key = overcap.indicator,
+			label = labels.indicatorLabel,
+			tooltip = labels.indicatorTooltip,
+			colorLabel = labels.indicatorColorLabel,
+			barKeys = onlyBar and { spec.barTargets[overcap.barKey] } or nil,
+			-- A gradient on text steps at the spec's own resource, not at the bar's.
+			excludesText = onlyBar and secretValues,
+		}
 	end
 
 	local secondary = OfferedSecondary(spec)
@@ -495,19 +526,30 @@ local function BuildIndicatorColorsPanel(context, parent, controls, settings, yC
 	end
 	barTargetDefs[#barTargetDefs + 1] = OptionsUi.Indicators:BuildTextTargetDef(textElements, plainText)
 
-	return OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, settings, context.classId, context.specId, yCoord, {
+	yCoord = OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent, controls, settings, context.classId, context.specId, yCoord, {
 		indicatorDefs = indicatorDefs,
-		gradientDefs = secretValues and overcapDef ~= nil and { overcapDef } or nil,
+		gradientDefs = secretValues and gradientDefs or nil,
 		barTargetDefs = barTargetDefs,
 		ddNamePrefix = "TwintopResourceBar_" .. context.namePrefix,
 		endOfConfigs = #endOfConfigs > 0 and endOfConfigs or nil,
 		stacksConfigs = #stacksConfigs > 0 and stacksConfigs or nil,
-		overcapConfig = overcap ~= nil and {
+		overcapConfig = spec.archetype.overcap ~= nil and {
 			primaryResourceString = context.resourceName,
 			primaryResourceMax = context.maxResource,
 		} or nil,
 		thresholdLabels = context.specOptions.thresholdLabels,
 	})
+	for i, overcap in ipairs(spec.overcaps) do
+		if overcap.barKey ~= "primary" then
+			if i == 1 then
+				yCoord = yCoord - 40
+				controls.overcappingConfiguration = OptionsUi.Primitives:BuildSectionHeader(parent, L["OvercappingConfigurationHeader"], oUi.xCoord, yCoord)
+			end
+			yCoord = OptionsUi.Colors:GenerateOvercapThresholdRows(parent, controls, settings.bars[overcap.barKey].overcap, context.namePrefix, overcap.archetype.resourceType,
+				yCoord - (i == 1 and 40 or 60), overcap.archetype.resourceName, TRB.Templates.Settings:MaxResource(spec, overcap.archetype))
+		end
+	end
+	return yCoord
 end
 
 ---Builds the reset-defaults tab for one spec.
@@ -652,17 +694,22 @@ local function ConstructSpecPanel(context, cache, resetDefaultsPanel)
 	local tabs = {
 		{ "resourceBar", context.resourceName, oUi.tabWidth.small, tab("resourceBar", BuildResourcePanel), visibilityKey = "primary" },
 	}
+	---@param isPowerBar boolean
+	local function addBarTabs(isPowerBar)
+		for _, bar in ipairs(spec.bars) do
+			if (bar.resource ~= nil) == isPowerBar and not bar.unavailable then
+				local title, tabKey = BarName(bar), bar.key .. "Bar"
+				tabs[#tabs + 1] = { tabKey, title, oUi.tabWidth[bar.tabWidth] or BarTabWidth(title), tab(tabKey, BuildBarPanel, bar), visibilityKey = bar.key }
+			end
+		end
+	end
+	addBarTabs(true)
 	local secondary = OfferedSecondary(spec)
 	if secondary ~= nil then
 		local title = secondary.tabLabel or secondary.name
 		tabs[#tabs + 1] = { "comboPoints", title, BarTabWidth(title), tab("comboPoints", BuildSecondaryPanel), visibilityKey = "secondary" }
 	end
-	for _, bar in ipairs(spec.bars) do
-		if not bar.unavailable then
-			local title, tabKey = BarName(bar), bar.key .. "Bar"
-			tabs[#tabs + 1] = { tabKey, title, BarTabWidth(title), tab(tabKey, BuildBarPanel, bar), visibilityKey = bar.key }
-		end
-	end
+	addBarTabs(false)
 	tabs[#tabs + 1] = { "healthBar", L["TabHealth"], oUi.tabWidth.small, tab("healthBar", BuildHealthPanel), visibilityKey = "health" }
 	tabs[#tabs + 1] = { "indicatorColors", L["TabIndicatorColors"], oUi.tabWidth.large, tab("indicatorColors", BuildIndicatorColorsPanel) }
 	tabs[#tabs + 1] = { "thresholdSettings", L["TabThresholdSettings"], oUi.tabWidth.large, tab("thresholdSettings", BuildThresholdSettingsPanel) }
@@ -727,7 +774,7 @@ function TRB.Templates.Options:Install(className, optionsBySpec)
 			specId = spec.entry.specId,
 			namePrefix = namePrefix,
 			resourceName = spec.archetype.resourceName,
-			maxResource = TRB.Templates.Settings:MaxResource(spec),
+			maxResource = TRB.Templates.Settings:MaxResource(spec, spec.archetype),
 			textColors = ListTextColors(spec, namePrefix),
 		}
 		local resetDefaultsPanel = BuildResetDefaultsPanel(classDef, spec, specOptions, loadDefaultSettings)

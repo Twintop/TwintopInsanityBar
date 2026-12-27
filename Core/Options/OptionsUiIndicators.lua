@@ -481,8 +481,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		end
 		local allowed = {}
 		for _, barDef in ipairs(barTargetDefs) do
-			-- Text isn't a bar, so a row limited to some bars still offers it.
-			if barDef.isText then
+			-- Text isn't a bar, so a row limited to some bars still offers it unless its def says otherwise.
+			if barDef.isText and not def.excludesText then
 				allowed[#allowed + 1] = barDef
 			end
 			for _, barKey in ipairs(def.barKeys) do
@@ -1170,9 +1170,8 @@ function TRB.Functions.OptionsUi.Indicators:GenerateIndicatorColorsPanel(parent,
 		local character = TRB.Data.character
 		if character ~= nil and character.classId == classId and character.specId == specId then
 			TRB.Functions.Character:RefreshSpellRangeCheckUpdate()
+			TRB.Functions.ThresholdCooldowns:Sync()
 		end
-		-- A Druid form follows another spec's indicators, so this spec's edit can matter while playing a sibling.
-		TRB.Functions.ThresholdCooldowns:Sync()
 	end
 
 	---Why Add and Edit can't be used right now (nil when they can), and the layout status behind it.

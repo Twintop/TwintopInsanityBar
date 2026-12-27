@@ -6,6 +6,20 @@ TRB.Classes = TRB.Classes or {}
 TRB.Functions = TRB.Functions or {}
 -- The flavor's shapeshift form conditions; every descriptor is declared before this file loads.
 local FORM_CONDITIONS = TRB.Classes.SpecDescriptor:GetFormConditions()
+-- Hard-hide form conditions that stay with a specialization's bar, so Global Options and presets only ever add to them.
+local OWN_FORM_KEYS = {}
+-- displayBar flags that only settings from before that still have.
+local OLD_FORM_FLAGS = {}
+for _, group in ipairs(TRB.Classes.SpecDescriptor:GetFormConditionGroups()) do
+	if group.staysWithBar then
+		for _, key in ipairs(group.keys) do
+			OWN_FORM_KEYS[key] = true
+		end
+		for _, flag in ipairs(group.oldFlags or {}) do
+			OLD_FORM_FLAGS[flag] = true
+		end
+	end
+end
 
 ---@class TRB.Classes.BarVisibilityContext
 ---@field force boolean # Whether to force-hide all bars (e.g., spec switch or render transition)
@@ -201,7 +215,6 @@ end
 ---@field showNodesCount number|nil # If set, calls :ShowNodes(n) when showing the bar
 ---@field setMaxNodes number|nil # If set, calls :SetMaxNodes(n) before showing the bar
 ---@field boolShowCached boolean|nil # Cached result of ShouldShowBar from last dirty evaluation; used by Phase 3 to skip curve when boolean conditions already satisfied
----@field forceHideCached boolean|nil # Cached result of hard-hide/force/unsupported evaluation from last dirty evaluation
 ---@field thresholdEligibleCached boolean|nil # Cached threshold eligibility from last dirty evaluation; false when force/neverShow/unsupported prevent curve evaluation
 ---@field isActive boolean|nil # A custom bar's own state for its When Active condition: its timer is running or its count isn't 0
 TRB.Classes.BarVisibilityEntry = {}
@@ -263,6 +276,22 @@ function TRB.Functions.BarVisibility:SpecFollowsGlobal(core, className, specName
 	return type(flags) == "table" and flags[flagKey] == true
 end
 
+---The displayBar key of the Global Options entry a bar follows: its bar type's `globalKey`, else its own.
+---@param key string # The bar's displayBar key
+---@return string
+function TRB.Functions.BarVisibility:GetGlobalKey(key)
+	local definition = TRB.Classes.BarTypeRegistry:GetInstance():Get(key)
+	return definition ~= nil and definition.globalKey or key
+end
+
+---The Global Options entry a bar follows, or nil when there is none.
+---@param key string # The bar's displayBar key
+---@param coreDisplayBar table? # Global Options' displayBar
+---@return table?
+function TRB.Functions.BarVisibility:GetGlobalEntry(key, coreDisplayBar)
+	return coreDisplayBar ~= nil and coreDisplayBar[self:GetGlobalKey(key)] or nil
+end
+
 ---Whether a specialization's bar follows Global Options' visibility: Global Options has an entry for the bar, and the
 ---bar's own `useGlobal` says so, or is nil and the specialization's flag says so.
 ---@param key string # The displayBar key
@@ -274,7 +303,7 @@ end
 ---@return boolean
 function TRB.Functions.BarVisibility:IsEntryGlobal(key, coreDisplayBar, specDisplayBar, specFollowsGlobal, className, specName)
 	local registry = TRB.Classes.BarTypeRegistry
-	if coreDisplayBar == nil or coreDisplayBar[key] == nil or not registry:IsGlobalScopeBar(key) then
+	if self:GetGlobalEntry(key, coreDisplayBar) == nil or not registry:IsGlobalScopeBar(key) then
 		return false
 	end
 	if registry:IsTotemBar(key) and className ~= nil and specName ~= nil then
@@ -374,11 +403,12 @@ end
 ---The true keys of a condition table as one sorted string, so a missing key and a false one compare equal.
 ---@param conditions table?
 ---@param onlyKeys table<string, boolean>? # Count only these keys
+---@param skipKeys table<string, boolean>? # Leave out these keys
 ---@return string
-local function TrueKeys(conditions, onlyKeys)
+local function TrueKeys(conditions, onlyKeys, skipKeys)
 	local keys = {}
 	for key, value in pairs(conditions or {}) do
-		if value == true and (onlyKeys == nil or onlyKeys[key]) then
+		if value == true and (onlyKeys == nil or onlyKeys[key]) and (skipKeys == nil or not skipKeys[key]) then
 			keys[#keys + 1] = key
 		end
 	end
@@ -393,8 +423,9 @@ local CASTBAR_PROFILE_KEYS = { castbar = true, targetCastbar = true, petCastbar 
 ---A string identifying the preset-covered values of an entry or preset, so equal looks compare equal.
 ---@param source table
 ---@param profileKey string? # The kind of bar, which decides which hard-hide conditions count
+---@param isSpecBar boolean? # Leave out the form conditions that stay with a specialization's bar
 ---@return string
-function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey)
+function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey, isSpecBar)
 	return table.concat({
 		tostring(source.alwaysShow == true),
 		tostring(source.smooth == true),
@@ -403,7 +434,7 @@ function TRB.Functions.BarVisibility:GetPresetSignature(source, profileKey)
 		tostring(source.fadeDuration or 0),
 		tostring(source.fadeDelay or 0),
 		TrueKeys(source.conditions),
-		TrueKeys(source.hideConditions, CASTBAR_PROFILE_KEYS[profileKey] and CASTBAR_HIDE_KEYS or nil),
+		TrueKeys(source.hideConditions, CASTBAR_PROFILE_KEYS[profileKey] and CASTBAR_HIDE_KEYS or nil, isSpecBar and OWN_FORM_KEYS or nil),
 	}, ";")
 end
 
@@ -425,7 +456,9 @@ end
 ---Copies the preset-covered fields from one entry or preset onto another, leaving everything else alone.
 ---@param source table
 ---@param destination table
-function TRB.Functions.BarVisibility:CopyPresetFields(source, destination)
+---@param isSpecBar boolean? # One of the two is a specialization's bar, so the form conditions that stay with a bar aren't copied over
+function TRB.Functions.BarVisibility:CopyPresetFields(source, destination, isSpecBar)
+	local ownConditions = destination.hideConditions or {}
 	for _, field in ipairs(PRESET_FIELDS) do
 		local value = TRB.Functions.Table:DeepCopy(source[field])
 		if value == nil and PRESET_TABLE_FIELDS[field] then
@@ -433,16 +466,22 @@ function TRB.Functions.BarVisibility:CopyPresetFields(source, destination)
 		end
 		destination[field] = value
 	end
+	if isSpecBar then
+		for key in pairs(OWN_FORM_KEYS) do
+			destination.hideConditions[key] = ownConditions[key]
+		end
+	end
 end
 
 ---Creates a preset from an entry's current values and stores it.
 ---@param source table # An entry or preset to copy the values from
 ---@param profileKey string
 ---@param name string
+---@param isSpecBar boolean? # The source is a specialization's bar, whose own form conditions stay with it
 ---@return table preset
-function TRB.Functions.BarVisibility:NewPreset(source, profileKey, name)
+function TRB.Functions.BarVisibility:NewPreset(source, profileKey, name, isSpecBar)
 	local preset = { guid = TRB.Functions.String:Guid(), name = name, profileKey = profileKey }
-	self:CopyPresetFields(source, preset)
+	self:CopyPresetFields(source, preset, isSpecBar)
 	local core = TRB.Data.settings.core
 	core.visibilityPresets = core.visibilityPresets or {}
 	core.visibilityPresets[preset.guid] = preset
@@ -451,13 +490,20 @@ end
 
 ---A copy of a visibility entry as the spec cache holds it, with its preset's values laid over it. A preset that no
 ---longer exists leaves the entry's own values standing.
----@param entry table
+---@param entry table # The saved entry the values come from
+---@param own table? # The specialization's entry for the bar, whose form conditions stay with it
 ---@return table
-function TRB.Functions.BarVisibility:ComposeEntry(entry)
+function TRB.Functions.BarVisibility:ComposeEntry(entry, own)
 	local composed = TRB.Functions.Table:DeepCopy(entry)
 	local preset = self:GetPreset(entry.presetId)
 	if preset ~= nil then
 		self:CopyPresetFields(preset, composed)
+	end
+	if own ~= nil and own.hideConditions ~= nil then
+		for key in pairs(OWN_FORM_KEYS) do
+			composed.hideConditions = composed.hideConditions or {}
+			composed.hideConditions[key] = own.hideConditions[key] or composed.hideConditions[key] or false
+		end
 	end
 	return composed
 end
@@ -466,20 +512,21 @@ end
 ---saved entry directly or finds the preset gone.
 ---@param entry table
 ---@param presetId string
-function TRB.Functions.BarVisibility:LinkEntry(entry, presetId)
+---@param isSpecBar boolean? # The entry is a specialization's, so its own form conditions stay
+function TRB.Functions.BarVisibility:LinkEntry(entry, presetId, isSpecBar)
 	entry.presetId = presetId
 	local preset = self:GetPreset(presetId)
 	if preset ~= nil then
-		self:CopyPresetFields(preset, entry)
+		self:CopyPresetFields(preset, entry, isSpecBar)
 	end
 end
 
 ---Detaches an entry from its preset, keeping the values it was showing.
 ---@param entry table
-function TRB.Functions.BarVisibility:UnlinkEntry(entry)
-	local preset = self:GetPreset(entry.presetId)
-	if preset ~= nil then
-		self:CopyPresetFields(preset, entry)
+---@param isSpecBar boolean? # The entry is a specialization's, so its own form conditions were showing too
+function TRB.Functions.BarVisibility:UnlinkEntry(entry, isSpecBar)
+	if self:GetPreset(entry.presetId) ~= nil then
+		self:CopyPresetFields(self:ComposeEntry(entry, isSpecBar and entry or nil), entry)
 	end
 	entry.presetId = nil
 end
@@ -542,9 +589,9 @@ function TRB.Functions.BarVisibility:PushPresetToEntries(presetId)
 	if preset == nil then
 		return
 	end
-	self:ForEachEntryOfAllProfiles(function(entry)
+	self:ForEachEntryOfAllProfiles(function(entry, _, _, isCore)
 		if entry.presetId == presetId then
-			self:CopyPresetFields(preset, entry)
+			self:CopyPresetFields(preset, entry, not isCore)
 		end
 	end)
 end
@@ -566,7 +613,7 @@ function TRB.Functions.BarVisibility:CountAllPresetUses()
 	self:ForEachEntryOfAllProfiles(function(entry, key, displayBar, isCore, className, specName)
 		local read = entry
 		if not isCore and self:IsEntryGlobal(key, coreDisplayBar, displayBar, self:SpecFollowsGlobal(core, className, specName, "displayBar"), className, specName) then
-			read = coreDisplayBar[key]
+			read = self:GetGlobalEntry(key, coreDisplayBar) or entry
 		end
 		if read.presetId ~= nil then
 			uses[read.presetId] = (uses[read.presetId] or 0) + 1
@@ -578,26 +625,39 @@ end
 ---Detaches every entry that names a preset, stored profiles included, each keeping the values it was showing.
 ---@param presetId string
 function TRB.Functions.BarVisibility:UnlinkPreset(presetId)
-	self:ForEachEntryOfAllProfiles(function(entry)
+	self:ForEachEntryOfAllProfiles(function(entry, _, _, isCore)
 		if entry.presetId == presetId then
-			self:UnlinkEntry(entry)
+			self:UnlinkEntry(entry, not isCore)
 		end
 	end)
 end
 
+---Whether a specialization's form conditions stay with its bars, so that a preset can match whatever forms they hide in.
+---@param displayBar table # The specialization's
+---@return boolean
+function TRB.Functions.BarVisibility:KeepsFormConditions(displayBar)
+	for flag in pairs(OLD_FORM_FLAGS) do
+		if displayBar[flag] ~= nil then
+			return false
+		end
+	end
+	return true
+end
+
 ---Which preset an imported entry keeps: its own, only while the presets it will read hold that preset with the entry's
 ---values. Otherwise nil, so the bar shows its own values, which are what the exporter's bar showed.
----@param entry table # The entry as imported
+---@param entry table # The entry as imported, a specialization's
 ---@param key string # Its displayBar key
 ---@param presets table<string, table>? # The presets the entry will read
+---@param displayBar table # The specialization's
 ---@return string?
-function TRB.Functions.BarVisibility:GetImportedPresetId(entry, key, presets)
+function TRB.Functions.BarVisibility:GetImportedPresetId(entry, key, presets, displayBar)
 	local preset = entry.presetId ~= nil and presets ~= nil and presets[entry.presetId] or nil
 	if type(preset) ~= "table" then
 		return nil
 	end
-	local profileKey = self:GetProfileKeyForBar(key)
-	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey) ~= self:GetPresetSignature(entry, profileKey) then
+	local profileKey, keepsForms = self:GetProfileKeyForBar(key), self:KeepsFormConditions(displayBar)
+	if preset.profileKey ~= profileKey or self:GetPresetSignature(preset, profileKey, keepsForms) ~= self:GetPresetSignature(entry, profileKey, keepsForms) then
 		return nil
 	end
 	return entry.presetId
@@ -612,7 +672,7 @@ function TRB.Functions.BarVisibility:SettleImportedPresetLinks(piece, presets)
 	end
 	for key, entry in pairs(piece.displayBar) do
 		if type(entry) == "table" then
-			entry.presetId = self:GetImportedPresetId(entry, key, presets)
+			entry.presetId = self:GetImportedPresetId(entry, key, presets, piece.displayBar)
 		end
 	end
 end
@@ -657,7 +717,6 @@ function TRB.Functions.BarVisibility:AddEntry(entries, barGroup, visibilitySetti
 	entry.setMaxNodes = setMaxNodes
 	entry.isActive = nil
 	entry.boolShowCached = nil
-	entry.forceHideCached = nil
 	entry.thresholdEligibleCached = nil
 	entries[index] = entry
 end
@@ -756,6 +815,28 @@ local function HasMatchingFormCondition(conditions, context)
 	for _, condition in ipairs(FORM_CONDITIONS) do
 		local key = condition.key
 		if conditions[key] == true and context[key] == true then
+			return true
+		end
+	end
+	return false
+end
+
+---Whether one of a bar's own form conditions hides it in the current shapeshift form.
+---@param entry trbBarVisibilitySetting? # its composed entry
+---@return boolean
+function TRB.Functions.BarVisibility:IsHiddenByForm(entry)
+	local conditions = entry ~= nil and entry.hideConditions or nil
+	if conditions == nil then
+		return false
+	end
+	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	local forms = descriptor and descriptor.forms
+	local form = forms ~= nil and (TRB.Data.character.currentShapeshiftForm or forms.defaultForm) or nil
+	if form == nil then
+		return false
+	end
+	for _, condition in ipairs(FORM_CONDITIONS) do
+		if conditions[condition.key] == true and condition.forms[form] == true then
 			return true
 		end
 	end
@@ -1385,9 +1466,9 @@ end
 ---shows or hides the bar text.
 ---@param anyShowing boolean # Whether any entry is showing
 ---@param snapshotData TRB.Classes.SnapshotData
----@param barTextSettings table?
+---@param settings table?
 ---@return boolean # Whether any bar is showing (isTracking value)
-local function FinishPass(anyShowing, snapshotData, barTextSettings)
+local function FinishPass(anyShowing, snapshotData, settings)
 	-- Not a ProcessBars entry, but isTracking gates the bar text its anchored entries render through, so it
 	-- counts as showing for as long as it is on screen -- IsActive() blanks that text through every fade-out.
 	if not anyShowing and (TRB.Functions.Castbar:IsRendering() or TRB.Functions.PetCastbar:IsRendering()) then
@@ -1427,10 +1508,10 @@ local function FinishPass(anyShowing, snapshotData, barTextSettings)
 		TRB.Functions.Color:ClearResolvedText()
 	end
 
-	if anyShowing and barTextSettings ~= nil then
-		TRB.Functions.BarText:Show(barTextSettings)
+	if anyShowing and settings ~= nil then
+		TRB.Functions.BarText:Show(settings)
 	else
-		TRB.Functions.BarText:Hide(barTextSettings)
+		TRB.Functions.BarText:Hide(settings)
 	end
 	return anyShowing
 end
@@ -1443,10 +1524,9 @@ end
 ---@param context TRB.Classes.BarVisibilityContext # The shared environment snapshot
 ---@param entries TRB.Classes.BarVisibilityEntry[] # Array of bar entries to process
 ---@param snapshotData TRB.Classes.SnapshotData # The snapshot data to update isTracking on
----@param settings table|nil # The spec settings the visibility curves read, and BarText:Show/Hide unless barTextSettings is given
----@param barTextSettings table|nil # The settings whose bar text list built the text frames, when they differ from settings
+---@param settings table|nil # The spec settings the visibility curves and BarText:Show/Hide read
 ---@return boolean # Whether any bar is showing (isTracking value)
-function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, settings, barTextSettings)
+function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData, settings)
 	-- The bars the user added join every class's list here; Edit Mode's and Preview's entries already hold every group.
 	if not TRB.Functions.EditMode:IsShowingAllBars() then
 		TRB.Functions.CustomBars:AppendVisibilityEntries(entries, TRB.Frames.barGroups)
@@ -1455,7 +1535,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	local curveReplay = self.curveReplay
 	if self.selfDrivenDirty then
 		if self:KeepEntries(context, entries, settings) then
-			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, settings)
 			ReadUneventedInputs(self.curveRecheck)
 			self:MarkClean()
 			return isShowing
@@ -1503,7 +1583,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 				--  (a) skip the curve when boolean conditions already satisfy the OR,
 				--  (b) skip the curve when force/neverShow/unsupported make it ineligible.
 				entry.boolShowCached = boolShow
-				entry.forceHideCached = forceHide
+				entry.barGroup.forceHidden = forceHide
 				local thresholdEligible = entry.enabled
 					and visSettings ~= nil
 					and not forceHide
@@ -1515,6 +1595,10 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 					targetAlpha = 0
 					fadeDuration = 0
 					fadeDelay = 0
+					-- A bar that has to hide goes at once, also during a fade: another one can have its place by now.
+					if entry.barGroup.currentAlpha > 0 then
+						entry.barGroup.targetAlpha = -1
+					end
 				elseif hasCurve and boolShow then
 					-- Boolean conditions already satisfied (OR short-circuit).
 					-- Show at active alpha; the curve is not needed this tick.
@@ -1619,6 +1703,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	for _, entry in ipairs(entries) do
 		if entry.barGroup ~= nil and entry.barGroup.containerFrame then
 			if entry.barGroup.currentAlpha > 0 then
+				entry.barGroup.hiddenByForm = false
 				if entry.barGroup.layoutHeight and entry.barGroup.layoutHeight > 0 then
 					entry.barGroup.containerFrame:SetHeight(entry.barGroup.layoutHeight)
 				end
@@ -1628,10 +1713,14 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 			else
 				-- Determine if this bar is permanently hidden (collapse) or
 				-- dynamically hidden (maintain height as invisible scaffold).
+				local hiddenByForm = self:IsHiddenByForm(entry.visibilitySettings)
+				entry.barGroup.hiddenByForm = hiddenByForm
 				local isPermanentlyHidden = not entry.enabled
 					or entry.visibilitySettings == nil
 					or entry.visibilitySettings.neverShow == true
-					or entry.forceHideCached == true
+					-- A fade-only pass doesn't look at the conditions, so this is what the last full one found.
+					or entry.barGroup.forceHidden == true
+					or hiddenByForm
 				if isPermanentlyHidden then
 					entry.barGroup.containerFrame:SetHeight(0.001)
 					entry.barGroup.containerFrame:SetWidth(0.001)
@@ -1653,7 +1742,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 	if recordPass then
 		curveReplay.entriesShowing = anyShowing
 	end
-	anyShowing = FinishPass(anyShowing, snapshotData, barTextSettings or settings)
+	anyShowing = FinishPass(anyShowing, snapshotData, settings)
 
 	if recordPass then
 		curveReplay.settings = settings

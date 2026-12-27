@@ -35,7 +35,7 @@ index 2626c017..0a666744 100644
 +			if TRB.Frames.timerFrame.costProbe ~= nil then
 +				TRB.Frames.timerFrame:ProbeCount("visibility kept")
 +			end
- 			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, barTextSettings or settings)
+ 			local isShowing = FinishPass(curveReplay.entriesShowing, snapshotData, settings)
  			ReadUneventedInputs(self.curveRecheck)
  			self:MarkClean()
 @@ -1470,6 +1478,11 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
@@ -96,7 +96,7 @@ diff --git a/Core/Init.lua b/Core/Init.lua
 index 6522a7d8..4792c278 100644
 --- a/Core/Init.lua
 +++ b/Core/Init.lua
-@@ -301,16 +301,677 @@ TRB.Frames.textFrames = {}
+@@ -301,16 +301,676 @@ TRB.Frames.textFrames = {}
  ---@field public sinceLastUpdate number
  ---@field public characterCheckSinceLastUpdate number
  ---@field public onUpdate fun(self: TRB.Classes.TimerFrame, sinceLastUpdate: number)
@@ -175,7 +175,6 @@ index 6522a7d8..4792c278 100644
 +	{ "audio", "AudioCues", "UpdateBuffCues" },
 +	{ "audio", "AudioCues", "FireGroup" },
 +	{ "audio", "AudioCues", "FireValueGroup" },
-+	{ "indicators", "Color", "ApplyIndicatorColors" },
 +	{ "indicators", "Color", "IsIndicatorPassCurrent" },
 +	{ "indicators", "Color", "ResolveIndicatorPass" },
 +	{ "indicators", "Bar", "ApplyNodeIndicators" },
@@ -774,7 +773,7 @@ index 6522a7d8..4792c278 100644
  		local sinceCharacterCheck = self.characterCheckSinceLastUpdate + elapsed
  		if sinceCharacterCheck >= TRB.Data.settings.core.dataRefreshRate then -- in seconds
  			TRB.Data.character.latency = TRB.Functions.Character:GetLatency()
-@@ -330,6 +991,29 @@ function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
+@@ -330,6 +990,29 @@ function TRB.Frames.timerFrame:onUpdate(sinceLastUpdate)
  		TRB.Functions.CurveMemo:SetActive(false)
  		TRB.Data.editEpoch = nil
  		self.sinceLastUpdate = 0
@@ -804,7 +803,7 @@ index 6522a7d8..4792c278 100644
  	end
  end
  
-@@ -469,6 +1153,35 @@ function SlashCmdList.TWINTOP(msg)
+@@ -469,6 +1152,35 @@ function SlashCmdList.TWINTOP(msg)
  		TRB.Functions.Bar:PrintDiagnostics()
  	elseif cmd == "castname" then
  		TRB.Functions.Castbar:ToggleCastNameEcho()

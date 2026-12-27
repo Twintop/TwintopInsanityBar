@@ -87,7 +87,7 @@ function hooks.afterEvents(ctx)
 	local function Resolve(a, b)
 		conditions.driverA, conditions.driverB = a, b
 		TRB.Data.lookupDirty = false
-		try("ApplyIndicatorColors", function() Color:ApplyIndicatorColors(shared, conditions, nil) end)
+		try("resolve the Color Indicators", function() parity.ResolveIndicators(Color, shared, conditions, nil) end)
 		return TRB.Data.lookupDirty == true
 	end
 
@@ -326,7 +326,7 @@ function hooks.afterEvents(ctx)
 	-- The runtimes: every specialization paints a resolved text color on the values that use it.
 	local isTemplate = TRB.Flavor.id == "forever" or TRB.Flavor.id == "classic" or TRB.Flavor.id == "tbc"
 	local isDruid = character.classId == 11
-	-- Each live Druid specialization draws its own bars only in its form.
+	-- A live Druid's $resource stands for the power of its form, so each specialization is checked in the form of its own.
 	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 	---Refreshes every lookup with the driver's rows resolved, as a tick does: nothing but the rows marks it changed.
 	local function Lookup(a, b)
@@ -429,6 +429,7 @@ function hooks.afterEvents(ctx)
 		-- A template Druid's form bars: Over Threshold and Overcap color that form's power in combat.
 		if isTemplate and isDruid then
 			local druidText = TRB.Data.settings[entry.className][entry.specName].colors.text
+			local thresholdDictionary = TRB.Data.specCache[entry.compositeKey].settings.thresholds.thresholdDictionary
 			local saved = {
 				inCombat = TRB.Data.character.inCombat, thresholdSpells = TRB.Data.cache.thresholdSpells, overThreshold = druidText.rageOverThreshold.enabled,
 				overcap = druidText.rageOvercap.enabled, targetsA = shared.indicatorColors.driverA.targets, targetsB = shared.indicatorColors.driverB.targets,
@@ -439,6 +440,7 @@ function hooks.afterEvents(ctx)
 			desktop.UnitPower = function() return formPower end
 			TRB.Data.character.inCombat = true
 			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", barTarget = "rage", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			thresholdDictionary.driverUsable = { enabled = true }
 			druidText.rageOverThreshold.enabled = true
 			druidText.rageOvercap.enabled = true
 			shared.indicatorColors.driverA.targets = { text = { rageOverThreshold = true } }
@@ -453,6 +455,7 @@ function hooks.afterEvents(ctx)
 			formPower = 0
 			TRB.Data.character.inCombat = saved.inCombat
 			TRB.Data.cache.thresholdSpells = saved.thresholdSpells
+			thresholdDictionary.driverUsable = nil
 			druidText.rageOverThreshold.enabled = saved.overThreshold
 			druidText.rageOvercap.enabled = saved.overcap
 			shared.indicatorColors.driverA.targets = saved.targetsA
@@ -546,46 +549,50 @@ function hooks.afterEvents(ctx)
 			Lookup(false, false)
 		end
 
-		-- A live Druid in Cat Form outside Feral: Feral's Overcap row and Overcap text color drive the Energy bar and $energy.
-		if TRB.Flavor.id == "mainline" and isDruid and entry.compositeKey ~= "druid_feral" and form ~= nil then
-			local feral = TRB.Data.settings.druid.feral
-			local primary = TRB.Frames.barGroups ~= nil and TRB.Frames.barGroups.primary or nil
-			local node = primary ~= nil and primary:GetNode(1) or nil
-			local attributes = TRB.Data.snapshotData.attributes
-			local savedCombat, savedEnabled, savedDisplay = TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId
+		-- A live Druid's Energy bar outside Feral has an Overcap row and an Overcap text color of its own, which rest outside of Cat Form.
+		local energyBar = TRB.Flavor.id == "mainline" and isDruid and TRB.Frames.barGroups.energy or nil
+		if energyBar ~= nil then
+			local overcapText = TRB.Data.settings[entry.className][entry.specName].colors.text.energyOvercap
+			local savedCombat, savedEnabled = TRB.Data.character.inCombat, overcapText.enabled
 			local catPower, catPowerMax, catForm = desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID
-			desktop.GetShapeshiftFormID = function() return 1 end
-			TRB.Data.character.currentShapeshiftFormId = 1
-			TRB.Data.character.currentShapeshiftForm = "cat"
-			TRB.Data.character.inCombat = true
-			feral.colors.text.overcap.enabled = true
 			desktop.UnitPowerMax = function() return 100 end
 			desktop.UnitPower = function() return 100 end
-			local borderCurves = 0
-			if node ~= nil then
-				local setBorderColorCurve = node.SetBorderColorCurve
-				node.SetBorderColorCurve = function(self, ...)
-					borderCurves = borderCurves + 1
-					return setBorderColorCurve(self, ...)
-				end
+			TRB.Data.character.inCombat = true
+			overcapText.enabled = true
+			local node, borderCurves = energyBar:GetNode(1), 0
+			local setBorderColorCurve = node.SetBorderColorCurve
+			node.SetBorderColorCurve = function(self, ...)
+				borderCurves = borderCurves + 1
+				return setBorderColorCurve(self, ...)
+			end
+			local function Shift(formId)
+				desktop.GetShapeshiftFormID = function() return formId end
+				try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
+			end
+			---Whether a draw steps the Energy bar's border along a curve.
+			local function StepsBorder()
 				-- The bars' visibility is not what this checks, so the draw runs as though they show.
+				local attributes = TRB.Data.snapshotData.attributes
 				local hideResourceBar, wasTracking = TRB.Functions.Bar.HideResourceBar, attributes.isTracking
-				TRB.Functions.Bar.HideResourceBar = function() attributes.isTracking = true end
+				TRB.Functions.Bar.HideResourceBar = function() attributes.isTracking, energyBar.hiddenByForm = true, false end
+				borderCurves = 0
+				Color:MarkPaintStale()
 				try("draw", function() triggerUpdates(TRB.Functions.Class) end)
 				TRB.Functions.Bar.HideResourceBar, attributes.isTracking = hideResourceBar, wasTracking
-				node.SetBorderColorCurve = nil
+				return borderCurves > 0
 			end
-			check(label .. ": in Cat Form, Feral's Overcap row colors the Energy bar's border", borderCurves > 0)
-			check(label .. ": and Feral's Overcap text color paints $energy at the cap", HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			Shift(1)
+			check(label .. ": in Cat Form, its Energy Overcap row colors the Energy bar's border", StepsBorder())
+			check(label .. ": and its Energy Overcap text color paints $energy at the cap", HasColor(Lookup(false, false)["$energy"], overcapText.color))
 			TRB.Data.character.inCombat = false
-			check(label .. ": but not out of combat", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
+			check(label .. ": but not out of combat", not HasColor(Lookup(false, false)["$energy"], overcapText.color) and not StepsBorder())
 			TRB.Data.character.inCombat = true
-			attributes.druidDisplaySpecId = entry.specId
-			check(label .. ": or out of Cat Form", not HasColor(Lookup(false, false)["$energy"], feral.colors.text.overcap.color))
-			TRB.Data.character.inCombat, feral.colors.text.overcap.enabled, attributes.druidDisplaySpecId = savedCombat, savedEnabled, savedDisplay
+			Shift(5)
+			check(label .. ": or out of Cat Form", not HasColor(Lookup(false, false)["$energy"], overcapText.color) and not StepsBorder())
+			node.SetBorderColorCurve = nil
+			TRB.Data.character.inCombat, overcapText.enabled = savedCombat, savedEnabled
 			desktop.UnitPower, desktop.UnitPowerMax, desktop.GetShapeshiftFormID = catPower, catPowerMax, catForm
-			TRB.Data.character.currentShapeshiftFormId = form[1]
-			TRB.Data.character.currentShapeshiftForm = form[2]
+			try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
 			try("draw", function() triggerUpdates(TRB.Functions.Class) end)
 			Lookup(false, false)
 		end
@@ -602,7 +609,7 @@ function hooks.afterEvents(ctx)
 				targetsB = shared.indicatorColors.driverB.targets, unitPower = desktop.UnitPower,
 			}
 			TRB.Data.character.inCombat = true
-			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
+			TRB.Data.cache.thresholdSpells = { { settingKey = "driverUsable", barTarget = "primary", isTalent = false, IsKnown = function() return true end, IsUsable = function() return true end } }
 			thresholdDictionary.driverUsable = { enabled = true }
 			textColors.overThreshold.enabled = true
 			textColors.overcap.enabled = true

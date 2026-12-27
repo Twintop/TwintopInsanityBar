@@ -475,8 +475,11 @@ function hooks.afterEvents(ctx)
 							local count = #root.children
 							local hasText = count > 0 and root.children[count].label == textLabel
 							if isGradient then
-								gradientMenus = gradientMenus + 1
-								gradientWithText = gradientWithText + (hasText and 1 or 0)
+								-- A Druid form bar's Overcap row colors that bar alone (a title and one entry) and takes no text.
+								if count > 2 then
+									gradientMenus = gradientMenus + 1
+									gradientWithText = gradientWithText + (hasText and 1 or 0)
+								end
 							else
 								flatMenus = flatMenus + 1
 								flatWithText = flatWithText + (hasText and 1 or 0)
@@ -510,9 +513,7 @@ function hooks.afterEvents(ctx)
 			end
 			check("every built row's target menu is titled sections of bars, each bar ending in Border Glow, then Text with none", menus > 0 and misdrawn == 0)
 			check("every flat row's menu ends with Text", flatMenus > 0 and flatWithText == flatMenus)
-			-- A Forever Druid's gradient rows resolve per form bar and take no text.
-			local everyGradient = TRB_.Flavor.id == "mainline"
-			check("and so do the gradient rows that can color text", gradientMenus == 0 or (gradientWithText > 0 and (not everyGradient or gradientWithText == gradientMenus)))
+			check("and so does the menu of every gradient row that can color more than one bar", gradientWithText == gradientMenus)
 
 			-- Totems is Built-in for every specialization that has it, whichever tab its options sit on.
 			local totems, totemsElsewhere = 0, 0
@@ -1993,6 +1994,19 @@ function hooks.afterEvents(ctx)
 									G.C_Spell.SpellHasRange = spellHasRange
 									TRB_.Data.cache.values.rangeInfo = {}
 									st.events.OnClick(nil, nil, st.rows, nil, index, index, 1, st, "LeftButton")
+								end
+								if hasRange and oorDropdown ~= nil and oorDropdown.__generator ~= nil then
+									local lineColors = panel.spec.thresholds.thresholdDictionary[key].colors
+									local savedMode = lineColors.outOfRange.mode
+									local root = drv.newDesc("root", "root")
+									oorDropdown.__generator(oorDropdown, root)
+									for _, c in ipairs(root.children) do
+										if c.data == "off" then c.setSelected(c.data) end
+									end
+									if lineColors.outOfRange.mode ~= "off" then
+										problems[#problems + 1] = "outOfRange:choose=" .. tostring(lineColors.outOfRange.mode)
+									end
+									lineColors.outOfRange.mode = savedMode
 								end
 								if noTargetDropdown == nil or noTargetDropdown.__generator == nil or (noTargetDropdown.__shown == true) ~= needsTarget then
 									problems[#problems + 1] = "noTarget=" .. tostring(noTargetDropdown and noTargetDropdown.__shown)

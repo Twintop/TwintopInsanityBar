@@ -8985,10 +8985,66 @@ function TRB.Flavor.PortForwardSettings(settings)
 			textures.comboPointsCastingBarName = textures.castingBarName
 		end
 	end
+
+	-- Druid: custom lines on a form's resource move to the bar for it. One on Mana also showed on Balance's own Mana bar.
+	do
+		local druid = TwintopInsanityBarSettings ~= nil and type(TwintopInsanityBarSettings.druid) == "table" and TwintopInsanityBarSettings.druid or {}
+		local ownPowers = { balance = "astralPower", feral = "energy", guardian = "rage", restoration = "mana" }
+		local formBars = { energy = "energy", rage = "rage", mana = "formMana" }
+		for specName, ownPower in pairs(ownPowers) do
+			local spec = type(druid[specName]) == "table" and druid[specName] or {}
+			local lines = type(spec.thresholds) == "table" and type(spec.thresholds.customThresholds) == "table" and spec.thresholds.customThresholds or {}
+			local isSwitching = type(spec.displayBar) ~= "table" or spec.displayBar.enableFormSwitching ~= false
+			local copied = {}
+			for guid, line in pairs(lines) do
+				local power = type(line) == "table" and type(line.barTarget) == "string" and line.barTarget:match("^primary:(.+)$") or nil
+				if power ~= nil then
+					line.barTarget = isSwitching and power ~= ownPower and formBars[power] or "primary"
+					if line.barTarget == "formMana" and specName == "balance" then
+						copied[guid] = line
+					end
+				end
+			end
+			for guid, line in pairs(copied) do
+				local dictionary, source, copy = spec.thresholds.thresholdDictionary, line.guid or guid, TRB.Functions.Table:DeepCopy(line) --[[@as table]]
+				copy.guid, copy.barTarget = source .. "-mana", "mana"
+				lines[copy.guid] = copy
+				if type(dictionary) == "table" then
+					dictionary[TRB.Functions.Settings:GetCustomThresholdDictionaryKey(copy.guid)] = TRB.Functions.Table:DeepCopy(dictionary[TRB.Functions.Settings:GetCustomThresholdDictionaryKey(source)])
+				end
+			end
+		end
+	end
+
+	-- Druid: settings from before the forms' bars keep the box TRB.Flavor.PortLiveSettings goes by, and no new default form conditions.
+	do
+		local druid = TwintopInsanityBarSettings ~= nil and type(TwintopInsanityBarSettings.druid) == "table" and TwintopInsanityBarSettings.druid or {}
+		for _, specName in ipairs({ "balance", "feral", "guardian", "restoration" }) do
+			local displayBar = type(druid[specName]) == "table" and druid[specName].displayBar or nil
+			if type(displayBar) == "table" then
+				if displayBar.enableFormSwitching == nil and displayBar.energy == nil and displayBar.rage == nil and displayBar.formMana == nil then
+					displayBar.enableFormSwitching = true
+				end
+				if displayBar.enableFormSwitching ~= nil then
+					if displayBar.showComboPoints == nil then
+						displayBar.showComboPoints = specName == "feral"
+					end
+					for _, barKey in ipairs({ "primary", "secondary", "health", specName == "balance" and "mana" or specName == "guardian" and "ironfur" or nil }) do
+						local entry = displayBar[barKey] or {}
+						displayBar[barKey] = entry
+						entry.hideConditions = entry.hideConditions or {}
+						for _, condition in ipairs(TRB.Classes.SpecDescriptor:GetFormConditions()) do
+							entry.hideConditions[condition.key] = entry.hideConditions[condition.key] or false
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 -- 12.1.7 placed the resource bar of these classes by the older position fields. A bar moved before anchors came has other numbers in its anchor.
-local placedByPosition = { evoker = true, paladin = true }
+local placedByPosition = { druid = true, evoker = true, paladin = true }
 
 ---Brings settings over that count for the character's class only, once its profiles are merged.
 ---@param settings table # The live settings
@@ -9001,6 +9057,9 @@ function TRB.Flavor.PortLiveSettings(settings)
 				bar.anchor.xOffset, bar.anchor.yOffset = bar.xPos or 0, bar.yPos or -200
 			end
 		end
+	end
+	if className == "druid" then
+		TRB.Flavor.PortDruidForms(settings)
 	end
 end
 

@@ -49,7 +49,7 @@ local function EnsureDropdownPrefixHook(dropdown, prefix)
 	end
 end
 
----Binds a shared "shared/override/hidden" color mode dropdown and handles swatch visibility.
+---Binds a shared "shared/override/off/hidden" color mode dropdown and handles swatch visibility. It offers the modes that have a label.
 ---@param config table
 function TRB.Functions.OptionsUi.ThresholdList:BindThresholdColorModeDropdown(config)
 	local dropdown = config.dropdown
@@ -101,8 +101,10 @@ function TRB.Functions.OptionsUi.ThresholdList:BindThresholdColorModeDropdown(co
 	end
 
 	dropdown:SetupMenu(function(dd, rootDescription)
-		for _, key in ipairs({"shared", "override", "hidden"}) do
-			rootDescription:CreateRadio(modeLabels[key], IsSelected, SetSelected, key)
+		for _, key in ipairs({"shared", "override", "off", "hidden"}) do
+			if modeLabels[key] ~= nil then
+				rootDescription:CreateRadio(modeLabels[key], IsSelected, SetSelected, key)
+			end
 		end
 	end)
 	dropdown:Show()
@@ -1614,7 +1616,7 @@ function TRB.Functions.OptionsUi.ThresholdList:GenerateThresholdListPanel(parent
 				colorPicker = controls.colors.thresholdOutOfRange,
 				colorEntry = dictEntry.colors.outOfRange,
 				fallbackColor = spec.colors.threshold.outOfRange.color or "FFFFFFFF",
-				modeLabels = { shared = L["ThresholdDetailColorsModeShared"], override = L["ThresholdDetailColorsModeOverride"], hidden = L["ThresholdDetailColorsModeHiddenOutOfRange"] },
+				modeLabels = { shared = L["ThresholdDetailColorsModeShared"], override = L["ThresholdDetailColorsModeOverride"], off = L["ThresholdDetailColorsModeOff"], hidden = L["ThresholdDetailColorsModeHiddenOutOfRange"] },
 				prefix = L["ThresholdDetailColorsPrefixOutOfRange"],
 				resolveMode = function(entry)
 					return TRB.Functions.OptionsUi.ThresholdList:GetThresholdOorColorMode(entry)

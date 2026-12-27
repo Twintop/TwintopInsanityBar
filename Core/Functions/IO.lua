@@ -61,8 +61,8 @@ local function CopyTexturePrefix(destination, source, prefix)
 	})
 end
 
----Copies the spec displayBar flags a form-switching class declares as part of its bar display export
----(descriptor `forms.exportDisplayBarKeys`).
+---Copies the spec displayBar flags a class declares as part of its bar display export (descriptor
+---`forms.exportDisplayBarKeys`).
 local function CopyFormDisplayBarFlags(configuration, settings, classId, specId)
 	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
 	local keys = descriptor and descriptor.forms and descriptor.forms.exportDisplayBarKeys
@@ -537,8 +537,8 @@ local function HandleImport(input)
 		-- An imported bar keeps its preset only where the preset here shows what the exporter's did; the merge never clears one.
 		local presets = merged.core and merged.core.visibilityPresets
 		for _, imported in ipairs(importedVisibility) do
-			local presetId = TRB.Functions.BarVisibility:GetImportedPresetId(imported.entry, imported.key, presets)
-			merged[imported.className][imported.specName].displayBar[imported.key].presetId = presetId
+			local displayBar = merged[imported.className][imported.specName].displayBar
+			displayBar[imported.key].presetId = TRB.Functions.BarVisibility:GetImportedPresetId(imported.entry, imported.key, presets, displayBar)
 		end
 
 		-- Re-apply core barText as full replacement

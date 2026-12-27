@@ -75,13 +75,15 @@ function hooks.afterEvents(ctx)
 		return rng % count
 	end
 	local world = { now = 5000, power = 60, points = 2, partial = 0, stacks = 0, charged = nil, runes = {} }
+	-- Whole powers that bars show next to the specialization's own resource, by power type.
+	local otherPowers = { { token = "RAGE", type = desktop.Enum.PowerType.Rage }, { token = "ENERGY", type = desktop.Enum.PowerType.Energy } }
 	for i = 1, 6 do
 		world.runes[i] = 0
 	end
 	desktop.GetTime = function() return world.now end
 	desktop.UnitPower = function(_, powerType)
 		-- Every point resource, whose unmodified value some classes ask for in tenths.
-		return (powerType == TRB.Data.resource2 and world.points) or world.power
+		return (powerType == TRB.Data.resource2 and world.points) or (powerType ~= TRB.Data.resource and world[powerType]) or world.power
 	end
 	desktop.UnitPowerMax = function(_, powerType) return powerType == TRB.Data.resource2 and 5 or 100 end
 	desktop.UnitPartialPower = function() return world.partial end
@@ -432,6 +434,13 @@ function hooks.afterEvents(ctx)
 		stubs.fireEvents("RUNE_POWER_UPDATE", ctx.addonName)
 		stubs.fireEvents("UNIT_POWER_POINT_CHARGE", ctx.addonName)
 		if hasNewPower or R(2) == 0 then stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", "MANA") end
+		for _, other in ipairs(otherPowers) do
+			if R(3) == 0 then
+				-- Often full, where an Overcap gradient shows.
+				world[other.type] = R(2) == 0 and 100 or R(101)
+				stubs.fireEventWith("UNIT_POWER_FREQUENT", "player", other.token)
+			end
+		end
 		for _, snapshot in pairs(TRB.Data.snapshotData.snapshots) do
 			local buff, cooldown = snapshot.buff, snapshot.cooldown
 			if R(3) == 0 and buff ~= nil then
@@ -457,6 +466,7 @@ function hooks.afterEvents(ctx)
 			met[key] = not met[key]
 		end
 		TRB.Data.character.inCombat = R(3) > 0
+		if R(4) == 0 then TRB.Data.character.isStealthed = not TRB.Data.character.isStealthed end
 		if R(12) == 0 then
 			TRB.Functions.Class:CheckCharacter()
 		end
@@ -467,21 +477,23 @@ function hooks.afterEvents(ctx)
 		mainline = {
 			deathknight_blood = "boneShield secondary", deathknight_frost = "secondary", deathknight_unholy = "secondary",
 			demonhunter_devourer = "secondary", demonhunter_vengeance = "secondary",
+			druid_balance = "energy formMana mana rage secondary", druid_feral = "formMana rage secondary",
+			druid_guardian = "energy formMana secondary", druid_restoration = "energy rage secondary",
 			evoker_devastation = "secondary", evoker_preservation = "secondary", evoker_augmentation = "secondary",
 			hunter_survival = "secondary",
 			-- A client that refuses cast counts never shows the Arcane Salvo bar.
 			mage_arcane = TRB.Classes.BarNode.refusesCastCounts and "secondary" or "arcaneSalvo secondary", mage_frost = "secondary shatter",
 			monk_brewmaster = "brews", monk_windwalker = "secondary",
 			paladin_holy = "secondary", paladin_protection = "secondary", paladin_retribution = "secondary",
-			priest_discipline = "secondary utility", priest_holy = "holyWords lightweaver utility", priest_shadow = "utility",
+			priest_discipline = "secondary utility", priest_holy = "holyWords lightweaver utility", priest_shadow = "mana utility",
 			rogue_assassination = "secondary", rogue_outlaw = "secondary", rogue_subtlety = "secondary",
-			shaman_enhancement = "secondary",
+			shaman_elemental = "mana", shaman_enhancement = "secondary",
 			warlock_affliction = "secondary", warlock_demonology = "secondary", warlock_destruction = "secondary",
 			warrior_fury = "secondary",
 		},
-		forever = { druid_general = "eclipse secondary", mage_general = "secondary", rogue_general = "secondary" },
-		classic = { druid_general = "secondary", rogue_general = "secondary" },
-		tbc = { druid_general = "secondary", rogue_general = "secondary" },
+		forever = { druid_general = "eclipse energy rage secondary", mage_general = "secondary", rogue_general = "secondary" },
+		classic = { druid_general = "energy rage secondary", rogue_general = "secondary" },
+		tbc = { druid_general = "energy rage secondary", rogue_general = "secondary" },
 	})[TRB.Flavor.id]
 	local entries = {}
 	for _, entry in ipairs(Character:GetSpecRegistryEntriesOrdered()) do
@@ -489,7 +501,6 @@ function hooks.afterEvents(ctx)
 			entries[#entries + 1] = entry
 		end
 	end
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
 		force = nil
@@ -500,20 +511,16 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == label)
-		local form = TRB.Flavor.id == "mainline" and druidForms[label] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
-		end
 
-		-- Bars a new install hides are drawn too.
+		-- Bars that a new install or a shapeshift form hides are drawn too.
 		for _, ownSettings in ipairs({ TRB.Data.settings[entry.className][entry.specName], Character:GetActiveSpecCache().settings }) do
 			for _, displayBar in pairs(ownSettings.displayBar) do
 				if type(displayBar) == "table" then
-					displayBar.neverShow = false
+					displayBar.neverShow, displayBar.hideConditions = false, {}
 				end
 			end
 		end
+		TRB.Functions.BarVisibility:MarkDirty()
 		-- Past the render transition the specialization's bars fade in with.
 		world.now = world.now + 5
 		wipe(asked)

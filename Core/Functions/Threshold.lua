@@ -228,7 +228,7 @@ function TRB.Functions.Threshold:GetColorMode(colorEntry)
 	return GetMode(colorEntry)
 end
 
----Like GetMode, but an out-of-range entry with show == false also resolves to "hidden".
+---Like GetMode, but an out-of-range entry with show == false also resolves to "hidden", and one can be "off": out of range changes nothing.
 ---@param colorEntry table?
 ---@return string
 local function GetOorMode(colorEntry)
@@ -862,7 +862,7 @@ local function FlushIconLayouts(settings)
 	local iconSettings = settings.thresholds.icons
 	for i = dirtyCount, 1, -1 do
 		local layout = dirtyIconLayouts[i]
-		-- A Druid form draws spell lines with its form spec's settings and custom lines with the active spec's.
+		-- A node's custom lines follow the settings its spell lines were drawn with.
 		SolveIconLayout(layout, layout.iconSettings or iconSettings)
 		dirtyIconLayouts[i] = nil
 	end
@@ -1748,23 +1748,11 @@ end
 ---@param classId integer?
 ---@param specId integer?
 ---@param barKey string
----@param settings table? # Spec settings, used for any subTargetsRequireFormSwitching gate
 ---@return table[]?
-local function GetBarContextSubTargets(classId, specId, barKey, settings)
+local function GetBarContextSubTargets(classId, specId, barKey)
 	local config = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	local barConfig = config and config[barKey]
-	if barConfig == nil or barConfig.subTargets == nil then
-		return nil
-	end
-	-- Druid primary form sub-targets only make sense when form switching is on; with it off the
-	-- bar always shows the spec's native resource, so fall back to the single plain bar target.
-	if barConfig.subTargetsRequireFormSwitching == true then
-		local fs = settings and settings.displayBar and settings.displayBar.enableFormSwitching
-		if fs == false then
-			return nil
-		end
-	end
-	return barConfig.subTargets
+	return barConfig and barConfig.subTargets
 end
 
 ---Finds a single context sub-target descriptor by node key.
@@ -1772,13 +1760,12 @@ end
 ---@param specId integer?
 ---@param baseKey string
 ---@param nodeKey string?
----@param settings table?
 ---@return table?
-local function FindContextSubTarget(classId, specId, baseKey, nodeKey, settings)
+local function FindContextSubTarget(classId, specId, baseKey, nodeKey)
 	if nodeKey == nil then
 		return nil
 	end
-	local subTargets = GetBarContextSubTargets(classId, specId, baseKey, settings)
+	local subTargets = GetBarContextSubTargets(classId, specId, baseKey)
 	if subTargets == nil then
 		return nil
 	end
@@ -1792,8 +1779,7 @@ end
 
 ---Returns whether a context sub-target's required game state currently holds. A sub-target with
 ---no declared context is always active. The context is read from a non-secret snapshot attribute
----(contextAttribute): matched against contextValues (a set, e.g. Druid form display-spec ids),
----contextValue (a single value), or activeWhen (a boolean, e.g. Devourer Collapsing Star).
+---(contextAttribute), matched against activeWhen.
 ---@param sub table?
 ---@return boolean
 local function IsContextSubTargetActive(sub)
@@ -1802,17 +1788,6 @@ local function IsContextSubTargetActive(sub)
 	end
 	local attributes = TRB.Data.snapshotData and TRB.Data.snapshotData.attributes
 	local live = attributes and attributes[sub.contextAttribute]
-	if sub.contextValues ~= nil then
-		for _, v in ipairs(sub.contextValues) do
-			if live == v then
-				return true
-			end
-		end
-		return false
-	end
-	if sub.contextValue ~= nil then
-		return live == sub.contextValue
-	end
 	return (live == true) == (sub.activeWhen == true)
 end
 
@@ -1967,22 +1942,6 @@ function TRB.Functions.Threshold:GetCustomThresholdBarTargets(settings, classId,
 
 	local keys = TRB.Functions.Bar:GetAllBarKeysFromSettings(settings, classId, specId)
 
-	-- Bars folded into another bar's context sub-target (via altBarKey) are not listed on their
-	-- own. Example: Balance's dedicated mana bar is subsumed by the unified primary "Mana" target,
-	-- which renders on the mana bar in Moonkin and on the primary bar in Humanoid/Travel.
-	local suppressed = {}
-	for _, barKey in ipairs(keys) do
-		local subs = GetBarContextSubTargets(classId, specId, barKey, settings)
-		if subs ~= nil then
-			for _, sub in ipairs(subs) do
-				if sub.altBarKey ~= nil then
-					suppressed[sub.altBarKey] = true
-				end
-			end
-		end
-	end
-
-	local config = TRB.Functions.Character:GetSpecBarGroupConfig(classId, specId)
 	local sortKeys = {}
 	---@param target table
 	---@param sortBarKey string
@@ -1996,7 +1955,7 @@ function TRB.Functions.Threshold:GetCustomThresholdBarTargets(settings, classId,
 		local barTypeDef = GetBarTypeDefinition(barKey)
 		-- Bars that opted out entirely (secret max, so a line cannot be positioned) are never offered.
 		local supportsCustom = barTypeDef == nil or barTypeDef.hasCustomThresholds ~= false
-		if barKey ~= "screen" and not suppressed[barKey] and supportsCustom then
+		if barKey ~= "screen" and supportsCustom then
 			local barName = GetCustomThresholdBarTargetName(classId, specId, barKey)
 			if barTypeDef ~= nil and barTypeDef.isAmalgamation and barTypeDef.nodeColors ~= nil then
 				-- Amalgamation bars (Holy Words, Defensives) expose one sub-target per node
@@ -2021,28 +1980,21 @@ function TRB.Functions.Threshold:GetCustomThresholdBarTargets(settings, classId,
 					end
 				end
 			else
-				local subTargets = GetBarContextSubTargets(classId, specId, barKey, settings)
+				local subTargets = GetBarContextSubTargets(classId, specId, barKey)
 				if subTargets ~= nil then
 					-- Context-switched bars (e.g. Devourer secondary) expose one sub-target per context.
 					local isResourceBar = barKey == "primary" or barKey == "secondary"
-					local isFormSwitched = config[barKey].subTargetsRequireFormSwitching == true
 					for _, sub in ipairs(subTargets) do
 						local label = isResourceBar and TRB.Functions.Bar:GetResourceBarName(sub.resourceType)
 							or (sub.resourceType and TRB.Functions.Character:GetResourceTypeName(sub.resourceType))
 							or sub.label or sub.key
-						local target = {
+						AddTarget({
 							key = barKey .. ":" .. sub.key,
 							barKey = barKey,
 							label = label,
 							decimals = sub.decimals or 0,
 							isPercent = sub.scale == "percent",
-						}
-						-- A form's resource is the bar in that form only, so it sorts with the spec bars by its own name.
-						if isFormSwitched then
-							AddTarget(target, sub.key, label)
-						else
-							AddTarget(target, barKey, barName)
-						end
+						}, barKey, barName)
 					end
 				else
 					AddTarget({
@@ -2071,7 +2023,7 @@ local function GetBarGroup(barGroups, barKey)
 	if barGroups == nil then
 		return nil
 	end
-	return barGroups[barKey]
+	return TRB.Functions.Bar:GetDrawnGroup(barGroups --[[@as TRB.Classes.BarGroups]], barKey)
 end
 
 ---@param group TRB.Classes.BarGroup?
@@ -2301,16 +2253,24 @@ local function IsTargetHeld(info, settings, barGroups)
 		end
 	end
 
-	local key, group = info.keptKey, info.group
+	local key, group, standIn = info.keptKey, info.group, barGroups.standIn
 	local settingsKey = barSettingsKeys[key]
 	---@type table?
 	local barSettings
 	if settingsKey ~= nil then
 		barSettings = settings[settingsKey]
+	elseif key == standIn then
+		barSettings = barGroups.primary:GetNode(1)
 	else
 		barSettings = settings.bars[key]
 	end
-	if group ~= barGroups[key] or barSettings == nil or barSettings.fillDirection ~= info.fillDirection or barSettings.border ~= info.border then
+	local drawnGroup
+	if standIn == nil then
+		drawnGroup = barGroups[key]
+	else
+		drawnGroup = GetBarGroup(barGroups, key)
+	end
+	if group ~= drawnGroup or barSettings == nil or barSettings.fillDirection ~= info.fillDirection or barSettings.border ~= info.border then
 		return false
 	end
 	local resourceKey, maxKey = info.resourceKey, info.maxKey
@@ -2464,53 +2424,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 	local rechargeFunc, rechargeIndex, rechargeOffset, rechargeDuration = nil, nil, nil, nil
 	local powerToken, powerMax, runtimeMaxFunc, runtimeMax = nil, nil, nil, nil
 
-	local primarySub = baseKey == "primary" and FindContextSubTarget(classId, specId, "primary", nodeKey, settings) or nil
-	if primarySub ~= nil then
-		-- A Druid form's power type colors by curve; the Mana target sits on the mana bar in Moonkin (altBarKey).
-		local sub = primarySub
-		contextActive = IsContextSubTargetActive(sub)
-
-		local resolvedKey = "primary"
-		if sub.altBarKey ~= nil and sub.contextAttribute ~= nil	and attributes[sub.contextAttribute] == sub.altWhenContextValue then
-			resolvedKey = sub.altBarKey
-		end
-		local resolvedGroup = GetBarGroup(barGroups, resolvedKey) or group
-		local resolvedNodeFrame = GetFirstNodeFrame(resolvedGroup)
-		if resolvedNodeFrame ~= nil then
-			group = resolvedGroup
-			valueFrame = resolvedNodeFrame
-		end
-		parentFrame = valueFrame
-		resourceType = sub.powerType
-
-		if sub.scale == "percent" then
-			maxValue = GetPositivePlainNumber(sub.max, 100)
-		else
-			-- Raw units shown to the player are the unmodified max divided by the resource's
-			-- display factor (e.g. Rage max 1000 / 10 = 100). The ColorCurve evaluates against
-			-- the resource's true fill fraction, so value/maxValue must be that same fraction.
-			local factor = sub.factor or 1
-			local liveMax = sub.maxField and TRB.Data.character and TRB.Data.character[sub.maxField]
-			if type(liveMax) == "number" and liveMax > 0 and factor > 0 then
-				maxValue = liveMax / factor
-			else
-				maxValue = GetPositivePlainNumber(sub.max, 100)
-			end
-		end
-		-- Over/under comes from the power-type ColorCurve; no Lua-side comparison value needed.
-		currentValue = 0
-
-		if resolvedKey == "primary" then
-			fillDirection = settings.bar and settings.bar.fillDirection or fillDirection
-			border = settings.bar and settings.bar.border or 0
-		else
-			local bs = settings.bars and settings.bars[resolvedKey]
-			fillDirection = (bs and bs.fillDirection) or (resolvedGroup and resolvedGroup.growthDirection) or fillDirection
-			border = (bs and bs.border) or 0
-		end
-		keptKey, contextAttribute = resolvedKey, sub.contextAttribute
-		maxKey = sub.scale ~= "percent" and sub.maxField or nil
-	elseif baseKey == "primary" then
+	if baseKey == "primary" then
 		parentFrame = valueFrame
 		-- Mirror the regular threshold path: positions/comparisons use the spec's
 		-- display-unit resource value (UnitPower unmodified=false, stored as
@@ -2551,7 +2465,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 			currentValue = 0
 		end
 	elseif baseKey == "secondary" then
-		local sub = FindContextSubTarget(classId, specId, "secondary", nodeKey, settings)
+		local sub = FindContextSubTarget(classId, specId, "secondary", nodeKey)
 		if sub ~= nil then
 			-- Context sub-target (e.g. Devourer Soul Fragments / Collapsing Star): single-node
 			-- percentage bar positioned across the whole node on the sub-target's own scale.
@@ -2672,8 +2586,10 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetInfo(settings, barGroup
 		keptKey = "health"
 	else
 		local barSettings = settings.bars and settings.bars[baseKey]
-		fillDirection = (barSettings and barSettings.fillDirection) or fillDirection
-		border = (barSettings and barSettings.border) or 0
+		-- A bar in the resource bar's place can take that bar's border and fill direction, which its node knows.
+		local drawnBar = baseKey == barGroups.standIn and group:GetNode(1) or barSettings
+		fillDirection = (drawnBar and drawnBar.fillDirection) or fillDirection
+		border = (drawnBar and drawnBar.border) or 0
 		currentValue, maxValue, rawBarValue, rawBarMax = GetStatusBarValues(valueFrame)
 		barRead = true
 
@@ -2947,11 +2863,6 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetRange(settings, barTarg
 
 	local baseKey, nodeKey = ParseBarTarget(barTarget)
 	if baseKey == "primary" then
-		-- Druid form sub-target: each resource has a fixed display scale (raw 0-max, or 0-100% for Mana).
-		local sub = FindContextSubTarget(classId, specId, "primary", nodeKey, settings)
-		if sub ~= nil then
-			return 0, GetPositivePlainNumber(sub.max, 100)
-		end
 		-- Mana primary (healer specs) is percent-based, matching the live 0-100 scale.
 		if IsPercentScaleTarget(classId, specId, "primary", nil) then
 			return 0, 100
@@ -2967,7 +2878,7 @@ function TRB.Functions.Threshold:GetCustomThresholdTargetRange(settings, barTarg
 		end
 		return 0, GetPositivePlainNumber(definedMax, 100)
 	elseif baseKey == "secondary" then
-		local sub = FindContextSubTarget(classId, specId, "secondary", nodeKey, settings)
+		local sub = FindContextSubTarget(classId, specId, "secondary", nodeKey)
 		if sub ~= nil then
 			return 0, GetPositivePlainNumber(sub.max, 100)
 		end
@@ -3332,7 +3243,7 @@ end
 ---@field public underColor string?
 ---@field public unusableColor string?
 
--- By settings table: a form draws with another specialization's.
+-- By settings table, which another specialization brings its own of.
 ---@type table<TRB.Classes.Settings.SpecializationSettingsBase, TRB.Classes.ThresholdDisplayPass>
 local displayPasses = {}
 ---@type TRB.Classes.ThresholdDisplayPass?
@@ -3767,6 +3678,50 @@ function TRB.Functions.Threshold:UpdateCustomThresholdLines(settings, barGroups)
 	end
 end
 
+---How many spell lines the primary group needs: the resource bar's, or those of a bar drawn in its place that has more.
+---@return integer?
+function TRB.Functions.Threshold:GetPrimaryLineCount()
+	local lineCounts = TRB.Data.cache.thresholdLineCounts
+	local count = lineCounts.primary
+	local descriptor = TRB.Functions.Character:GetActiveSpecDescriptor()
+	local inPlaceBars = descriptor and descriptor.inPlaceBars
+	if inPlaceBars ~= nil then
+		for _, barKey in pairs(inPlaceBars) do
+			local barCount = lineCounts[barKey]
+			if barCount ~= nil and (count == nil or barCount > count) then
+				count = barCount
+			end
+		end
+	end
+	return count
+end
+
+---Resets the threshold lines on the primary group for the bar that is drawn there, which hides them until they are placed again.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+local function ResetPrimaryLines(settings, barGroups)
+	local primaryNode = barGroups.primary:GetNode(1)
+	if primaryNode == nil then
+		return
+	end
+	-- Another bar in the place left its size, border, and fill direction on the node.
+	local barSettings = barGroups.standIn ~= nil and primaryNode or nil
+	for _, threshold in ipairs(primaryNode:GetThresholds()) do
+		TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, true, barSettings)
+	end
+end
+
+---Starts the lines on the primary group over when another bar takes the resource bar's place. Only the lines of a bar that
+---is drawn make a sound.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barGroups table<string, TRB.Classes.BarGroup>
+function TRB.Functions.Threshold:ResetPlaceLines(settings, barGroups)
+	ResetPrimaryLines(settings, barGroups)
+	-- A new table, not an emptied one, because the kept line lists compare it.
+	TRB.Data.cache.values.threshold = {}
+	self:RefreshThresholdAudio()
+end
+
 ---Redraws all threshold lines across primary and secondary bar groups by resetting their appearance and clearing the threshold position cache.
 function TRB.Functions.Threshold:RedrawThresholdLines()
 	-- Every threshold color and mode edit lands here, on whichever spec's panel made it.
@@ -3785,15 +3740,7 @@ function TRB.Functions.Threshold:RedrawThresholdLines()
 	if barGroups then
 		-- Redraw primary bar thresholds
 		if barGroups.primary then
-			local primaryNode = barGroups.primary:GetNode(1)
-			if primaryNode then
-				local thresholds = primaryNode:GetThresholds()
-				if thresholds and #thresholds > 0 then
-					for _, threshold in ipairs(thresholds) do
-						TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, true)
-					end
-				end
-			end
+			ResetPrimaryLines(settings, barGroups)
 		end
 
 		-- Redraw secondary bar thresholds (e.g., Stagger for Brewmaster)
@@ -3857,7 +3804,8 @@ function TRB.Functions.Threshold:HasOwnOutOfRangeLine(settings)
 		return false
 	end
 	for _, dictEntry in pairs(settings.thresholds.thresholdDictionary or {}) do
-		if dictEntry.colors ~= nil and GetOorMode(dictEntry.colors.outOfRange) ~= "shared" then
+		local oorMode = dictEntry.colors ~= nil and GetOorMode(dictEntry.colors.outOfRange) or "shared"
+		if oorMode ~= "shared" and oorMode ~= "off" then
 			return true
 		end
 	end
@@ -4004,10 +3952,11 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 	local dictEntry = settings.thresholds.thresholdDictionary[spell.settingKey]
 	local colors = dictEntry ~= nil and dictEntry.colors or nil
 	local isStatic = colors ~= nil and colors.colorMode == "static"
+	local oorMode = outOfRange and colors ~= nil and GetOorMode(colors.outOfRange) or nil
 
 	-- Check if we're out of range
-	if TRB.Data.character.inCombat and (TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
-		or (settings.colors.threshold.outOfRange ~= nil and colors ~= nil and GetOorMode(colors.outOfRange) ~= "shared")) then
+	if TRB.Data.character.inCombat and oorMode ~= "off" and (TRB.Functions.Threshold:ShouldShowOutOfRangeThresholds(settings)
+		or (settings.colors.threshold.outOfRange ~= nil and oorMode ~= nil and oorMode ~= "shared")) then
 		local shared = settings.colors.threshold.outOfRange
 		if outOfRange and not shared.show then
 			-- The plain draw hides the line, or shows it in its own color with its own Hide and icon choices.
@@ -4019,7 +3968,7 @@ function TRB.Functions.Threshold:ApplyThresholdCurveColor(spell, threshold, thre
 		end
 		-- The line's own colors go first, as in AdjustThresholdDisplay, which doesn't draw on every pass.
 		if outOfRange and not isStatic then
-			if colors ~= nil and GetOorMode(colors.outOfRange) == "override" then
+			if colors ~= nil and oorMode == "override" then
 				thresholdColor = colors.outOfRange.color or shared.color
 				frameLevel = TRB.Data.constants.frameLevels.thresholdOutOfRange
 			elseif shared.enabled then
@@ -4155,7 +4104,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 	end
 
 	-- When thresholdColor is nil, a ColorCurve is managing the visual color externally
-	-- (e.g., Shadow Word: Madness x2/x3, Druid form thresholds). The override colors are
+	-- (e.g., Shadow Word: Madness x2/x3, lines on a form's power bar). The override colors are
 	-- already baked into the curve via ResolveThresholdCurveColors, so skip the dynamic
 	-- under/over/unusable color override block (which relies on frameLevel, and frameLevel
 	-- is unreliable for curve thresholds since isUsable checks the shared base spell ID).
@@ -4249,7 +4198,7 @@ function TRB.Functions.Threshold:AdjustThresholdDisplay(spell, key, threshold, s
 		local oorMode = plan.oorMode
 		local outOfRangeOverride = plan.oorOverride
 
-		if pass.showsOutOfRange or (pass.ownOutOfRange and oorMode ~= "shared") then
+		if oorMode ~= "off" and (pass.showsOutOfRange or (pass.ownOutOfRange and oorMode ~= "shared")) then
 			if oorMode == "hidden" then
 				if outOfRange and threshold then
 					TRB.Functions.Threshold:Hide(key, threshold)
@@ -4602,12 +4551,17 @@ local function BuildSpellLines(node, pass, bar, state, data, snowflakes)
 	for i = #list, count + 1, -1 do
 		list[i] = nil
 	end
+	-- A talent change can leave the bar with fewer lines than it has frames.
+	for i = index + 1, #frames do
+		SetLineShown(frames[i], false)
+	end
 	list.count, list.passVersion, list.usableUntil = count, pass.version, 0
 	list.spells, list.learnedVersion = data.thresholdSpells, caches.thresholdLearnedVersion
 	list.frames, list.caches, list.snapshots = frames, caches.values.threshold, snapshots
 	list.bar, list.state, list.data, list.snowflakes = bar, state, data, snowflakes
 	list.resourceType, list.barSettings = bar.resourceType, bar.barSettings
-	node.spellLines = list
+	-- With its last line hidden, there is nothing to update until a talent brings one back.
+	node.spellLines = index > 0 and list or nil
 	return list
 end
 
@@ -4937,6 +4891,7 @@ local thresholdAudioSpells = {}
 ---list or any line's sound setting changes.
 function TRB.Functions.Threshold:RefreshThresholdAudio()
 	wipe(thresholdAudioSpells)
+	local barGroups = TRB.Frames.barGroups --[[@as TRB.Classes.BarGroups?]]
 	for _, specCache in pairs(TRB.Data.specCache) do
 		local settings = specCache.settings
 		-- An unfilled spec cache has no thresholds yet.
@@ -4946,7 +4901,8 @@ function TRB.Functions.Threshold:RefreshThresholdAudio()
 			for _, spell in ipairs(TRB.Data.cache.thresholdSpells) do
 				local dictEntry = dictionary[spell.settingKey]
 				local audio = dictEntry and dictEntry.audio
-				if spell.canHaveAudioCue == true and audio ~= nil and audio.enabled and audio.sound then
+				if spell.canHaveAudioCue == true and audio ~= nil and audio.enabled and audio.sound
+					and (barGroups == nil or not TRB.Functions.Bar:IsDisplaced(barGroups, spell.barTarget)) then
 					spells = spells or {}
 					spells[#spells + 1] = spell
 				end
@@ -4979,11 +4935,10 @@ function TRB.Functions.Threshold:LatchThresholdCue(snapshotData, settingKey, aud
 end
 
 ---Plays the Thresholds tab line sounds. Runs apart from drawing, so a sound plays while its bar is hidden.
----@param settings table # The spec cache settings, or the displayed form's
+---@param settings table # The spec cache settings
 ---@param snapshotData TRB.Classes.SnapshotData
----@param resourceType Enum.PowerType? # When set, spells costing another resource stay silent (Druid forms)
 ---@param barTarget string? # When set, only spells drawn on this bar; nil covers every bar
-function TRB.Functions.Threshold:UpdateSpellThresholdAudio(settings, snapshotData, resourceType, barTarget)
+function TRB.Functions.Threshold:UpdateSpellThresholdAudio(settings, snapshotData, barTarget)
 	local spells = thresholdAudioSpells[settings]
 	if spells == nil then
 		return
@@ -4993,8 +4948,7 @@ function TRB.Functions.Threshold:UpdateSpellThresholdAudio(settings, snapshotDat
 		local dictEntry = dictionary[spell.settingKey]
 		local audio = dictEntry and dictEntry.audio
 		-- Re-checked live so a missed refresh can only silence a sound, never play one turned off.
-		if audio ~= nil and audio.enabled and audio.sound and (barTarget == nil or spell.barTarget == barTarget)
-			and (resourceType == nil or spell.primaryResourceType == resourceType) then
+		if audio ~= nil and audio.enabled and audio.sound and (barTarget == nil or spell.barTarget == barTarget) then
 			self:LatchThresholdCue(snapshotData, spell.settingKey, audio, spell:IsUsable())
 		end
 	end

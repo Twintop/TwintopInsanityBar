@@ -40,7 +40,7 @@ local sliderOverrideRefreshers = {}
 ---Grays out the size and position sliders a bar's anchor or Edit Mode overrides, now and on every later refresh.
 ---@param key string # Unique per panel and bar, so a rebuilt panel replaces its old entry
 ---@param barKey string
----@param getAnchor fun(): table # Returns the bar's current anchor block
+---@param getAnchor fun(): table, boolean? # Returns the bar's current anchor block, and whether the bar is drawn in the resource bar's place
 ---@param widthSlider TRB.Classes.OptionsUi.Slider
 ---@param heightSlider TRB.Classes.OptionsUi.Slider
 ---@param horizontalSlider TRB.Classes.OptionsUi.Slider
@@ -1588,6 +1588,31 @@ function TRB.Functions.OptionsUi.Layout:GenerateCustomBarDimensionsOptions(paren
 		yCoord, useGlobalCheckbox = TRB.Functions.OptionsUi.GlobalSettings:BuildUseGlobalSectionRow(parent, controls, classId, specId, useGlobalSettingKey, yCoord)
 	end
 
+	-- Only a bar that can be drawn in the resource bar's place has this setting.
+	local hasPlaceOption = barSettings.inPlace ~= nil
+	local RefreshSliderOverrides
+	if hasPlaceOption then
+		yCoord = yCoord - 30
+		controls[barTypeDef.key .. "InPlace"] = TRB.Functions.OptionsUi.Primitives:BuildCheckboxRow(parent, "TwintopResourceBar_" .. namePrefix .. "_InPlace", L["BarInPlace"], L["BarInPlaceTooltip"], yCoord,
+			function() return barSettings.inPlace end,
+			function(checked)
+				barSettings.inPlace = checked
+				local a = EnsureAnchorBlock(barSettings)
+				if not checked and a.barKey == "screen" then
+					-- The screen has no size to match.
+					a.matchWidth, a.matchHeight = false, false
+					controls[barTypeDef.key .. "MatchWidth"]:SetChecked(false)
+					controls[barTypeDef.key .. "MatchHeight"]:SetChecked(false)
+				end
+				RefreshSliderOverrides()
+				if TRB.Functions.OptionsUi.GlobalSettings:IsEditingActiveSpec(classId, specId) and TRB.Functions.Bar:SwitchPlace(true) then
+					TRB.Functions.Threshold:RefreshThresholdAudio()
+					TRB.Functions.BarVisibility:MarkDirty()
+					TRB.Functions.Class:TriggerResourceBarUpdates()
+				end
+			end)
+	end
+
 	-- Width slider
 	yCoord = yCoord - 40
 	local widthMin = barTypeDef.isMultiNode and 10 or 30
@@ -1746,8 +1771,7 @@ function TRB.Functions.OptionsUi.Layout:GenerateCustomBarDimensionsOptions(paren
 	local anchorPoints = TRB.Data.constants.anchorPoints
 
 	-- Forward-declare dropdown variables referenced in callbacks
-	local anchorPointDropdown, attachPointDropdown
-	local RefreshSliderOverrides
+	local anchorPointDropdown, attachPointDropdown, fillDirectionDropdown
 
 	-- "Anchor To" dropdown
 	local anchorToDropdown = CreateFrame("DropdownButton", "TwintopResourceBar_" .. namePrefix .. "_AnchorTo", parent, "WowStyle1DropdownTemplate")
@@ -1880,12 +1904,12 @@ function TRB.Functions.OptionsUi.Layout:GenerateCustomBarDimensionsOptions(paren
 	end)
 
 	RefreshSliderOverrides = TrackSliderOverrides(namePrefix, thisBarKey, function()
-		return EnsureAnchorBlock(barSettings)
+		return EnsureAnchorBlock(barSettings), barSettings.inPlace
 	end, controls[barTypeDef.key .. "Width"], controls[barTypeDef.key .. "Height"], controls[barTypeDef.key .. "XPos"], controls[barTypeDef.key .. "YPos"])
 
 	-- Fill Direction dropdown
 	yCoord = yCoord - 60
-	local fillDirectionDropdown = CreateFrame("DropdownButton", "TwintopResourceBar_" .. namePrefix .. "_FillDirection", parent, "WowStyle1DropdownTemplate")
+	fillDirectionDropdown = CreateFrame("DropdownButton", "TwintopResourceBar_" .. namePrefix .. "_FillDirection", parent, "WowStyle1DropdownTemplate")
 	fillDirectionDropdown:SetWidth(oUi.sliderWidth)
 	fillDirectionDropdown.label = TRB.Functions.OptionsUi.Primitives:BuildSectionHeader(parent, L["FillDirection"], oUi.xCoord, yCoord)
 	fillDirectionDropdown.label.font:SetFontObject(GameFontNormal)
@@ -2100,6 +2124,31 @@ function TRB.Functions.OptionsUi.Layout:GenerateCustomBarDimensionsOptions(paren
 	attachPointDropdown:SetupMenu(AttachPointGenerator)
 	attachPointDropdown:SetPoint("TOPLEFT", oUi.xCoord2, yCoord - 30)
 	attachPointDropdown:SetDefaultText(GetAnchorPointDisplayName(anchor.attachPoint))
+
+	if hasPlaceOption then
+		local Primitives = TRB.Functions.OptionsUi.Primitives
+		local RefreshSliders = RefreshSliderOverrides
+		RefreshSliderOverrides = function()
+			RefreshSliders()
+			local a, isInPlace = EnsureAnchorBlock(barSettings), barSettings.inPlace == true
+			for _, dropdown in ipairs({ anchorToDropdown, anchorPointDropdown, attachPointDropdown }) do
+				Primitives:ToggleDropdownEnabled(dropdown, not isInPlace)
+				Primitives:SetDisabledReason(dropdown, isInPlace and L["DisabledReasonInPlace"] or nil)
+			end
+			-- In place, a bar can match the resource bar whatever it is anchored to.
+			for _, checkbox in ipairs({ controls[barTypeDef.key .. "MatchWidth"], controls[barTypeDef.key .. "MatchHeight"] }) do
+				checkbox:SetEnabled(isInPlace or a.barKey ~= "screen")
+				getglobal(checkbox:GetName() .. 'Text'):SetFontObject((isInPlace or a.barKey ~= "screen") and GameFontHighlight or GameFontDisable)
+			end
+			local matchesSize = isInPlace and a.matchWidth and a.matchHeight
+			local matchReason = matchesSize and L["DisabledReasonInPlaceMatchSize"] or nil
+			Primitives:ToggleSliderEnabled(controls[barTypeDef.key .. "Border"], not matchesSize)
+			Primitives:SetDisabledReason(controls[barTypeDef.key .. "Border"], matchReason)
+			Primitives:ToggleDropdownEnabled(fillDirectionDropdown, not matchesSize)
+			Primitives:SetDisabledReason(fillDirectionDropdown, matchReason)
+		end
+		RefreshSliderOverrides()
+	end
 
 	-- The returned row is the Anchor Point labels, so the cover reaches past the dropdowns below them.
 	TRB.Functions.OptionsUi.GlobalSettings:AttachUseGlobalCover(useGlobalCheckbox, controls[barTypeDef.key .. "DimensionsSection"], yCoord - 60)

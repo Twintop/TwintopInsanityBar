@@ -23,6 +23,7 @@ TRB.Classes.SnapshotData.__index = TRB.Classes.SnapshotData
 ---@field public percentFormatted string # Scaled to 100 at `precision` decimals
 ---@field public precision integer
 ---@field public dirty boolean # A power event changed the value since the last read
+---@field public version integer # A fresh number on every read, to tell without comparing the values, which may be secret
 
 ---@class TRB.Classes.SnapshotFormatted
 ---@field public additionalPower table<string, TRB.Classes.AdditionalPowerValues> # Keyed by power token, e.g. "MANA"
@@ -319,13 +320,6 @@ function TRB.Classes.SnapshotBuff:New(parent, simpleBuff, onlyRefreshOnRequest)
 
 
 	return self
-end
-
----Sets the list of custom properties to be parsed out of a UnitAura() call when SnapshotBuff:Refresh() is called
----@param customProperties TRB.Classes.BuffCustomProperty[]
-function TRB.Classes.SnapshotBuff:SetCustomProperties(customProperties)
-	self.customPropertyDefinitions = customProperties
-	self:Reset()
 end
 
 ---Resets the object to default values

@@ -11,6 +11,7 @@
 	<Script file="ClassModules\BarTypes\EvokerBarTypes.lua"/>
 	<Script file="ClassModules\BarTypes\ShamanBarTypes.lua"/>
 	<Script file="Migrations.lua"/>
+	<Script file="DruidPort.lua"/>
 	<Script file="News.lua"/>
 	<Script file="ClassModules\DeathKnight.lua"/>
 	<Script file="ClassModules\DemonHunter.lua"/>

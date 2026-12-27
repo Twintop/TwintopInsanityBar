@@ -569,7 +569,7 @@ function hooks.afterEvents(ctx)
 	end
 	local ORIGINAL, COPY, LOWER = "FF0A0B01", "FF0A0B02", "FF0A0B03"
 	-- Each live Druid specialization draws its own bars only in its form.
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
+	local druidForms = { druid_balance = 31, druid_feral = 1, druid_guardian = 5, druid_restoration = 0 }
 	-- Gradient built-ins whose spec publishes where they step, rather than stepping at the overcap threshold.
 	local steppedGradients = { druid_feral = "maxBite" }
 
@@ -581,11 +581,10 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == entry.compositeKey)
-		local form = TRB.Flavor.id == "mainline" and druidForms[entry.compositeKey] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId = form[1]
-			TRB.Data.character.currentShapeshiftForm = form[2]
+		local formId = TRB.Flavor.id == "mainline" and druidForms[entry.compositeKey] or nil
+		if formId ~= nil then
+			desktop.GetShapeshiftFormID = function() return formId end
+			try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
 		end
 		local specSettings = TRB.Data.settings[entry.className][entry.specName]
 		local shared = specSettings.colors.shared

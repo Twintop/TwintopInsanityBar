@@ -802,6 +802,23 @@ local function BarGroupContainsFrame(frame, barGroup)
 	return false
 end
 
+---The bar one of a spec's own anchor names belongs to, as its descriptor lists it.
+---@param relativeToFrame string
+---@param classId integer?
+---@param specId integer?
+---@return string?
+local function GetSpecAnchorBarGroupKey(relativeToFrame, classId, specId)
+	local descriptor = TRB.Functions.Character:GetSpecDescriptor(classId, specId)
+	for barKey, anchors in pairs(descriptor ~= nil and descriptor.barTextAnchorFrames or {}) do
+		for _, anchor in ipairs(anchors) do
+			if anchor.frame == relativeToFrame then
+				return barKey
+			end
+		end
+	end
+	return nil
+end
+
 ---@param barTextEntry table?
 ---@param barGroupKey string
 ---@param classId integer?
@@ -816,6 +833,12 @@ function TRB.Functions.BarText:IsEntryAnchoredToBarGroup(barTextEntry, barGroupK
 	local containerBarGroupKey = GetContainerAnchorBarGroupKey(relativeToFrame)
 	if containerBarGroupKey ~= nil then
 		return containerBarGroupKey == barGroupKey
+	end
+
+	-- By its name first, because a bar in the resource bar's place shares that one's frames.
+	local specBarGroupKey = GetSpecAnchorBarGroupKey(relativeToFrame, classId, specId)
+	if specBarGroupKey ~= nil then
+		return specBarGroupKey == barGroupKey
 	end
 
 	local activeClassId = TRB.Data.character.classId
@@ -4431,9 +4454,6 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 		end
 	end
 
-	textFrames[entryIndex]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
-	textFrames[entryIndex]:SetFrameStrata(GetBarTextStrata())
-
 	if relativeToFrame ~= nil and entry.enabled and isEnabled then
 		font:ClearAllPoints()
 		font:SetPoint(entry.position.relativeTo, relativeToFrame, entry.position.relativeTo, entry.position.xPos, entry.position.yPos)
@@ -4453,6 +4473,9 @@ function TRB.Functions.BarText:RepositionBarTextEntry(entryIndex, classId, specI
 		textFrames[entryIndex]:Hide()
 		font:Hide()
 	end
+	-- As in CreateBarTextFrames, after the parent.
+	textFrames[entryIndex]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
+	textFrames[entryIndex]:SetFrameStrata(GetBarTextStrata())
 
 	return true
 end
@@ -4590,34 +4613,6 @@ function TRB.Functions.BarText:GetEngineTimerStyle(displayText, anchorKey)
 	return style or nil
 end
 
--- The character's own list behind each drawn list that carries another spec's bound text.
----@type table<table, table>
-local ownListOf = setmetatable({}, { __mode = "k" })
-
----Brings the character's drawn bar text list in line with the displayed custom bars: while a form shows another
----specialization's, the text bound to them follows the character's own entries.
----@param displayText TRB.Classes.Settings.DisplayText # The character's composed display text
-function TRB.Functions.BarText:ApplyDisplayedBoundText(displayText)
-	local own = ownListOf[displayText.barText] or displayText.barText
-	local drawn = own
-	local bound = TRB.Functions.CustomBars:GetDisplayedBoundText()
-	if bound ~= nil and #bound > 0 then
-		drawn = {}
-		for index, entry in ipairs(own) do
-			drawn[index] = entry
-		end
-		for _, entry in ipairs(bound) do
-			drawn[#drawn + 1] = entry
-		end
-		ownListOf[drawn] = own
-	end
-	if displayText.barText ~= drawn then
-		displayText.barText = drawn
-		-- The entries that came or went name variables of their own.
-		TRB.Data.activeVariables = nil
-	end
-end
-
 ---Builds the required bar text frames
 ---@param classId integer?
 ---@param specId integer?
@@ -4627,14 +4622,7 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 
 	-- Don't do this if we're not modifying the current spec's bar text
 	if classId ~= TRB.Data.character.classId or specId ~= TRB.Data.character.specId then
-		-- A form showing that spec's custom bars draws the text bound to them.
-		if not TRB.Functions.CustomBars:IsDisplayedSpec(classId, specId) then
-			return
-		end
-		classId, specId = TRB.Data.character.classId, TRB.Data.character.specId
-		self:ClearBarTextCacheHash()
-		TRB.Data.activeVariables = nil
-		self:InvalidateLookupMemoization()
+		return
 	end
 
 	-- New font strings start empty; drop what each entry last drew so every one rewrites.
@@ -4655,7 +4643,6 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 		return
 	end
 	local settings = cache.settings
-	self:ApplyDisplayedBoundText(settings.displayText)
 
 	---@type TRB.Classes.BarTextFrame[]
 	local textFrames = TRB.Frames.textFrames
@@ -4693,9 +4680,6 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 			if textFrames[frameCount] == nil then
 				textFrames[frameCount] = CreateFrame("Frame", "TwintopResourceBarFrame_TextFrame"..frameCount, relativeToFrame)
 			end
-
-			textFrames[frameCount]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
-			textFrames[frameCount]:SetFrameStrata(GetBarTextStrata())
 
 			if textFrames[frameCount].font == nil then
 				textFrames[frameCount].font = TRB.Frames.textFrames[frameCount]:CreateFontString(nil, "BACKGROUND")
@@ -4745,6 +4729,9 @@ function TRB.Functions.BarText:CreateBarTextFrames(classId, specId)
 				textFrames[frameCount]:Hide()
 				font:Hide()
 			end
+			-- A new parent sets the level and strata anew, so they come after it.
+			textFrames[frameCount]:SetFrameLevel(TRB.Data.constants.frameLevels.barText)
+			textFrames[frameCount]:SetFrameStrata(GetBarTextStrata())
 			frameCount = frameCount + 1
 		end
 	end

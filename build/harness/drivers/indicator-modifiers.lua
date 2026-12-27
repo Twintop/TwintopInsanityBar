@@ -233,7 +233,7 @@ function hooks.afterEvents(ctx)
 		cdm.ReadCondition = function(_, condition) return cdmReads[condition.cooldownID] end
 		local function Resolve(conditionMap)
 			local barColorMap = { testBar = {}, otherBar = {} }
-			try("resolve", function() Color:ApplyIndicatorColors(shared, conditionMap, barColorMap) end)
+			try("resolve", function() parity.ResolveIndicators(Color, shared, conditionMap, barColorMap) end)
 			return barColorMap.testBar, barColorMap.otherBar
 		end
 
@@ -273,7 +273,7 @@ function hooks.afterEvents(ctx)
 		---The test bar's colors after a resolve with this condition and the unlearned set.
 		local function ResolveUnlearned(met)
 			local barColorMap = { testBar = {}, otherBar = {} }
-			try("resolve unlearned", function() Color:ApplyIndicatorColors(shared, { builtIn = met }, barColorMap, unlearned) end)
+			try("resolve unlearned", function() parity.ResolveIndicators(Color, shared, { builtIn = met }, barColorMap, unlearned) end)
 			return barColorMap.testBar
 		end
 		check("and the resolve paints neither while it isn't met", ResolveUnlearned(false).border == nil)
@@ -335,7 +335,7 @@ function hooks.afterEvents(ctx)
 		} }
 		local function Resolved()
 			local own = Color:ResolveGradientTargets(gradientShared, { overcap = true }, "testBar", {})
-			try("resolve gradients", function() Color:ApplyIndicatorColors(gradientShared, { overcap = true }, { testBar = {} }) end)
+			try("resolve gradients", function() parity.ResolveIndicators(Color, gradientShared, { overcap = true }, { testBar = {} }) end)
 			local sharedBar = Color:GetResolvedGradients("healthBar")
 			return own.border ~= nil, sharedBar ~= nil and sharedBar.border ~= nil
 		end
@@ -350,7 +350,7 @@ function hooks.afterEvents(ctx)
 		own, sharedBar = Resolved()
 		check("with Only In Combat off, it applies out of combat too", own and sharedBar)
 		character.inCombat = wasInCombat
-		try("clear gradients", function() Color:ApplyIndicatorColors({ nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
+		try("clear gradients", function() parity.ResolveIndicators(Color, { nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
 	end
 
 	-- Gradient glows: every met row's glows run on their own host, shown at or above the row's step, beside flat glows.
@@ -385,7 +385,7 @@ function hooks.afterEvents(ctx)
 		local node = { frame = frame, GetFrame = function(self) return self.frame end }
 		local function Render(conditionMap)
 			conditionMap.flat = true
-			try("resolve gradient glows", function() Color:ApplyIndicatorColors(glowShared, conditionMap, { testBar = {} }) end)
+			try("resolve gradient glows", function() parity.ResolveIndicators(Color, glowShared, conditionMap, { testBar = {} }) end)
 			try("apply gradient glows", function() Glow:ApplyIndicatorGlow(node, "healthBar") end)
 		end
 		---The running glow and alpha on a row's host, or nil when nothing runs there.
@@ -447,7 +447,7 @@ function hooks.afterEvents(ctx)
 		---@param barKey string?
 		---@return integer # How many glow passes the step ran
 		local function Step(conditionMap, barKey)
-			try("resolve for the step", function() Color:ApplyIndicatorColors(glowShared, conditionMap, { testBar = {} }) end)
+			try("resolve for the step", function() parity.ResolveIndicators(Color, glowShared, conditionMap, { testBar = {} }) end)
 			glowPasses = 0
 			try("apply the step", function() Bar:ApplyNodeIndicators(stepNode, barKey) end)
 			return glowPasses
@@ -502,7 +502,7 @@ function hooks.afterEvents(ctx)
 		TRB.Data.resource = savedResource
 		core.glows = savedGlows
 		libs.CustomGlow = savedLib
-		try("clear gradient glows", function() Color:ApplyIndicatorColors({ nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
+		try("clear gradient glows", function() parity.ResolveIndicators(Color, { nodeOrder = {}, gradientOrder = {}, indicatorColors = {} }, {}, { testBar = {} }) end)
 	end
 
 	-- Copies take their built-in's default modifiers they leave unset, as the login's merge does for the built-in.
@@ -973,8 +973,10 @@ function hooks.afterEvents(ctx)
 		return ok
 	end
 	local ORIGINAL, COPY = "FF0F0F01", "FF0F0F02"
-	-- Each live Druid specialization draws its own bars only in its form.
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
+	-- A live Druid's Energy and Rage Overcap rows rest outside of the form that spends the resource.
+	local overcapForms = TRB.Flavor.id == "mainline" and ctx.classId == 11 and { energyOvercap = 1, rageOvercap = 5 } or {}
+	-- The forms a new install shows its resource bars in; a bar that its form hides isn't drawn.
+	local ownForms = { druid_balance = 31, druid_feral = 1, druid_guardian = 5 }
 
 	local asksTalents = false
 	for _, entry in ipairs(entries) do
@@ -985,12 +987,6 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == entry.compositeKey)
-		local form = TRB.Flavor.id == "mainline" and druidForms[entry.compositeKey] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId = form[1]
-			TRB.Data.character.currentShapeshiftForm = form[2]
-		end
 		-- A draw only looks up which Color Indicators are learned again once the spellbook has changed.
 		stubs.fireEventWith("SPELLS_CHANGED")
 		wipe(drv.talentsAsked)
@@ -1097,6 +1093,11 @@ function hooks.afterEvents(ctx)
 		for _, seededKey in ipairs(Table:DeepCopy(shared.gradientOrder or {}) --[[@as string[] ]]) do
 			local indicator = shared.indicatorColors[seededKey]
 			if indicator ~= nil and indicator.copyOf == nil and indicator.enabled and indicator.modifiers ~= nil and indicator.modifiers.onlyInCombat == true then
+				local formId = overcapForms[seededKey] or (TRB.Flavor.id == "mainline" and seededKey == "borderOvercap" and ownForms[label] or nil)
+				if formId ~= nil then
+					desktop.GetShapeshiftFormID = function() return formId end
+					try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
+				end
 				indicator.color = SEEDED
 				TRB.Data.character.inCombat = true
 				Draw()
@@ -1107,6 +1108,14 @@ function hooks.afterEvents(ctx)
 				indicator.modifiers = { onlyInCombat = false }
 				Draw()
 				check(label .. ": until Only In Combat is turned off", drv.curves[SEEDED] == true)
+				if formId ~= nil then
+					desktop.GetShapeshiftFormID = function() return nil end
+					try("shapeshift", function() TRB.Functions.Forms:Refresh() end)
+					if overcapForms[seededKey] ~= nil then
+						Draw()
+						check(label .. ": and rests outside of its form", not drv.curves[SEEDED])
+					end
+				end
 				Restore(shared, backup)
 			end
 		end

@@ -179,12 +179,12 @@ function hooks.afterEvents(ctx)
 	local function Watch(fn)
 		local passes, looks, asked = 0, 0, false
 		local processBars, shouldShowBar = BarVisibility.ProcessBars, BarVisibility.ShouldShowBar
-		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings, barTextSettings)
+		BarVisibility.ProcessBars = function(self, context, entries, snapshotData, specSettings)
 			passes, asked = passes + 1, asked or self.selfDrivenDirty
 			if alter ~= nil then
 				specSettings = alter(entries, specSettings) or specSettings
 			end
-			return processBars(self, context, entries, snapshotData, specSettings, barTextSettings)
+			return processBars(self, context, entries, snapshotData, specSettings)
 		end
 		BarVisibility.ShouldShowBar = function(...)
 			looks = looks + 1
@@ -826,6 +826,12 @@ function hooks.afterEvents(ctx)
 	BarVisibility:MarkSelfDrivenDirty()
 	check("A change along with a cast gets one full pass", Pass() == "full" and Pass() == "none")
 	visibility.fadeDuration = 0.5
+	-- A shapeshift form hides a bar as Never Show does, and so does any other hide condition.
+	local descriptor = functions.Character:GetActiveSpecDescriptor()
+	local formHides = descriptor ~= nil and descriptor.forms ~= nil and settings.displayBar.health.hideConditions or nil
+	local healthHides, healthHideKey = settings.displayBar.health.hideConditions, formHides ~= nil and "isDruidHumanoidForm" or "outOfCombat"
+	local hidesHealth = healthHides[healthHideKey]
+	healthHides[healthHideKey] = true
 	character.inCombat = false
 	BarVisibility:MarkDirty()
 	Pass()
@@ -838,10 +844,34 @@ function hooks.afterEvents(ctx)
 		world.now = world.now + TICK
 		fades = fades + (Pass() == "fade" and 1 or 0)
 	end
+	check("A bar that a condition hides gets no room back while another one fades", health.containerFrame:GetWidth() == 0.001, health.containerFrame:GetWidth())
 	local ended = StopCast()
 	check("Nor over the end of one", fades > 5 and ended == "full" and primary.currentAlpha == 0, fades .. " " .. ended)
 	Expect("Until a full pass has looked again", StartCast(), "kept")
 	StopCast()
+	healthHides[healthHideKey] = hidesHealth
+	for _, hideKey in ipairs({ "outOfCombat", formHides ~= nil and "isDruidHumanoidForm" or nil }) do
+		-- A bar that comes to be hidden while it fades, or while it waits to.
+		for _, wait in ipairs({ 0, 5 }) do
+			character.inCombat = true
+			Rest()
+			visibility.fadeDelay = wait
+			character.inCombat = false
+			BarVisibility:MarkDirty()
+			Pass()
+			world.now = world.now + TICK
+			StartCast()
+			local before = primary.currentAlpha
+			local hidesPrimary = visibility.hideConditions[hideKey]
+			visibility.hideConditions[hideKey] = true
+			BarVisibility:MarkDirty()
+			Pass()
+			check("A bar that " .. hideKey .. " comes to hide goes at once in a fade", before > 0 and primary.currentAlpha == 0 and not primary.isVisible and not BarVisibility.fading, before .. " " .. primary.currentAlpha)
+			visibility.hideConditions[hideKey] = hidesPrimary
+			StopCast()
+		end
+		visibility.fadeDelay = 0
+	end
 	character.inCombat = true
 	Rest()
 	character.inCombat = false

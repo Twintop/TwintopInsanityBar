@@ -54,9 +54,6 @@ function hooks.afterEvents(ctx)
 	local character = TRB.Data.character
 	local specSettings = TRB.Data.settings[character.className][character.specName]
 	local coreSettings = TRB.Data.settings.core
-	if character.className == "druid" then
-		character.currentShapeshiftForm = "cat"
-	end
 	local defaults = TRB.Functions.Settings:DefaultTextures(true)
 
 	local layouts = {}
@@ -116,10 +113,6 @@ function hooks.afterEvents(ctx)
 	Drain("REGEN")
 	check("and applies once combat ends", DisplayedBackground() == "Interface\\Combat\\Background" and #layouts == before + 1)
 	check("laid out with the displayed settings", layouts[#layouts] == TRB.Functions.Class:GetActiveDisplaySettings())
-	local displayKey = TRB.Functions.Class:GetActiveDisplayCompositeKey()
-	if displayKey ~= character.compositeKey then
-		check("a " .. character.compositeKey .. " in Cat Form is laid out with " .. tostring(displayKey), layouts[#layouts] == TRB.Data.specCache[displayKey].settings)
-	end
 	before = #layouts
 	stubs.fireEvents("PLAYER_REGEN_ENABLED", ctx.addonName)
 	Drain("REGEN_AGAIN")

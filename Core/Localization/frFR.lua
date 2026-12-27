@@ -141,8 +141,6 @@ if locale == "frFR" then
     L["FontFaceHeader"] = "Police"
     L["FontSize"] = "Taille de police"
     L["FontColor"] = "Couleur de Police"
-    L["DruidBalanceIcon_eclipse"] = "%s %s %s ou %s"
-    L["DruidBalanceIcon_moon"] = "%s %s ou %s"
     L["NewsHeaderTwintopsResourceBarUpdates"] = "Mises à jour de la Barre de Ressource de Twintop"
     L["NewsCheckboxShowOnNewVersion"] = "Afficher sur la nouvelle version"
     L["NewsCheckboxShowOnNewVersionTooltip"] = "Afficher cette fenêtre contextuelle de mise à jour chaque fois qu'une nouvelle version de la Barre de Ressources de Twintop est publiée."

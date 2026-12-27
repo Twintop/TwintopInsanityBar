@@ -603,32 +603,14 @@ local function RuntimeMatches(bars)
 	return count == #runtime
 end
 
----The composite key of the specialization whose bars are drawn: the character's own, or the one a form shows instead.
----@return string?
-local function GetDisplayedKey()
-	local character = TRB.Data.character
-	local own = character ~= nil and character.compositeKey or nil
-	if own == nil then
-		return nil
-	end
-	local displayed = TRB.Functions.Class:GetActiveDisplayCompositeKey()
-	-- Edit Mode and Preview Mode place the character's own bars, whatever its form.
-	if displayed == nil or displayed == own or TRB.Functions.EditMode:IsShowingAllBars() then
-		return own
-	end
-	return displayed
-end
-
 ---Whether a specialization's bars are the ones being drawn.
 ---@param classId integer?
 ---@param specId integer?
 ---@return boolean
 function CustomBars:IsDisplayedSpec(classId, specId)
-	if classId == nil or specId == nil then
-		return false
-	end
-	local displayedKey = GetDisplayedKey()
-	return displayedKey ~= nil and TRB.Functions.Character:GetCompositeKeyFromIds(classId, specId) == displayedKey
+	local compositeKey = TRB.Data.character.compositeKey
+	return classId ~= nil and specId ~= nil and compositeKey ~= nil
+		and TRB.Functions.Character:GetCompositeKeyFromIds(classId, specId) == compositeKey
 end
 
 ---Registers a specialization's custom bars and drops the definitions of any it no longer has.
@@ -901,37 +883,10 @@ local function GetSavedSpec(compositeKey)
 	return classSettings ~= nil and classSettings[entry.specName] or nil
 end
 
----The bar text bound to the displayed bars while a form shows another specialization's, which the character's own
----list doesn't hold.
----@return TRB.Classes.Settings.DisplayTextEntry[]?
-function CustomBars:GetDisplayedBoundText()
-	local displayedKey = GetDisplayedKey()
-	if displayedKey == nil or displayedKey == TRB.Data.character.compositeKey then
-		return nil
-	end
-	local spec = GetSavedSpec(displayedKey)
-	local bars = self:GetBars(spec)
-	if spec == nil or bars == nil or next(bars) == nil then
-		return nil
-	end
-	local keys = {}
-	for guid in pairs(bars) do
-		keys[self:GetBarKey(guid)] = true
-	end
-	local bound = {}
-	for _, entry in ipairs(GetBarTextList(spec)) do
-		local barKey = entry.position ~= nil and TRB.Functions.BarText:GetAnchorBarKey(entry.position.relativeToFrame) or nil
-		if barKey ~= nil and keys[barKey] then
-			bound[#bound + 1] = entry
-		end
-	end
-	return bound
-end
-
----Rebuilds the displayed spec's bar list after its settings, the spec, or the form changed.
+---Rebuilds the active spec's bar list after its settings or the spec changed.
 ---@return boolean rebuilt
 local function EnsureRuntime()
-	local compositeKey = GetDisplayedKey()
+	local compositeKey = TRB.Data.character.compositeKey
 	if compositeKey == nil or runtimeKey == compositeKey then
 		return false
 	end

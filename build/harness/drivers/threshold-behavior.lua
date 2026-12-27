@@ -806,41 +806,18 @@ function hooks.afterEvents(ctx)
 		local cooldown = snapshots[behaviorSpell.id].cooldown
 		local Cooldowns = TRB.Functions.ThresholdCooldowns
 		local registryEntry = TRB.Functions.Character:GetSpecRegistryEntry(TRB.Data.character.compositeKey)
-		local hasForms = (TRB.Functions.Character:GetActiveSpecDescriptor() or {}).forms ~= nil
-
-		-- A spec with forms tracks a line any of its class's specs' settings track, so changes go to all of them.
-		local lineEntries, behaviors = {}, {}
-		for _, entry in ipairs(TRB.Functions.Character:GetSpecRegistryEntriesOrdered()) do
-			local cache = TRB.Data.specCache[entry.compositeKey]
-			if (entry.compositeKey == registryEntry.compositeKey or (hasForms and entry.classId == registryEntry.classId))
-				and cache ~= nil and cache.settings ~= nil and cache.settings.thresholds ~= nil then
-				local dictionary = cache.settings.thresholds.thresholdDictionary
-				local lineEntry = dictionary[key]
-				local created = lineEntry == nil
-				if created then
-					lineEntry = { enabled = true }
-					dictionary[key] = lineEntry
-				end
-				lineEntries[#lineEntries + 1] = { dictionary = dictionary, entry = lineEntry, created = created, enabled = lineEntry.enabled, behavior = lineEntry.behavior,
-					isLive = entry.compositeKey == registryEntry.compositeKey }
-				local behavior = cache.settings.thresholds.behavior
-				if behaviors[behavior] == nil then
-					behaviors[behavior] = behavior.trackCooldowns
-				end
-			end
-		end
-		local function SetLine(field, value, liveOnly)
-			for _, lineEntry in ipairs(lineEntries) do
-				if not liveOnly or lineEntry.isLive then
-					lineEntry.entry[field] = value
-				end
-			end
+		local thresholdSettings = TRB.Data.specCache[registryEntry.compositeKey].settings.thresholds
+		local dictionary, sharedBehavior = thresholdSettings.thresholdDictionary, thresholdSettings.behavior
+		local isCreated = dictionary[key] == nil
+		dictionary[key] = dictionary[key] or { enabled = true }
+		local lineEntry = dictionary[key]
+		local savedLine, savedTracking = { enabled = lineEntry.enabled, behavior = lineEntry.behavior }, sharedBehavior.trackCooldowns
+		local function SetLine(field, value)
+			lineEntry[field] = value
 			Edited()
 		end
 		local function SetShared(value)
-			for behavior in pairs(behaviors) do
-				behavior.trackCooldowns = value
-			end
+			sharedBehavior.trackCooldowns = value
 			Cooldowns:Sync()
 		end
 		local function ReadsOnEvent()
@@ -856,12 +833,6 @@ function hooks.afterEvents(ctx)
 		SetLine("behavior", { cooldownTracking = "off" })
 		check(key .. ": Don't Track ends its cooldown", not cooldown.onCooldown and not cooldown:IsUnusable())
 		check(key .. ": Don't Track drops it from the event filter", ReadsOnEvent() == 0)
-		if hasForms and #lineEntries > 1 then
-			SetLine("behavior", nil)
-			SetLine("behavior", { cooldownTracking = "off" }, true)
-			check(key .. ": another form's settings still tracking it keep it tracked", cooldown.onCooldown and ReadsOnEvent() == 1)
-			SetLine("behavior", { cooldownTracking = "off" })
-		end
 		SetShared(false)
 		SetLine("behavior", { cooldownTracking = "on" })
 		check(key .. ": Track keeps it with the shared setting off, reading it as it joins", cooldown.onCooldown and ReadsOnEvent() == 1)
@@ -955,7 +926,7 @@ function hooks.afterEvents(ctx)
 		end
 		local ok, err = Tick()
 		check(key .. ": a tracked line's rules see its cooldown", ok and seen.ran and seen.snapshot == snapshots[behaviorSpell.id], err)
-		SetLine("behavior", { cooldownTracking = "off" }, true)
+		SetLine("behavior", { cooldownTracking = "off" })
 		ok, err = Tick()
 		check(key .. ": an untracked line's rules see no cooldown", ok and seen.ran and seen.snapshot == nil, err)
 
@@ -1006,14 +977,14 @@ function hooks.afterEvents(ctx)
 		liveDictEntry.colors = { colorMode = "static", staticColor = { color = "FFFF0000" } }
 		check(key .. ": a Static color line hides too", not Drawn(20))
 		liveDictEntry.colors = colorsSaved
-		SetLine("behavior", { onCooldown = "show" }, true)
+		SetLine("behavior", { onCooldown = "show" })
 		check(key .. ": Show wins over the shared setting", Drawn(20))
 		Hiding(false)
-		SetLine("behavior", { onCooldown = "hide", onCooldownWindow = { mode = "time", gcdsMax = 2, timeMax = 10 } }, true)
+		SetLine("behavior", { onCooldown = "hide", onCooldownWindow = { mode = "time", gcdsMax = 2, timeMax = 10 } })
 		check(key .. ": Hide uses the line's own window with the shared setting off", not Drawn(12) and Drawn(8))
 		Hiding(true)
 		check(key .. ": Hide uses the line's own window with the shared setting on", not Drawn(12) and Drawn(8))
-		SetLine("behavior", { cooldownTracking = "off", onCooldown = "hide" }, true)
+		SetLine("behavior", { cooldownTracking = "off", onCooldown = "hide" })
 		-- The indicator keeps the cooldown running, so only the line's missing snapshot shows it.
 		SetOnCooldownIndicator(true)
 		check(key .. ": an untracked line never hides", cooldown.onCooldown and Drawn(8))
@@ -1064,16 +1035,12 @@ function hooks.afterEvents(ctx)
 		behaviorSpell.attributes.trbDriver = nil
 		durationObject.EvaluateRemainingDuration = nil
 
-		for _, lineEntry in ipairs(lineEntries) do
-			if lineEntry.created then
-				lineEntry.dictionary[key] = nil
-			else
-				lineEntry.entry.enabled, lineEntry.entry.behavior = lineEntry.enabled, lineEntry.behavior
-			end
+		if isCreated then
+			dictionary[key] = nil
+		else
+			lineEntry.enabled, lineEntry.behavior = savedLine.enabled, savedLine.behavior
 		end
-		for behavior, value in pairs(behaviors) do
-			behavior.trackCooldowns = value
-		end
+		sharedBehavior.trackCooldowns = savedTracking
 		readings[id] = nil
 		Cooldowns:Sync()
 	end

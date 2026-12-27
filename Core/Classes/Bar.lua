@@ -771,9 +771,7 @@ function TRB.Classes.BarNode:GetOverlaySlot(slotName)
 end
 
 ---Applies end cap settings to this node's "endCap" overlay slot, creating it on first enable.
----Safe to call every frame: a field-value guard skips the work when nothing changed, so Druid can
----re-apply the current form's cap config per frame (the primary bar switches which form's settings it
----uses on shapeshift, and the cap config must follow) without per-frame churn. The guard compares field
+---Safe to call often: a field-value guard skips the work when nothing changed. The guard compares field
 ---values, not the table reference, so live options edits (which mutate the entry in place) still apply.
 ---@param endCapEntry TRB.Classes.Settings.EndCapColorEntry? # The bar's end cap settings entry
 ---@param defaultBorderColor string? # The bar's configured base border color, for useBorderColorExceptDefault comparisons
@@ -1429,6 +1427,7 @@ end
 ---@field public rootEffectiveWidths table<string, number>? # Effective width per root bar key
 ---@field public rootEffectiveHeights table<string, number>? # Effective height per root bar key
 ---@field public barDepths table<string, integer>? # Anchor tree depth per bar key, which sets frame levels
+---@field public standIn string? # Key of the bar that has the resource bar's place; nil while the resource bar has it
 ---@field [string] TRB.Classes.BarGroup
 
 ---@class TRB.Classes.BarGroup
@@ -1459,6 +1458,10 @@ end
 ---@field public iconReserved boolean? # Whether a side ability icon currently reserves space, so GetAnchorFrame returns the container
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
 ---@field public hold TRB.Classes.BarGroup.Hold # What Bar:HoldGroup last recorded it was drawn from
+---@field public parked boolean? # Its bar is only drawn in the resource bar's place, so this group stays hidden and takes no room
+---@field public forceHidden boolean? # Whether the last look at the conditions found one that hides it whatever else would show it
+---@field public hiddenByForm boolean? # Whether the last visibility pass found its shapeshift form hiding it
+---@field public occupant string? # Primary group only: the key of the bar its frames were last dressed for
 TRB.Classes.BarGroup = {}
 TRB.Classes.BarGroup.__index = TRB.Classes.BarGroup
 -- Bumped whenever a group, a node, or a refilling charge's fill shows or hides, so bar text asks what shows only then.
@@ -2532,6 +2535,7 @@ end
 ---@field public defaultColorsFunc function? # Function returning default colors
 ---@field public defaultTexturesFunc function? # Function returning default textures
 ---@field public visibilityKey string # Key in displayBar for visibility setting (e.g., "stagger", "mana")
+---@field public globalKey string? # The shared bar whose Global Options visibility this bar follows, for a bar Global Options has no entry for
 ---@field public nodeColors TRB.Classes.BarTypeDefinition.NodeColorEntry[]? # Per-node color/enable definitions (e.g., Warrior defensives: Ignore Pain + Shield Block)
 ---@field public hasOrdering boolean # True if node display order can be customized by the user
 ---@field public definitionNodeOrder string[]? # nodeColors keys in declared order (GetDefinitionNodeOrder)
@@ -2624,6 +2628,7 @@ function TRB.Classes.BarTypeDefinition:New(config)
 	self.defaultColorsFunc = config.defaultColorsFunc
 	self.defaultTexturesFunc = config.defaultTexturesFunc
 	self.visibilityKey = config.visibilityKey or config.key
+	self.globalKey = config.globalKey
 	self.nodeColors = config.nodeColors -- Array of {key, displayName, hasEnabled} for per-node colors
 	self.hasOrdering = config.hasOrdering or false -- Whether node display order can be customized
 	self.orderUpTooltip = config.orderUpTooltip -- Localized tooltip for the "move up" arrow button

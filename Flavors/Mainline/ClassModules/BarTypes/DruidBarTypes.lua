@@ -25,6 +25,12 @@ function TRB.Functions.Settings:DefaultIronfurBarColors()
 end
 
 do
+	-- The bars of the other shapeshift forms' resources, whose visibility in Global Options is the resource bar's.
+	local archetypes = TRB.Templates.Archetypes
+	TRB.Templates.Settings:RegisterPowerBarType("energy", archetypes.energy, { thresholdMax = 160, globalKey = "primary" })
+	TRB.Templates.Settings:RegisterPowerBarType("rage", archetypes.rage, { globalKey = "primary" })
+	TRB.Templates.Settings:RegisterPowerBarType("formMana", archetypes.mana, { displayName = L["ResourceManaCasterForms"], globalKey = "primary" })
+
 	local registry = TRB.Classes.BarTypeRegistry:GetInstance()
 
 	-- Ironfur bar (Guardian Druid)

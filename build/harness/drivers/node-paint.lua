@@ -446,12 +446,14 @@ function hooks.afterEvents(ctx)
 	local met, conditionMap, ownColors = {}, {}, {}
 	local barColorMap = { [KEY] = ownColors }
 	local function Pass()
-		wipe(ownColors)
 		wipe(conditionMap)
 		for key, isMet in pairs(met) do
 			conditionMap[key] = isMet
 		end
-		Color:ApplyIndicatorColors(shared, conditionMap, barColorMap)
+		if not Color:IsIndicatorPassCurrent(shared, conditionMap, barColorMap) then
+			wipe(ownColors)
+			Color:ResolveIndicatorPass(shared, barColorMap)
+		end
 	end
 	TRB.Data.resource = TRB.Data.resource or desktop.Enum.PowerType.Mana
 	Pass()
@@ -773,13 +775,6 @@ function hooks.afterEvents(ctx)
 		end
 		return nil
 	end
-	-- A spec that calls ApplyIndicatorColors seeds on every tick, so there is nothing kept to compare.
-	local applyIndicatorColors, isWholePass = Color.ApplyIndicatorColors, false
-	Color.ApplyIndicatorColors = function(...)
-		isWholePass = true
-		applyIndicatorColors(...)
-		isWholePass = false
-	end
 	local isIndicatorPassCurrent = Color.IsIndicatorPassCurrent
 	Color.IsIndicatorPassCurrent = function(self, sharedColors, map, barColorMap, overrides, ...)
 		audit.passes = audit.passes + 1
@@ -792,7 +787,7 @@ function hooks.afterEvents(ctx)
 			end
 		end
 		local isCurrent = isIndicatorPassCurrent(self, sharedColors, map, barColorMap, overrides, ...)
-		if isCurrent and reseed.on and not isWholePass then
+		if isCurrent and reseed.on then
 			reseed.asked = reseed.asked + 1
 			reseed.map, reseed.flags, reseed.caps = barColorMap, overrides, resolved.barEndCaps
 			reseed.keptMap, reseed.keptFlags, reseed.keptCaps = CopyByBar(barColorMap), CopyByBar(overrides), CopyByBar({ caps = resolved.barEndCaps })
@@ -849,16 +844,13 @@ function hooks.afterEvents(ctx)
 		end
 		return a:IsEqualTo(b)
 	end
-	local paintCurvedNode = Bar.PaintCurvedNode
-	Bar.PaintCurvedNode = function(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
-		local before = audit.curves
-		paintCurvedNode(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
-		if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
-			audit.curved = audit.curved + 1
-		end
-		if audit.curves ~= before then
-			return
-		end
+	---Checks that every curve a pass left alone on a node still shows what the resource gives.
+	---@param target TRB.Classes.BarNode
+	---@param fillCurve LuaColorCurveObject?
+	---@param borderCurve LuaColorCurveObject?
+	---@param backgroundCurve LuaColorCurveObject?
+	---@param powerType Enum.PowerType
+	local function AuditHeldCurves(target, fillCurve, borderCurve, backgroundCurve, powerType)
 		for name, curve in pairs({ SetColorCurve = fillCurve, SetBorderColorCurve = borderCurve, SetBackgroundColorCurve = backgroundCurve }) do
 			audit.curvesHeld = audit.curvesHeld + 1
 			local last = worn[target][name]
@@ -867,6 +859,30 @@ function hooks.afterEvents(ctx)
 				audit.late = audit.late or (target.name .. " still wears an old " .. name)
 			end
 		end
+	end
+	local paintCurvedNode = Bar.PaintCurvedNode
+	Bar.PaintCurvedNode = function(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		local before = audit.curves
+		paintCurvedNode(self, target, barKey, fill, border, background, fillCurve, borderCurve, backgroundCurve, powerType)
+		if fillCurve ~= nil or borderCurve ~= nil or backgroundCurve ~= nil then
+			audit.curved = audit.curved + 1
+		end
+		if audit.curves == before then
+			AuditHeldCurves(target, fillCurve, borderCurve, backgroundCurve, powerType)
+		end
+	end
+	-- Nor do the nodes of a bar left alone as a whole.
+	local isGroupHeld = Bar.IsGroupHeld
+	Bar.IsGroupHeld = function(self, group, max, ...)
+		local isHeld = isGroupHeld(self, group, max, ...)
+		for x = 1, isHeld and max or 0 do
+			local node = group:GetNode(x)
+			local record = node ~= nil and node.painted or nil
+			if record ~= nil and record.curved then
+				AuditHeldCurves(node, record.fillCurve, record.borderCurve, record.backgroundCurve, record.powerType)
+			end
+		end
+		return isHeld
 	end
 	-- A node whose rows, colors, and resource all stand never reaches the two above, so they are asked here instead.
 	local applyNodeGradientColors = Color.ApplyNodeGradientColors
@@ -949,8 +965,6 @@ function hooks.afterEvents(ctx)
 			entries[#entries + 1] = entry
 		end
 	end
-	-- Each live Druid specialization draws its own bars only in its form.
-	local druidForms = { druid_balance = { 31, "moonkin" }, druid_feral = { 1, "cat" }, druid_guardian = { 5, "bear" }, druid_restoration = { 0, "humanoid" } }
 	for _, entry in ipairs(entries) do
 		local label = entry.compositeKey
 		force = nil
@@ -961,11 +975,6 @@ function hooks.afterEvents(ctx)
 			Drain("SPEC")
 		end
 		check(label .. ": the specialization is live", TRB.Data.character.compositeKey == label)
-		local form = TRB.Flavor.id == "mainline" and druidForms[label] or nil
-		if form ~= nil then
-			desktop.GetShapeshiftFormID = function() return form[1] end
-			TRB.Data.character.currentShapeshiftFormId, TRB.Data.character.currentShapeshiftForm = form[1], form[2]
-		end
 		local rows = TRB.Data.settings[entry.className][entry.specName].colors.shared.indicatorColors
 		local keys = {}
 		for key, row in pairs(rows) do
@@ -988,6 +997,7 @@ function hooks.afterEvents(ctx)
 			-- The default curves step at a full bar.
 			power = power == 100 and 40 or 100
 			CurveMemo:Clear()
+			Character:InvalidateAdditionalPowerValues()
 			Update()
 		end
 		check(label .. ": a pass resolved before every paint", audit.unpassed == 0, audit.unpassed)
@@ -995,7 +1005,7 @@ function hooks.afterEvents(ctx)
 		check(label .. ": curves are left alone too", audit.curved == 0 or audit.curvesHeld > 0, audit.curvesHeld .. " of " .. audit.curved)
 		check(label .. ": with nothing left to paint", audit.late == nil, audit.late)
 		check(label .. ": a pass left standing holds what seeding and resolving it again gives", audit.reseeded == nil, audit.reseeded)
-		check(label .. ": and passes stand", (reseed.asked > 0) == (form == nil), reseed.asked)
+		check(label .. ": and passes stand", reseed.asked > 0, reseed.asked)
 	end
 
 	print(string.format("DRIVER node-paint: %d failures", errors))
