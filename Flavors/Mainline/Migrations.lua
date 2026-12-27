@@ -1537,7 +1537,8 @@ function TRB.Flavor.PortForwardSettings(settings)
 					local isManaBarSpec = (className == "priest" and specName == "shadow") or
 						(className == "shaman" and specName == "elemental")
 
-					if isManaBarSpec and specSettings.textures and not specSettings.manaBar then
+					-- Newer settings have the bar in `bars`, and exports never had this key.
+					if isManaBarSpec and specSettings.textures and not specSettings.manaBar and not (specSettings.bars and specSettings.bars.mana) then
 						specSettings.manaBar = TRB.Functions.Settings:DefaultManaBarDimensions()
 						
 						if specSettings.displayBar then
@@ -8964,13 +8965,10 @@ function TRB.Flavor.PortForwardSettings(settings)
 end
 
 ---Runs the one-shot manual migrations kept behind settings.manualUpdateChecks for one class, right after
----the saved variables were merged. Reports what it did so the class module can react (e.g. mark bar text
----entries it seeds as already present).
+---the saved variables were merged.
 ---@param settings table
 ---@param classEntry TRB.Data.ClassRegistryEntry
----@return table checks # barTextReset = true when every spec of the class had its bar text reset to defaults
 function TRB.Flavor.RunManualUpdateChecks(settings, classEntry)
-	local checks = {}
 	local className = classEntry.className
 	local resets = settings.manualUpdateChecks and settings.manualUpdateChecks.midnightBarTextReset
 	if resets ~= nil and resets[className] ~= true then
@@ -8985,7 +8983,5 @@ function TRB.Flavor.RunManualUpdateChecks(settings, classEntry)
 		end
 		resets[className] = true
 		TRB.Flavor.ShowMidnightBarTextResetMessage(classEntry.localizedName)
-		checks.barTextReset = true
 	end
-	return checks
 end

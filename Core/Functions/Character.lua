@@ -2135,7 +2135,10 @@ function TRB.Functions.Character:EnsureSpecSettings(className)
 				and classDefaultsWithBarText[className][specName]
 				and classDefaultsWithBarText[className][specName].displayText
 				and classDefaultsWithBarText[className][specName].displayText.barText then
-				settings[className][specName].displayText.barText = classDefaultsWithBarText[className][specName].displayText.barText
+				local displayText, full = settings[className][specName].displayText, classDefaultsWithBarText[className][specName].displayText
+				displayText.barText = full.barText
+				-- The list has what is added to older ones once.
+				displayText.migrations = TRB.Functions.Table:Merge(displayText.migrations or {}, full.migrations or {})
 				seededBarTextForClass = true
 			end
 		end

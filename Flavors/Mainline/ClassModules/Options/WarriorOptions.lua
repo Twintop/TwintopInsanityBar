@@ -1363,6 +1363,8 @@ local function FuryConstructResetDefaultsPanel(parent)
 		button2 = L["No"],
 		OnAccept = function()
 			spec.displayText.barText = FuryLoadDefaultBarTextSettings()
+			spec.displayText.migrations = spec.displayText.migrations or {}
+			spec.displayText.migrations.whirlwindBarTextSeeded = true
 			TRB.Functions.OptionsUi.Tabs:EnsureTabConstructed(TRB.Frames.interfaceSettingsFrameContainer.furyDisplayPanel, "barText")
 			controls.barTextFields.ResetTableValues(spec.displayText.barText)
 		end,
@@ -1390,6 +1392,8 @@ local function FuryConstructResetDefaultsPanel(parent)
 		button2 = L["No"],
 		OnAccept = function()
 			spec.displayText.barText = FuryLoadDefaultBarTextSettings()
+			spec.displayText.migrations = spec.displayText.migrations or {}
+			spec.displayText.migrations.whirlwindBarTextSeeded = true
 			TRB.Functions.OptionsUi.Tabs:EnsureTabConstructed(TRB.Frames.interfaceSettingsFrameContainer.furyDisplayPanel, "barText")
 			controls.barTextFields.ResetTableValues(spec.displayText.barText)
 		end,
@@ -1404,6 +1408,8 @@ local function FuryConstructResetDefaultsPanel(parent)
 		button2 = L["No"],
 		OnAccept = function()
 			spec.displayText.barText = FuryLoadDefaultBarTextSettings(true)
+			spec.displayText.migrations = spec.displayText.migrations or {}
+			spec.displayText.migrations.whirlwindBarTextSeeded = true
 			TRB.Functions.OptionsUi.Tabs:EnsureTabConstructed(TRB.Frames.interfaceSettingsFrameContainer.furyDisplayPanel, "barText")
 			controls.barTextFields.ResetTableValues(spec.displayText.barText)
 		end,

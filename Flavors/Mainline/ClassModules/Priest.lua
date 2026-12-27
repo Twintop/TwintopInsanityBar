@@ -3615,6 +3615,16 @@ local function SwitchSpec()
 	end)
 end
 
+-- Bar text that specializations gained over time: the migration that marks it as added, and where it comes from.
+local addedBarText = {
+	{ spec = "holy", key = "holyWordBarTextSeeded", loader = "HolyLoadHolyWordBarTextSettings" },
+	{ spec = "holy", key = "lightweaverBarTextSeeded", loader = "HolyLoadLightweaverBarTextSettings" },
+	{ spec = "discipline", key = "powerWordBarTextSeeded", loader = "DisciplineLoadPowerWordBarTextSettings" },
+	{ spec = "discipline", key = "angelicFeatherBarTextSeeded", loader = "LoadAngelicFeatherBarTextSettings" },
+	{ spec = "holy", key = "angelicFeatherBarTextSeeded", loader = "LoadAngelicFeatherBarTextSettings" },
+	{ spec = "shadow", key = "angelicFeatherBarTextSeeded", loader = "LoadAngelicFeatherBarTextSettings" },
+}
+
 -- Core runs the shared load sequence (settings load/merge/migrate at ADDON_LOADED, saving at logout,
 -- media validation, the deferred first-time setup and spec re-switches); this module only supplies
 -- the class-specific pieces.
@@ -3625,68 +3635,10 @@ TRB.Functions.Bootstrap:RegisterClassModule({
 	SwitchSpec = SwitchSpec,
 	ConstructResourceBar = ConstructResourceBar,
 	fillSpellData = {}, -- every spec fills its spell data inside SwitchSpec
-	---Bar text entries the Priest specs gained over time are seeded into existing users' lists once each;
-	---a full bar text reset already contains them, so it marks them as seeded first.
-	OnSettingsLoaded = function(settings, savedVariables, checks)
-		if checks.freshInstall then
-			return
-		end
-		local priest = settings.priest
-		if checks.barTextReset then
-			-- Mark Holy Word bar text as seeded since HolyLoadDefaultBarTextSettings includes them
-			priest.holy.displayText.migrations = priest.holy.displayText.migrations or {}
-			priest.holy.displayText.migrations.holyWordBarTextSeeded = true
-			-- Mark Lightweaver bar text as seeded since HolyLoadDefaultBarTextSettings includes them
-			priest.holy.displayText.migrations.lightweaverBarTextSeeded = true
-			-- Mark Power Word bar text as seeded since DisciplineLoadDefaultBarTextSettings includes them
-			priest.discipline.displayText.migrations = priest.discipline.displayText.migrations or {}
-			priest.discipline.displayText.migrations.powerWordBarTextSeeded = true
-			-- Mark Angelic Feather bar text as seeded since all specs' LoadDefaultBarTextSettings include them
-			priest.discipline.displayText.migrations.angelicFeatherBarTextSeeded = true
-			priest.holy.displayText.migrations.angelicFeatherBarTextSeeded = true
-			priest.shadow.displayText.migrations = priest.shadow.displayText.migrations or {}
-			priest.shadow.displayText.migrations.angelicFeatherBarTextSeeded = true
-		end
-
-		-- Seed Holy Word bar text entries for existing users who don't have them yet
-		priest.holy.displayText.migrations = priest.holy.displayText.migrations or {}
-		if priest.holy.displayText.migrations.holyWordBarTextSeeded ~= true then
-			local extraEntries = TRB.Options.Priest.HolyLoadHolyWordBarTextSettings()
-			for _, v in ipairs(extraEntries) do
-				table.insert(priest.holy.displayText.barText, v)
-			end
-			priest.holy.displayText.migrations.holyWordBarTextSeeded = true
-		end
-
-		-- Seed Lightweaver bar text entries for existing users who don't have them yet
-		if priest.holy.displayText.migrations.lightweaverBarTextSeeded ~= true then
-			local lwEntries = TRB.Options.Priest.HolyLoadLightweaverBarTextSettings()
-			for _, v in ipairs(lwEntries) do
-				table.insert(priest.holy.displayText.barText, v)
-			end
-			priest.holy.displayText.migrations.lightweaverBarTextSeeded = true
-		end
-
-		-- Seed Power Word bar text entries for existing users who don't have them yet
-		priest.discipline.displayText.migrations = priest.discipline.displayText.migrations or {}
-		if priest.discipline.displayText.migrations.powerWordBarTextSeeded ~= true then
-			local extraEntries = TRB.Options.Priest.DisciplineLoadPowerWordBarTextSettings()
-			for _, v in ipairs(extraEntries) do
-				table.insert(priest.discipline.displayText.barText, v)
-			end
-			priest.discipline.displayText.migrations.powerWordBarTextSeeded = true
-		end
-
-		-- Seed Angelic Feather bar text entries for existing users who don't have them yet (all 3 specs)
-		for _, specName in ipairs({ "discipline", "holy", "shadow" }) do
-			priest[specName].displayText.migrations = priest[specName].displayText.migrations or {}
-			if priest[specName].displayText.migrations.angelicFeatherBarTextSeeded ~= true then
-				local afEntries = TRB.Options.Priest.LoadAngelicFeatherBarTextSettings()
-				for _, v in ipairs(afEntries) do
-					table.insert(priest[specName].displayText.barText, v)
-				end
-				priest[specName].displayText.migrations.angelicFeatherBarTextSeeded = true
-			end
+	---Adds bar text a specialization gained to the lists of existing users, once each.
+	OnSettingsLoaded = function(settings)
+		for _, added in ipairs(addedBarText) do
+			TRB.Functions.Settings:SeedBarText(settings.priest[added.spec].displayText, added.key, TRB.Options.Priest[added.loader])
 		end
 	end,
 })

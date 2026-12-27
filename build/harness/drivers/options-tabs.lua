@@ -2145,6 +2145,36 @@ function hooks.afterEvents(ctx)
 				#trackingWrong == 0 and withCooldown > 0 and unusableHiddenGrayed > 0 and withTarget > 0)
 		end
 
+		-- ===== The reset of a specialization's bar text =====
+		do
+			local wrong = {}
+			for _, classEntry in pairs(TRB_.Data.classRegistryByIds) do
+				local moduleName, LoadDefaults, full, plain = classEntry.classModuleName, nil, nil, nil
+				for _, specEntry in ipairs(classEntry.specs) do
+					local popup = StaticPopupDialogs["TwintopResourceBar_" .. moduleName .. "_" .. specEntry.specLocaleKey:sub(#moduleName + 1) .. "_ResetBarTextCompact"]
+					if popup ~= nil then
+						LoadDefaults = LoadDefaults or TRB_.Options[moduleName].LoadDefaultSettings
+						full, plain = full or LoadDefaults(true)[classEntry.className], plain or LoadDefaults(false)[classEntry.className]
+						local displayText, default = TRB_.Data.settings[classEntry.className][specEntry.specName].displayText, full[specEntry.specName].displayText
+						displayText.barText, displayText.migrations = {}, nil
+						try("reset the bar text of " .. specEntry.compositeKey, popup.OnAccept)
+						local isRight = #displayText.barText == #default.barText
+						-- Only what the defaults mark together with the list says something about the list.
+						for flag in pairs(default.migrations or {}) do
+							if not (plain[specEntry.specName].displayText.migrations or {})[flag] then
+								isRight = isRight and displayText.migrations ~= nil and displayText.migrations[flag] == true
+							end
+						end
+						if not isRight then
+							wrong[#wrong + 1] = specEntry.compositeKey
+						end
+					end
+				end
+			end
+			table.sort(wrong)
+			check("a reset of a specialization's bar text gives it the default list, marked as such" .. (#wrong > 0 and " (not " .. table.concat(wrong, " ") .. ")" or ""), #wrong == 0)
+		end
+
 		return errors
 	end
 end

@@ -1635,22 +1635,10 @@ TRB.Functions.Bootstrap:RegisterClassModule({
 	SwitchSpec = SwitchSpec,
 	ConstructResourceBar = ConstructResourceBar,
 	fillSpellData = { FillSpellData_Arms, FillSpellData_Fury, FillSpellData_Protection },
-	---Seeds the Whirlwind charge bar text entries into existing Fury users' lists once.
-	OnSettingsLoaded = function(settings, savedVariables, checks)
-		if checks.freshInstall then
-			return
-		end
-		local fury = settings.warrior.fury
-		if fury.displayText.migrations == nil then
-			fury.displayText.migrations = {}
-		end
-		if not fury.displayText.migrations.whirlwindBarTextSeeded then
-			local whirlwindBarTextEntries = TRB.Options.Warrior.FuryLoadWhirlwindBarTextSettings()
-			for _, entry in ipairs(whirlwindBarTextEntries) do
-				table.insert(fury.displayText.barText, entry)
-			end
-			fury.displayText.migrations.whirlwindBarTextSeeded = true
-		end
+	---Adds the Whirlwind charges' bar text to a saved list from before the bar had any, once.
+	OnSettingsLoaded = function(settings)
+		TRB.Functions.Settings:SeedBarText(settings.warrior.fury.displayText, "whirlwindBarTextSeeded",
+			TRB.Options.Warrior.FuryLoadWhirlwindBarTextSettings)
 	end,
 })
 

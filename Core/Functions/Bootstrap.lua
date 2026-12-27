@@ -17,7 +17,7 @@ TRB.Functions.Bootstrap = {}
 ---@field SwitchSpec fun() # Rebuilds everything for the active spec (spell data, lookups, bars)
 ---@field ConstructResourceBar fun(settings: table) # Reconstructs the bars for the given spec settings
 ---@field fillSpellData fun()[]? # Spell data fillers to run once during the deferred setup, before the first SwitchSpec (a module may fill inside SwitchSpec instead and leave this empty)
----@field OnSettingsLoaded fun(settings: table, savedVariables: table?, checks: table)? # After the settings are merged and migrated: seed class-specific bar text, run one-shot migrations. `checks` carries freshInstall = true when there were no saved variables, plus whatever the flavor's manual update checks reported (e.g. barTextReset = true)
+---@field OnSettingsLoaded fun(settings: table)? # After the settings are merged and migrated: seed class-specific bar text, run one-shot migrations
 ---@field OnBeforeReady fun()? # Runs synchronously the moment the deferred setup is scheduled (e.g. initialize class state the setup relies on)
 ---@field OnReady fun()? # Runs at the end of the deferred setup, after the shared enable prompts (e.g. show a class bar's own enable prompt)
 ---@field extraEvents string[]? # Additional events to register on the bootstrap frame; delivered to OnEvent
@@ -47,7 +47,6 @@ local function LoadSettings(module, classEntry)
 	TRB.Flavor.ResolveSavedVariables()
 	local saved = TRB.Flavor.GetSavedVariables()
 	savedWithoutProfiles = saved ~= nil and saved.profiles == nil and TRB.Functions.Table:DeepCopy(saved) or nil
-	local checks = {}
 
 	if saved and TRB.Functions.Table:Length(saved) > 0 then
 		TRB.Functions.Profiles:ReplaceSavedWithResolvedPieces(saved)
@@ -56,15 +55,14 @@ local function LoadSettings(module, classEntry)
 		local settings = options.LoadDefaultSettings(false)
 		local savedClass = saved[classEntry.className]
 
-		-- A spec the user never initialized (no displayText in the saved data) starts from the full
-		-- default bar text; every other spec keeps whatever the saved list holds, even an empty one.
+		-- A spec the user never initialized (no displayText in the saved data) starts from the full default bar text,
+		-- marked as such; every other spec keeps whatever the saved list holds, even an empty one.
+		local fullDefaults = nil
 		for _, specEntry in ipairs(classEntry.specs) do
 			local savedSpec = savedClass and savedClass[specEntry.specName]
 			if savedSpec == nil or savedSpec.displayText == nil then
-				local loader = options[specEntry.specLocaleKey:sub(#classEntry.classModuleName + 1) .. "LoadDefaultBarTextSettings"]
-				if loader ~= nil then
-					settings[classEntry.className][specEntry.specName].displayText.barText = loader()
-				end
+				fullDefaults = fullDefaults or options.LoadDefaultSettings(true)[classEntry.className]
+				settings[classEntry.className][specEntry.specName].displayText = fullDefaults[specEntry.specName].displayText
 			end
 		end
 
@@ -82,18 +80,17 @@ local function LoadSettings(module, classEntry)
 
 		-- One-shot manual migrations the flavor keeps behind settings.manualUpdateChecks.
 		if TRB.Flavor.RunManualUpdateChecks ~= nil then
-			checks = TRB.Flavor.RunManualUpdateChecks(TRB.Data.settings, classEntry) or {}
+			TRB.Flavor.RunManualUpdateChecks(TRB.Data.settings, classEntry)
 		end
 	else
 		TRB.Data.settings = options.LoadDefaultSettings(true)
-		checks.freshInstall = true
 	end
 
 	-- Only Global Options' bars here: each class is linked once its own defaults, which add the shared bars, are merged in.
 	TRB.Functions.Settings:AutoLinkGlobalVisibilityPresets(TRB.Data.settings)
 
 	if module.OnSettingsLoaded ~= nil then
-		module.OnSettingsLoaded(TRB.Data.settings, saved, checks)
+		module.OnSettingsLoaded(TRB.Data.settings)
 	end
 
 	module.FillSpecializationCache()

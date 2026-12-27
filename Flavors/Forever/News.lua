@@ -8,6 +8,14 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.60.1.24-release (2026-12-27)
+## General
+### Edit Mode
+
+- [#1117](#1117) Fix an error when opening Edit Mode or Preview Mode on a character without a specialization.
+
+---
+
 # 1.60.1.23-release (2026-12-02)
 ## Shaman
 
