@@ -1,5 +1,5 @@
-﻿## Interface: 120105, 120107
-## X-TargetInterface: 120105, 120107
+﻿## Interface: 120107
+## X-TargetInterface: 120107
 ## X-VersionCheck: disabled
 ## X-Flavor: mainline
 ## X-FlavorCheck: enabled
