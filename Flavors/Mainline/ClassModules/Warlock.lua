@@ -52,20 +52,30 @@ TrackCastShards(affliction, function(spells, spellId, amount)
 	return amount
 end)
 
----Dominion of Argus has a talent for each step of its ranks.
+local DOMINION_OF_ARGUS_RANKS = 4
+
+---How many ranks of Dominion of Argus are learned. It has a talent for each step of them.
 ---@param spells TRB.Classes.Mainline.Warlock.DemonologySpells
----@return TRB.Classes.Talent?
-local function GetDominionOfArgusTalent(spells)
-	local talents = runtime.talents.talents
-	return talents[spells.dominionOfArgus.talentId] or talents[spells.dominionOfArgus2.talentId] or talents[spells.dominionOfArgus3.talentId]
+---@return integer
+local function GetDominionOfArgusRanks(spells)
+	if runtime.talents:IsTalentActive(spells.dominionOfArgus3) then
+		return DOMINION_OF_ARGUS_RANKS
+	end
+	local talents, ranks = runtime.talents.talents, 0
+	for _, spell in ipairs({ spells.dominionOfArgus, spells.dominionOfArgus2 }) do
+		local talent = talents[spell.talentId]
+		if talent ~= nil and talent:IsActive() then
+			ranks = ranks + talent.currentRank
+		end
+	end
+	return ranks
 end
 
 ---The Soul Shards Dominion of Argus gives back for a Hand of Gul'dan or Ruination.
 ---@param spells TRB.Classes.Mainline.Warlock.DemonologySpells
 ---@return integer
 local function GetDominionOfArgusRefund(spells)
-	local talent = GetDominionOfArgusTalent(spells)
-	if TRB.Data.snapshotData.snapshots[spells.dominionOfArgus.id].buff.isActive and talent ~= nil and talent.currentRank == talent.maxRank then
+	if TRB.Data.snapshotData.snapshots[spells.dominionOfArgus.id].buff.isActive and GetDominionOfArgusRanks(spells) >= DOMINION_OF_ARGUS_RANKS then
 		return spells.dominionOfArgus.attributes.resourceMod
 	end
 	return 0
@@ -78,6 +88,8 @@ TrackCastShards(demonology, function(spells, spellId, amount)
 	elseif spellId == spells.handOfGuldan.id then
 		local refund = GetDominionOfArgusRefund(spells)
 		return amount + refund, refund
+	elseif spellId == spells.callDreadstalkers.id and runtime.talents:IsTalentActive(spells.demonicCalling) then
+		return amount + spells.demonicCalling.attributes.resourceMod
 	elseif spellId == spells.summonDemonicTyrant.id and runtime.talents:IsTalentActive(spells.shadowOfDeath) then
 		return spells.shadowOfDeath.resource
 	end
@@ -258,6 +270,8 @@ function runtime.OnEvent(event, spellId)
 					buff:InitializeCustomSimple(true)
 				else
 					if not buff.isActive then
+						-- It can have run out without the glow ending.
+						AudioCues:ResetLatch(snapshotData, procKey)
 						AudioCues:FireOnEvent(settings, snapshotData, procKey)
 					end
 					buff:InitializeCustom(proc.duration, GetTime())
@@ -326,14 +340,12 @@ end
 ---@param spellId integer?
 function demonology.OnSpellCastSucceeded(spellId)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Warlock.DemonologySpells]]
-	local dominionOfArgus, talents = spells.dominionOfArgus, runtime.talents
-	if spellId ~= spells.summonDemonicTyrant.id
-		or not (talents:IsTalentActive(dominionOfArgus) or talents:IsTalentActive(spells.dominionOfArgus2) or talents:IsTalentActive(spells.dominionOfArgus3)) then
+	local dominionOfArgus, ranks = spells.dominionOfArgus, GetDominionOfArgusRanks(spells)
+	if spellId ~= spells.summonDemonicTyrant.id or ranks == 0 then
 		return
 	end
-	local talent = GetDominionOfArgusTalent(spells)
 	-- The second and third ranks each make it last longer.
-	local longerRanks = talent ~= nil and math.max(math.min(talent.currentRank - 1, 2), 0) or 0
+	local longerRanks = math.min(ranks - 1, 2)
 	local duration = dominionOfArgus.duration + longerRanks * dominionOfArgus.attributes.durationMod
 	TRB.Data.snapshotData.snapshots[dominionOfArgus.id].buff:InitializeCustom(duration, GetTime(), true)
 end
@@ -415,6 +427,13 @@ end
 -- Destruction
 
 destruction.UpdateClassSnapshot = UpdateDiabolistProcs
+
+---The Soul Shards sounds go by tenths, as their sliders do.
+---@param snapshotData TRB.Classes.SnapshotData
+---@return number
+function destruction.GetCounterValue(snapshotData)
+	return snapshotData.attributes.resource2Modified / FRAGMENTS_PER_SHARD
+end
 
 ---@param lookup table
 ---@param lookupLogic table
