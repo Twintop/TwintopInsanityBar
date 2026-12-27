@@ -8,6 +8,14 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 2.5.6.7-release (2026-12-27)
+## General
+### Core Changes
+
+- See [Core Changes](tab:core).
+
+---
+
 # 2.5.6.6-release (2026-12-02)
 ## General
 
