@@ -53,9 +53,12 @@ local function ShowProc(key, isShow, duration)
 		buff:Reset()
 	elseif duration == nil then
 		buff:InitializeCustomSimple(false)
-	elseif not buff.isActive then
-		buff:InitializeCustomSimple(false)
-		buff.attributes.endTime = GetTime() + duration
+	else
+		if not buff.isActive then
+			buff:InitializeCustomSimple(false)
+			buff.attributes.endTime = nil
+		end
+		buff.attributes.endTime = buff.attributes.endTime or (GetTime() + duration)
 	end
 	UpdateNow()
 end
@@ -251,7 +254,7 @@ local CLEARCASTING_CUES = {
 	{ id = "clearcasting2", threshold = 2 },
 	{ id = "clearcasting3", threshold = 3 },
 }
-local ARCANE_SURGE_WARNING = "|cFFFF8800TRB:|r Could not read Arcane Surge's duration from its spell description; using %d sec. Please run /trb arcanesurge and report the output."
+local ARCANE_SURGE_WARNING = "|cFFFF8800TRB:|r Could not read Arcane Surge's duration from its spell description; using %d sec."
 
 -- The Clearcasting overlays that are up. A stack change swaps one count's overlay for the next within a frame, in either order.
 ---@type table<integer, boolean>
@@ -501,11 +504,13 @@ local function RefreshFireBlast()
 	return cooldown
 end
 
----How many charges Fire Blast has at most: the last known maximum while the client keeps it secret.
+---How many charges Fire Blast has at most: the last known maximum while the client keeps it secret, and none while it isn't learned.
 ---@param cooldown TRB.Classes.SnapshotCooldown
 ---@return integer
 local function GetMaxCharges(cooldown)
-	if issecretvalue(cooldown.maxCharges) then
+	if cooldown.isUnknown then
+		return 0
+	elseif issecretvalue(cooldown.maxCharges) then
 		return TRB.Data.character.maxResource2 or 1
 	end
 	return cooldown.maxCharges
