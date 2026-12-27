@@ -456,8 +456,9 @@ function TRB.Classes.SnapshotBuff:ExitPauseMode()
 	local currentTime = GetTime()
 	local pauseElapsed = currentTime - (self.pauseStartTime or currentTime)
 
-	-- Add to cumulative pause time, capped at max duration
-	self.pauseElapsedTime = math.min(self.pauseElapsedTime + pauseElapsed, self.pauseMaxDuration or 0)
+	-- A pause that outlasted what was left of the limit held the buff for no longer than that.
+	pauseElapsed = math.min(pauseElapsed, math.max(0, (self.pauseMaxDuration or 0) - self.pauseElapsedTime))
+	self.pauseElapsedTime = self.pauseElapsedTime + pauseElapsed
 
 	-- Extend the endTime by the pause duration to account for the frozen time
 	if self.endTime ~= nil then
@@ -510,9 +511,9 @@ function TRB.Classes.SnapshotBuff:GetRemainingTime(currentTime, useLeeway, force
 		-- Check if pause budget is exhausted
 		if totalPauseTime >= self.pauseMaxDuration then
 			-- Finalize the pause elapsed time at max and exit pause mode
-			-- Extend endTime by the max pause duration before resuming normal tracking
+			-- Extend endTime by what was left of the limit, since earlier pauses have already extended it.
 			if self.endTime ~= nil then
-				self.endTime = self.endTime + self.pauseMaxDuration
+				self.endTime = self.endTime + math.max(0, self.pauseMaxDuration - self.pauseElapsedTime)
 			end
 			self.pauseElapsedTime = self.pauseMaxDuration
 			self.pauseStartTime = nil
