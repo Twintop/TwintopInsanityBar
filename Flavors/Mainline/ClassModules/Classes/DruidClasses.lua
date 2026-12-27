@@ -1076,8 +1076,9 @@ TRB.Classes.Mainline.Druid.GuardianSpells.thresholdSnowflakes = {
 ---@field public lifetreading TRB.Classes.SpellBase
 ---@field public lifebloom TRB.Classes.SpellBase
 ---@field public incarnationTreeOfLife TRB.Classes.SpellBase
+---@field public swiftmend TRB.Classes.SpellBase
 ---@field public reforestation TRB.Classes.SpellBase
----@field public cenariusGuidance TRB.Classes.SpellBase
+---@field public potentEnchantments TRB.Classes.SpellBase
 ---@field public clearcasting TRB.Classes.SpellBase
 ---@field public omenOfClarity TRB.Classes.SpellBase
 TRB.Classes.Mainline.Druid.RestorationSpells = setmetatable({}, {__index = TRB.Classes.Mainline.Druid.DruidBaseSpells})
@@ -1122,14 +1123,24 @@ function TRB.Classes.Mainline.Druid.RestorationSpells:New()
         isTalent = true,
         duration = 30
     })
-    self.cenariusGuidance = TRB.Classes.SpellBase:New({
-        id = 393371,
-        isTalent = true
+    self.swiftmend = TRB.Classes.SpellBase:New({
+        id = 18562,
+        castId = 18562
     })
-    -- Every few Swiftmends grant Incarnation: Tree of Life.
+    -- Every few Swiftmends grant Incarnation: Tree of Life. The ones before leave a stack each, which fires SPELL_UPDATE_COOLDOWN
+    -- with the buff's id.
     self.reforestation = TRB.Classes.SpellBase:New({
         id = 392356,
-        isTalent = true
+        buffId = 392360,
+        isTalent = true,
+        duration = 10,
+        maxStacks = 3
+    })
+    -- Lengthens what Reforestation grants.
+    self.potentEnchantments = TRB.Classes.SpellBase:New({
+        id = 429420,
+        isTalent = true,
+        durationMod = 6
     })
     self.clearcasting = TRB.Classes.SpellBase:New({
         id = 16870

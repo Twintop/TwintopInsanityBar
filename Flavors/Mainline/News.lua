@@ -38,6 +38,12 @@ TRB.Flavor.newsContent = [====[
 
 - [#1113](#1113) Fix a bar returning to the center of the screen when dragged in Preview Mode, or moved with `/trb move`, after logging in as Guardian or Restoration.
 
+### Restoration
+
+- [#1118](#1118) Add the time that Reforestation grants to `$incarnationTime` and the Incarnation Color Indicators.
+- [#1118](#1118) Fix the Incarnation Color Indicators requiring Cenarius' Guidance.
+- [#1118](#1118) Fix the Incarnation and Efflorescence Color Indicators ending late.
+
 ## Evoker
 ### Preservation
 

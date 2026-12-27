@@ -415,6 +415,37 @@ local function DruidPowerEvent(self, event, ...)
 end
 local druidPowerFrame = CreateFrame("Frame")
 
+-- The form ID of Tree of Life.
+local TREE_OF_LIFE_FORM = 2
+local wasTreeOfLife = false
+-- Events this close belong to one cast; the global cooldown keeps two casts further apart.
+local ONE_CAST = 0.5
+-- The stacks since the last grant, nil while they aren't known, and when the latest stack, grant, and undecided Swiftmend came.
+local reforestation = { stacks = nil, stackTime = 0, grantTime = 0, pendingTime = nil }
+
+---Starts the Incarnation that Reforestation grants, or lengthens the one that runs.
+local function GrantIncarnation()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
+	local extraDuration = talents:IsTalentActive(spells.potentEnchantments) and spells.potentEnchantments.attributes.durationMod or 0
+	TRB.Data.snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff:AddTimeOrInitializeCustom(spells.reforestation.duration + extraDuration, GetTime())
+	reforestation.stacks, reforestation.grantTime, reforestation.pendingTime = 0, GetTime(), nil
+	TRB.Data.lookupDirty = true
+end
+
+---Taking the form while no Incarnation runs, without a cast of its own, tells of a grant.
+local function CheckTreeOfLife()
+	local isTreeOfLife = GetShapeshiftFormID() == TREE_OF_LIFE_FORM
+	if isTreeOfLife and not wasTreeOfLife then
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
+		local buff = TRB.Data.snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff
+		buff:GetRemainingTime()
+		if not buff.isActive and talents:IsTalentActive(spells.reforestation) then
+			GrantIncarnation()
+		end
+	end
+	wasTreeOfLife = isTreeOfLife
+end
+
 local function HandleSpellEvents(self, event, ...)
 	if event == "SPELL_ACTIVATION_OVERLAY_SHOW" then
 		local snapshotData = TRB.Data.snapshotData
@@ -436,6 +467,16 @@ local function HandleSpellEvents(self, event, ...)
 				TRB.Data.lookupDirty = true
 			end
 		end
+	elseif TRB.Data.character.specId ~= 4 then
+		return
+	elseif event == "UPDATE_SHAPESHIFT_FORM" then
+		CheckTreeOfLife()
+	elseif event == "SPELL_UPDATE_COOLDOWN" then
+		local spellId = ...
+		if spellId == (TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]).reforestation.buffId then
+			reforestation.stacks = reforestation.stacks ~= nil and reforestation.stacks + 1 or nil
+			reforestation.stackTime, reforestation.pendingTime = GetTime(), nil
+		end
 	end
 end
 
@@ -445,11 +486,17 @@ spellEventFrame:SetScript("OnEvent", HandleSpellEvents)
 function TRB.Functions.Class:EnableEvents()
 	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
 	spellEventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	if TRB.Data.character.specId == 4 then
+		spellEventFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+		spellEventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+	end
 end
 
 function TRB.Functions.Class:DisableEvents()
 	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW")
 	spellEventFrame:UnregisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE")
+	spellEventFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
+	spellEventFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
 end
 
 ---@param specId integer|nil
@@ -1619,6 +1666,16 @@ function TRB.Functions.Class:SpellCast(event, spellId)
 				snapshotData.snapshots[spells.efflorescence.id].buff:InitializeCustom(spells.efflorescence.duration, currentTime)
 			elseif spellId == spells.incarnationTreeOfLife.castId then
 				snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff:InitializeCustom(spells.incarnationTreeOfLife.duration, currentTime)
+				-- Its form came first and looked like a grant, so the stacks are still there.
+				if currentTime - reforestation.grantTime < ONE_CAST then
+					reforestation.stacks = nil
+				end
+			elseif spellId == spells.swiftmend.castId then
+				-- One that leaves no stack is the one that grants. Its stack can come before or after the cast, so a later update decides.
+				if currentTime - reforestation.stackTime >= ONE_CAST and talents:IsTalentActive(spells.reforestation)
+					and (reforestation.stacks == nil or reforestation.stacks >= spells.reforestation.maxStacks) then
+					reforestation.pendingTime = currentTime
+				end
 			elseif spellId == spells.lifebloom.castId then
 				if talents:IsTalentActive(spells.lifetreading) then
 					snapshotData.snapshots[spells.efflorescence.id].buff:InitializeCustom(spells.efflorescence.duration, currentTime)
@@ -1760,6 +1817,18 @@ local function UpdateSnapshot_Guardian()
 	if snapshotData.snapshots[spells.ironfur.id].buff:UpdateIndependentStacks(currentTime) == 0 then
 		snapshotData.attributes.ironfurBarMax = 0
 	end
+end
+
+local function UpdateSnapshot_Restoration()
+	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
+	local snapshotData = TRB.Data.snapshotData --[[@as TRB.Classes.SnapshotData]]
+	local currentTime = GetTime()
+
+	if reforestation.pendingTime ~= nil and currentTime - reforestation.pendingTime > 0.04 then
+		GrantIncarnation()
+	end
+	snapshotData.snapshots[spells.efflorescence.id].buff:GetRemainingTime(currentTime)
+	snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff:GetRemainingTime(currentTime)
 end
 
 
@@ -2681,6 +2750,7 @@ local function UpdateResourceBar()
 		-- Override with form-appropriate spec settings for colors and bar configuration
 		local specSettings = classSettings.restoration
 		local specCacheSettings = TRB.Data.specCache.druid_restoration.settings
+		UpdateSnapshot_Restoration()
 
 		if snapshotData.attributes.isTracking then
 			local comboPointOverrides = nil
@@ -2690,7 +2760,7 @@ local function UpdateResourceBar()
 			local barBorderColor = formSpecSettings.colors.bar.border.color
 			local barColor = specSettings.colors.bar.base
 			-- Precompute incarnation end timing threshold
-			local incarnationActive = snapshots[spells.incarnationTreeOfLife.id].buff.isActive and (talents:IsTalentActive(spells.cenariusGuidance) or snapshots[spells.clearcasting.id].buff.isActive)
+			local incarnationActive = snapshots[spells.incarnationTreeOfLife.id].buff.isActive
 			local incarnationEndMet = false
 			if incarnationActive then
 				local timeThreshold = 0
@@ -2926,6 +2996,8 @@ local function SwitchSpec()
 
 		-- Set talents before EventRegistration since CheckCharacter uses it
 		talents = specCache.druid_restoration.talents
+		wasTreeOfLife = GetShapeshiftFormID() == TREE_OF_LIFE_FORM
+		reforestation.stacks, reforestation.pendingTime = nil, nil
 
 		-- Ensure resource snapshots are initialized before bar construction.
 		TRB.Functions.Class:EventRegistration()
@@ -3304,6 +3376,7 @@ function TRB.Functions.Class:HideResourceBar(force)
 end
 
 function TRB.Functions.Class:ResetProcsOnDeath()
+	reforestation.stacks, reforestation.pendingTime = nil, nil
 	local snapshotData = TRB.Data.snapshotData
 	if snapshotData and snapshotData.attributes then
 		snapshotData.attributes.clearcastingActive = false
