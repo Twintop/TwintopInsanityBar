@@ -54,6 +54,9 @@ function TwintopsResourceBarAPI:ImportProfile(profileString, profileKey)
 	if type(profileKey) ~= "string" or profileKey == "" then
 		return
 	end
+	if TRB.Functions.Bootstrap:WarnNotLoaded() then
+		return
+	end
 
 	local parsed = TRB.Functions.IO:ParseProfileImport(profileString)
 	if parsed == nil then

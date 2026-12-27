@@ -937,6 +937,9 @@ end
 
 ---Show the standalone options frame
 function OptionsFrame:Show()
+	if TRB.Functions.Bootstrap:WarnNotLoaded() then
+		return
+	end
 	self:EnsureFrame()
 	self:RefreshNav()
 	self.mainFrame:Show()

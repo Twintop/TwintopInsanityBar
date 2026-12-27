@@ -485,9 +485,17 @@ end
 function TRB.Functions.Profiles:PortForwardAll()
 	self:EnsureStructure()
 	local Settings = TRB.Functions.Settings
-	self:IterateAll(function(_, profile)
-		Settings:PortForwardProfile(profile)
+	-- Each is brought up to date in a copy, so an error on the way leaves all of them as they were read.
+	local finished = {}
+	self:IterateAll(function(name, profile)
+		local copy = TRB.Functions.Table:DeepCopy(profile)
+		Settings:PortForwardProfile(copy)
+		finished[name] = copy
 	end)
+	local list = TRB.Data.settings.profiles.list
+	for name, profile in pairs(finished) do
+		list[name] = profile
+	end
 end
 
 ---Swaps the saved live tables (account-wide, holding the last logout's profile) for this character's
