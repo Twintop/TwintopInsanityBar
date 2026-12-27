@@ -615,7 +615,7 @@ TRB.Templates.Classes:DefineClass("warrior", {
 		archetype = "rage",
 		spells = FillArmsSpells,
 		icons = { "cleave", "impendingVictory", "mortalStrike", "rend", "shieldBlock", "slam", "whirlwind" },
-		castingLabel = false,
+		castingLabel = "",
 		tickProfiles = ArmsTickProfiles,
 		thresholdSnowflakes = armsSnowflakes,
 	},
