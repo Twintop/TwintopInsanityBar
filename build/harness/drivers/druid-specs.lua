@@ -743,7 +743,9 @@ function hooks.afterEvents(ctx)
 		end
 		Tick(0.05)
 	end
+	---Whether it follows what came just before it, instead of a global cooldown later, is the third argument.
 	local function Lengthens(...)
+		Tick(select(3, ...) and 0 or 1)
 		local before = Remaining("incarnationTreeOfLife")
 		Swiftmend(...)
 		return math.floor(Remaining("incarnationTreeOfLife") - before + 0.5)
@@ -753,6 +755,7 @@ function hooks.afterEvents(ctx)
 	Shift(nil)
 	for i = 1, spells.reforestation.maxStacks do
 		Swiftmend(i % 2 == 0)
+		Tick(1)
 	end
 	Cast(spells.incarnationTreeOfLife.castId)
 	Shift(TREE)
@@ -772,6 +775,7 @@ function hooks.afterEvents(ctx)
 	Shift(nil)
 	for _ = 1, spells.reforestation.maxStacks do
 		Swiftmend(false)
+		Tick(1)
 	end
 	Shift(TREE)
 	Swiftmend(false, true)
@@ -786,6 +790,7 @@ function hooks.afterEvents(ctx)
 	Tick(spells.incarnationTreeOfLife.duration)
 	for _ = 1, spells.reforestation.maxStacks do
 		Swiftmend(false)
+		Tick(1)
 	end
 	world.formId = TREE
 	stubs.fireEventWith("UPDATE_SHAPESHIFT_FORM")
@@ -796,6 +801,10 @@ function hooks.afterEvents(ctx)
 	Die()
 	stubs.fireEvents("PLAYER_ALIVE", ctx.addonName)
 	Cast(spells.incarnationTreeOfLife.castId)
+	stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", spells.reforestation.buffId)
+	world.now = world.now + 0.02
+	same("Without known stacks, a stack just before its cast adds nothing", Lengthens(false, true, true), 0)
+	Tick(1)
 	same("Without known stacks, one that leaves a stack adds nothing", Lengthens(false), 0)
 	same("and one that leaves none does", Lengthens(false, true), granted)
 	Tick(spells.incarnationTreeOfLife.duration + granted)
