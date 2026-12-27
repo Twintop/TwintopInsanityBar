@@ -37,9 +37,6 @@ end
 
 function hooks.afterEvents(ctx)
 	local TRB, stubs = ctx.TRB, ctx.stubs
-	if not IsLiveDruid(ctx) then
-		return
-	end
 	local errors = 0
 	local function same(label, value, expected)
 		local ok = value == expected
@@ -53,6 +50,10 @@ function hooks.afterEvents(ctx)
 		if timerFailures == 0 then
 			break
 		end
+	end
+	same("The deferred setup finishes", TRB.Details.addonData.optionsPanelFinished, true)
+	if not IsLiveDruid(ctx) then
+		return errors
 	end
 	-- The login's render transition runs on the stubs' wall clock and would skip the draws.
 	TRB.Functions.Bar.IsRenderTransitionActive = function() return false end
