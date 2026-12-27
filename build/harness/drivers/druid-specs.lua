@@ -731,9 +731,79 @@ function hooks.afterEvents(ctx)
 	same("A cast has its whole time", math.floor(Remaining("incarnationTreeOfLife") + 0.1), spells.incarnationTreeOfLife.duration)
 	Tick(spells.incarnationTreeOfLife.duration)
 	Shift(nil)
+	-- While Incarnation runs, only the Swiftmend that leaves no stack tells of a grant.
+	world.lacks = { [spells.potentEnchantments.id] = true }
+	local function Swiftmend(stacksFirst, leavesNone)
+		if stacksFirst and not leavesNone then
+			stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", spells.reforestation.buffId)
+		end
+		Cast(spells.swiftmend.castId)
+		if not stacksFirst and not leavesNone then
+			stubs.fireEventWith("SPELL_UPDATE_COOLDOWN", spells.reforestation.buffId)
+		end
+		Tick(0.05)
+	end
+	local function Lengthens(...)
+		local before = Remaining("incarnationTreeOfLife")
+		Swiftmend(...)
+		return math.floor(Remaining("incarnationTreeOfLife") - before + 0.5)
+	end
+	Shift(TREE)
+	Tick(granted)
+	Shift(nil)
+	for i = 1, spells.reforestation.maxStacks do
+		Swiftmend(i % 2 == 0)
+	end
+	Cast(spells.incarnationTreeOfLife.castId)
+	Shift(TREE)
+	Tick(3)
+	same("Reforestation lengthens a running Incarnation", Lengthens(false, true), granted)
+	same("and only once", Lengthens(false, true), 0)
+	for i = 1, spells.reforestation.maxStacks do
+		same("A Swiftmend that leaves a stack adds nothing, " .. i, Lengthens(i % 2 == 0), 0)
+	end
+	Tick(spells.incarnationTreeOfLife.duration + granted)
+	Shift(nil)
+	-- With the form a moment after the cast, or before it.
+	Swiftmend(false, true)
+	Shift(TREE)
+	same("A grant counts once when its form comes late", math.floor(Remaining("incarnationTreeOfLife") + 0.5), granted)
+	Tick(granted)
+	Shift(nil)
+	for _ = 1, spells.reforestation.maxStacks do
+		Swiftmend(false)
+	end
+	Shift(TREE)
+	Swiftmend(false, true)
+	same("or before its cast", math.floor(Remaining("incarnationTreeOfLife") + 0.5), granted)
+	Tick(granted)
+	Shift(nil)
+	-- The stacks aren't known after a loading screen or a death.
+	Die()
+	stubs.fireEvents("PLAYER_ALIVE", ctx.addonName)
+	Cast(spells.incarnationTreeOfLife.castId)
+	Shift(nil)
+	Tick(spells.incarnationTreeOfLife.duration)
+	for _ = 1, spells.reforestation.maxStacks do
+		Swiftmend(false)
+	end
+	world.formId = TREE
+	stubs.fireEventWith("UPDATE_SHAPESHIFT_FORM")
+	Cast(spells.incarnationTreeOfLife.castId)
+	same("Incarnation's own form leaves the stacks alone", Lengthens(false, true), granted)
+	Tick(spells.incarnationTreeOfLife.duration + granted)
+	Shift(nil)
+	Die()
+	stubs.fireEvents("PLAYER_ALIVE", ctx.addonName)
+	Cast(spells.incarnationTreeOfLife.castId)
+	same("Without known stacks, one that leaves a stack adds nothing", Lengthens(false), 0)
+	same("and one that leaves none does", Lengthens(false, true), granted)
+	Tick(spells.incarnationTreeOfLife.duration + granted)
 	world.lacks = { [spells.reforestation.id] = true }
 	Shift(TREE)
 	same("Without Reforestation, the form grants nothing", Met("incarnation"), "")
+	Swiftmend(false, true)
+	same("nor does a Swiftmend", Met("incarnation"), "")
 	Shift(nil)
 	world.lacks = {}
 	world.formId = TREE

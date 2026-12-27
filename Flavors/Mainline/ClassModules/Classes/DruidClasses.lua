@@ -614,6 +614,7 @@ end
 ---@field public lifetreading TRB.Classes.SpellBase
 ---@field public lifebloom TRB.Classes.SpellBase
 ---@field public incarnationTreeOfLife TRB.Classes.SpellBase
+---@field public swiftmend TRB.Classes.SpellBase
 ---@field public reforestation TRB.Classes.SpellBase
 ---@field public potentEnchantments TRB.Classes.SpellBase
 ---@field public clearcasting TRB.Classes.SpellBase
@@ -650,11 +651,18 @@ local function FillRestorationSpells(spells)
         isTalent = true,
         duration = 30
     })
-    -- Every few Swiftmends grant Incarnation: Tree of Life.
+    spells.swiftmend = TRB.Classes.SpellBase:New({
+        id = 18562,
+        castId = 18562
+    })
+    -- Every few Swiftmends grant Incarnation: Tree of Life. The ones before leave a stack each, which fires SPELL_UPDATE_COOLDOWN
+    -- with the buff's id.
     spells.reforestation = TRB.Classes.SpellBase:New({
         id = 392356,
+        buffId = 392360,
         isTalent = true,
-        duration = 10
+        duration = 10,
+        maxStacks = 3
     })
     -- Lengthens what Reforestation grants.
     spells.potentEnchantments = TRB.Classes.SpellBase:New({

@@ -916,38 +916,54 @@ end
 -- Restoration
 
 local wasTreeOfLife = false
+-- The stacks since the last grant, nil while they aren't known, and when the latest stack, grant, and undecided Swiftmend came.
+local reforestation = { stacks = nil, stackTime = 0, grantTime = 0, pendingTime = nil }
 
 function restoration.OnSpecLoaded()
 	TRB.Functions.Forms:Refresh()
 	wasTreeOfLife = TRB.Data.character.currentShapeshiftForm == "treeOfLife"
+	reforestation.stacks, reforestation.pendingTime = nil, nil
 end
 
----Starts the Incarnation that Reforestation grants. Without a cast of its own, taking the form while none runs is what tells of it.
-local function CheckReforestation()
+---Starts the Incarnation that Reforestation grants, or lengthens the one that runs.
+local function GrantIncarnation()
+	local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+	local extraDuration = talents:IsTalentActive(spells.potentEnchantments) and spells.potentEnchantments.attributes.durationMod or 0
+	TRB.Data.snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff:AddTimeOrInitializeCustom(spells.reforestation.duration + extraDuration, GetTime())
+	reforestation.stacks, reforestation.grantTime, reforestation.pendingTime = 0, GetTime(), nil
+	TRB.Data.lookupDirty = true
+end
+
+---Taking the form while no Incarnation runs, without a cast of its own, tells of a grant.
+local function CheckTreeOfLife()
 	TRB.Functions.Forms:Refresh()
 	local isTreeOfLife = TRB.Data.character.currentShapeshiftForm == "treeOfLife"
 	if isTreeOfLife and not wasTreeOfLife then
-		local spells, talents = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]], runtime.talents --[[@as TRB.Classes.Talents]]
+		local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
 		local buff = TRB.Data.snapshotData.snapshots[spells.incarnationTreeOfLife.id].buff
 		buff:GetRemainingTime()
-		if not buff.isActive and talents:IsTalentActive(spells.reforestation) then
-			local extraDuration = talents:IsTalentActive(spells.potentEnchantments) and spells.potentEnchantments.attributes.durationMod or 0
-			buff:InitializeCustom(spells.reforestation.duration + extraDuration, GetTime())
-			TRB.Data.lookupDirty = true
+		if not buff.isActive and runtime.talents:IsTalentActive(spells.reforestation) then
+			GrantIncarnation()
 		end
 	end
 	wasTreeOfLife = isTreeOfLife
 end
 
 restoration.events[#restoration.events + 1] = "UPDATE_SHAPESHIFT_FORM"
+restoration.events[#restoration.events + 1] = "SPELL_UPDATE_COOLDOWN"
 
 ---@param event string
----@param spellId integer
+---@param spellId integer?
 function restoration.OnEvent(event, spellId)
-	if event == "UPDATE_SHAPESHIFT_FORM" then
-		CheckReforestation()
+	if event == "SPELL_UPDATE_COOLDOWN" then
+		if spellId == (TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]).reforestation.buffId then
+			reforestation.stacks = reforestation.stacks ~= nil and reforestation.stacks + 1 or nil
+			reforestation.stackTime, reforestation.pendingTime = GetTime(), nil
+		end
+	elseif event == "UPDATE_SHAPESHIFT_FORM" then
+		CheckTreeOfLife()
 	else
-		OnActivationOverlay(event, spellId)
+		OnActivationOverlay(event, spellId --[[@as integer]])
 	end
 end
 
@@ -956,6 +972,16 @@ function restoration.OnSpellCastSucceeded(spellId)
 	local spells = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]]
 	if spellId == spells.incarnationTreeOfLife.castId then
 		StartBuff(spells.incarnationTreeOfLife)
+		-- Its form came first and looked like a grant, so the stacks are still there.
+		if reforestation.grantTime == GetTime() then
+			reforestation.stacks = nil
+		end
+	elseif spellId == spells.swiftmend.castId then
+		-- One that leaves no stack is the one that grants. Its stack can come before or after the cast, so a later update decides.
+		if reforestation.stackTime ~= GetTime() and runtime.talents:IsTalentActive(spells.reforestation)
+			and (reforestation.stacks == nil or reforestation.stacks >= spells.reforestation.maxStacks) then
+			reforestation.pendingTime = GetTime()
+		end
 	elseif spellId == spells.efflorescence.castId or (spellId == spells.lifebloom.castId and runtime.talents:IsTalentActive(spells.lifetreading)) then
 		StartBuff(spells.efflorescence)
 	end
@@ -964,6 +990,9 @@ end
 ---@param currentTime number
 function restoration.UpdateClassSnapshot(currentTime)
 	local spells, snapshots = TRB.Data.spellsData.spells --[[@as TRB.Classes.Mainline.Druid.RestorationSpells]], TRB.Data.snapshotData.snapshots
+	if reforestation.pendingTime ~= nil and currentTime > reforestation.pendingTime then
+		GrantIncarnation()
+	end
 	snapshots[spells.efflorescence.id].buff:GetRemainingTime(currentTime)
 	snapshots[spells.incarnationTreeOfLife.id].buff:GetRemainingTime(currentTime)
 end
@@ -994,5 +1023,6 @@ end
 
 function TRB.Functions.Class:ResetProcsOnDeath()
 	isClearcasting = false
+	reforestation.stacks, reforestation.pendingTime = nil, nil
 	berserkWindow.isActive, berserkWindow.spent = false, 0
 end
