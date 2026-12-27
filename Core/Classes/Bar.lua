@@ -1444,6 +1444,7 @@ end
 ---@field public nodeBounds number[]? # Uneven node ranges: node i spans nodeBounds[i] to nodeBounds[i + 1] and is sized by that span. nil for one step per node
 ---@field public hold TRB.Classes.BarGroup.Hold # What Bar:HoldGroup last recorded it was drawn from
 ---@field public parked boolean? # Its bar is only drawn in the resource bar's place, so this group stays hidden and takes no room
+---@field public forceHidden boolean? # Whether the last look at the conditions found one that hides it whatever else would show it
 ---@field public hiddenByForm boolean? # Whether the last visibility pass found its shapeshift form hiding it
 ---@field public occupant string? # Primary group only: the key of the bar its frames were last dressed for
 TRB.Classes.BarGroup = {}

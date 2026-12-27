@@ -215,7 +215,6 @@ end
 ---@field showNodesCount number|nil # If set, calls :ShowNodes(n) when showing the bar
 ---@field setMaxNodes number|nil # If set, calls :SetMaxNodes(n) before showing the bar
 ---@field boolShowCached boolean|nil # Cached result of ShouldShowBar from last dirty evaluation; used by Phase 3 to skip curve when boolean conditions already satisfied
----@field forceHideCached boolean|nil # Cached result of hard-hide/force/unsupported evaluation from last dirty evaluation
 ---@field thresholdEligibleCached boolean|nil # Cached threshold eligibility from last dirty evaluation; false when force/neverShow/unsupported prevent curve evaluation
 ---@field isActive boolean|nil # A custom bar's own state for its When Active condition: its timer is running or its count isn't 0
 TRB.Classes.BarVisibilityEntry = {}
@@ -718,7 +717,6 @@ function TRB.Functions.BarVisibility:AddEntry(entries, barGroup, visibilitySetti
 	entry.setMaxNodes = setMaxNodes
 	entry.isActive = nil
 	entry.boolShowCached = nil
-	entry.forceHideCached = nil
 	entry.thresholdEligibleCached = nil
 	entries[index] = entry
 end
@@ -1585,7 +1583,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 				--  (a) skip the curve when boolean conditions already satisfy the OR,
 				--  (b) skip the curve when force/neverShow/unsupported make it ineligible.
 				entry.boolShowCached = boolShow
-				entry.forceHideCached = forceHide
+				entry.barGroup.forceHidden = forceHide
 				local thresholdEligible = entry.enabled
 					and visSettings ~= nil
 					and not forceHide
@@ -1597,7 +1595,7 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 					targetAlpha = 0
 					fadeDuration = 0
 					fadeDelay = 0
-					-- A bar leaves with its shapeshift form, also during a fade: another one can have its place by now.
+					-- A fade under way goes on, but a bar leaves with its shapeshift form: another one can have its place by now.
 					if entry.barGroup.currentAlpha > 0 and self:IsHiddenByForm(visSettings) then
 						entry.barGroup.targetAlpha = -1
 					end
@@ -1720,8 +1718,8 @@ function TRB.Functions.BarVisibility:ProcessBars(context, entries, snapshotData,
 				local isPermanentlyHidden = not entry.enabled
 					or entry.visibilitySettings == nil
 					or entry.visibilitySettings.neverShow == true
-					or entry.forceHideCached == true
-					-- A fade-only pass doesn't look at the conditions, and a shapeshift form hides as Never Show does.
+					-- A fade-only pass doesn't look at the conditions, so this is what the last full one found.
+					or entry.barGroup.forceHidden == true
 					or hiddenByForm
 				if isPermanentlyHidden then
 					entry.barGroup.containerFrame:SetHeight(0.001)

@@ -826,13 +826,12 @@ function hooks.afterEvents(ctx)
 	BarVisibility:MarkSelfDrivenDirty()
 	check("A change along with a cast gets one full pass", Pass() == "full" and Pass() == "none")
 	visibility.fadeDuration = 0.5
-	-- A shapeshift form hides a bar as Never Show does.
+	-- A shapeshift form hides a bar as Never Show does, and so does any other hide condition.
 	local descriptor = functions.Character:GetActiveSpecDescriptor()
 	local formHides = descriptor ~= nil and descriptor.forms ~= nil and settings.displayBar.health.hideConditions or nil
-	local hidesInForm = formHides ~= nil and formHides.isDruidHumanoidForm
-	if formHides ~= nil then
-		formHides.isDruidHumanoidForm = true
-	end
+	local healthHides, healthHideKey = settings.displayBar.health.hideConditions, formHides ~= nil and "isDruidHumanoidForm" or "outOfCombat"
+	local hidesHealth = healthHides[healthHideKey]
+	healthHides[healthHideKey] = true
 	character.inCombat = false
 	BarVisibility:MarkDirty()
 	Pass()
@@ -851,15 +850,13 @@ function hooks.afterEvents(ctx)
 		world.now = world.now + TICK
 		fades = fades + (Pass() == "fade" and 1 or 0)
 	end
-	if formHides ~= nil then
-		check("A bar its form hides gets no room back while another one fades", health.containerFrame:GetWidth() == 0.001, health.containerFrame:GetWidth())
-	end
+	check("A bar that a condition hides gets no room back while another one fades", health.containerFrame:GetWidth() == 0.001, health.containerFrame:GetWidth())
 	local ended = StopCast()
 	check("Nor over the end of one", fades > 5 and ended == "full" and primary.currentAlpha == 0, fades .. " " .. ended)
 	Expect("Until a full pass has looked again", StartCast(), "kept")
 	StopCast()
+	healthHides[healthHideKey] = hidesHealth
 	if formHides ~= nil then
-		formHides.isDruidHumanoidForm = hidesInForm
 		-- The bar of a form that is left while it fades, or while it waits to.
 		for _, wait in ipairs({ 0, 5 }) do
 			character.inCombat = true
