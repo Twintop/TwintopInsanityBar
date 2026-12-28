@@ -97,6 +97,8 @@ TRB.Flavor = {
 	},
 	-- Ranked spells are learned one at a time, so a threshold's spell may not be known yet.
 	thresholdsRequireKnown = true,
+	-- Combo points stay on the target they were built on.
+	comboPointsOnTarget = true,
 	pvpTalents = false,
 	-- Talent tabs announce a learned or reset talent with this, as Blizzard's own talent frame reads it.
 	talentEvents = { "PLAYER_TALENT_UPDATE" },

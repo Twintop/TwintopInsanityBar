@@ -512,18 +512,34 @@ function hooks.afterEvents(ctx)
 
 	local resource2, resource2Token = TRB.Data.resource2, TRB.Data.resource2Token
 	TRB.Data.resource2, TRB.Data.resource2Token = desktop.Enum.PowerType.ComboPoints, "COMBO_POINTS"
+	-- Points read from the target have no unmodified value.
+	local pointScale = TRB.Flavor.comboPointsOnTarget and 1 or 10
 	world.points = 3
 	PowerEvent(75)
 	world.points = 4
-	check("a second resource reads with the first, and its text is that read's", attributes.resource2 == 3 and attributes.resource2Modified == 30
-		and formatted.resource2 == "30", formatted.resource2)
-	check("and holds between events", formatted.resource2 == "30", formatted.resource2)
+	check("a second resource reads with the first, and its text is that read's", attributes.resource2 == 3 and attributes.resource2Modified == 3 * pointScale
+		and formatted.resource2 == tostring(3 * pointScale), formatted.resource2)
+	check("and holds between events", formatted.resource2 == tostring(3 * pointScale), formatted.resource2)
 	stubs.fireEvents("UNIT_POWER_UPDATE:player;COMBO_POINTS", ctx.addonName)
-	check("and follows its own", formatted.resource2 == "40", formatted.resource2)
+	check("and follows its own", formatted.resource2 == tostring(4 * pointScale), formatted.resource2)
+	local getComboPoints = desktop.GetComboPoints
+	desktop.GetComboPoints = function() return world.targetPoints end
+	world.targetPoints = 0
+	stubs.fireEvents("PLAYER_TARGET_CHANGED", ctx.addonName)
+	if TRB.Flavor.comboPointsOnTarget then
+		check("combo points left on the last target read 0 on a new one", attributes.resource2 == 0 and attributes.resource2Modified == 0 and formatted.resource2 == "0",
+			formatted.resource2)
+		world.targetPoints = 4
+		stubs.fireEvents("COMBO_TARGET_CHANGED", ctx.addonName)
+		check("and follow points moved to it at the same count", attributes.resource2 == 4 and formatted.resource2 == "4", formatted.resource2)
+	else
+		check("combo points that stay with the player ignore a target change", attributes.resource2 == 4 and formatted.resource2 == "40", formatted.resource2)
+	end
+	desktop.GetComboPoints = getComboPoints
 	for _, kind in ipairs({ "SPELL", "CUSTOM" }) do
 		TRB.Data.resource2, attributes.resource2, attributes.resource2Modified, world.points = kind, 7, 8, 5
 		PowerEvent(75)
-		check("a " .. kind .. " second resource is left to its own module", attributes.resource2 == 7 and attributes.resource2Modified == 8 and formatted.resource2 == "40",
+		check("a " .. kind .. " second resource is left to its own module", attributes.resource2 == 7 and attributes.resource2Modified == 8 and formatted.resource2 == tostring(4 * pointScale),
 			formatted.resource2)
 	end
 	TRB.Data.resource2, TRB.Data.resource2Token = resource2, resource2Token

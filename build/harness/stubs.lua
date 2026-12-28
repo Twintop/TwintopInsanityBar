@@ -691,7 +691,8 @@ function M.install(opts)
 	G.UnitAttackPower = function() return 100, 0, 0 end
 	G.UnitRangedAttackPower = function() return 100, 0, 0 end
 	G.GetPowerRegenForPowerType = function() return 0, 0 end
-	G.GetComboPoints = retZero
+	-- Follows whatever UnitPower a driver installs, as if the target held every point.
+	G.GetComboPoints = function(unit) return G.UnitPower(unit, G.Enum.PowerType.ComboPoints) end
 	G.GetRuneCooldown = function() return 0, 10, true end
 	G.GetRuneType = function() return 1 end
 	G.GetSpellBaseCooldown = function() return 0, 0 end

@@ -146,8 +146,14 @@ function TRB.Functions.Character:UpdateResourceValues()
 
 	-- UNIT_AURA handles SPELL, and the class module CUSTOM.
 	if resource2 ~= nil and resource2 ~= "SPELL" and resource2 ~= "CUSTOM" then
-		attributes.resource2 = UnitPower("player", resource2, false)
-		attributes.resource2Modified = UnitPower("player", resource2, true)
+		if resource2 == Enum.PowerType.ComboPoints and TRB.Flavor.comboPointsOnTarget then
+			-- UnitPower keeps counting the points left on the last target.
+			local comboPoints = GetComboPoints("player", "target")
+			attributes.resource2, attributes.resource2Modified = comboPoints, comboPoints
+		else
+			attributes.resource2 = UnitPower("player", resource2, false)
+			attributes.resource2Modified = UnitPower("player", resource2, true)
+		end
 		formatted.resource2Value, formatted.hasResource2, formatted.resource2 = attributes.resource2Modified, true, nil
 	end
 
@@ -562,9 +568,18 @@ local function CharacterChange(self, event, ...)
 			TRB.Functions.BarVisibility:MarkDirty()
 		end
 	elseif event == "PLAYER_TARGET_CHANGED" then
+		if TRB.Flavor.comboPointsOnTarget and TRB.Data.resource2 == Enum.PowerType.ComboPoints then
+			TRB.Functions.Character:UpdateResourceValues()
+		end
 		TRB.Functions.Character:InvalidateSpellRanges()
 		TRB.Functions.BarVisibility:MarkDirty()
 		TRB.Data.lookupDirty = true
+	elseif event == "COMBO_TARGET_CHANGED" then
+		-- Points moving to a new target at the same count fire no power event.
+		if TRB.Data.resource2 == Enum.PowerType.ComboPoints then
+			TRB.Functions.Character:UpdateResourceValues()
+			TRB.Data.lookupDirty = true
+		end
 	elseif event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
 		local frame = self
 		C_Timer.After(0, function()
@@ -778,6 +793,9 @@ function TRB.Functions.Character:EnableCharacterChange()
 	characterChangeFrame:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
 	characterChangeFrame:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")
 	characterChangeFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+	if TRB.Flavor.comboPointsOnTarget then
+		characterChangeFrame:RegisterEvent("COMBO_TARGET_CHANGED")
+	end
 	characterChangeFrame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 	characterChangeFrame:RegisterEvent("PLAYER_CAN_GLIDE_CHANGED")
 	characterChangeFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
@@ -823,6 +841,9 @@ function TRB.Functions.Character:DisableCharacterChange()
 	characterChangeFrame:UnregisterEvent("UNIT_ENTERED_VEHICLE")
 	characterChangeFrame:UnregisterEvent("UNIT_EXITED_VEHICLE")
 	characterChangeFrame:UnregisterEvent("PLAYER_TARGET_CHANGED")
+	if TRB.Flavor.comboPointsOnTarget then
+		characterChangeFrame:UnregisterEvent("COMBO_TARGET_CHANGED")
+	end
 	characterChangeFrame:UnregisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
 	characterChangeFrame:UnregisterEvent("PLAYER_CAN_GLIDE_CHANGED")
 	characterChangeFrame:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
