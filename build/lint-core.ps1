@@ -109,6 +109,8 @@ foreach ($file in $coreFiles) {
 	foreach ($m in [regex]::Matches($text, 'BarTypeDefinition:New\(\{\s*key\s*=\s*"(\w+)"')) { $coreTypes[$m.Groups[1].Value] = $true }
 }
 foreach ($key in @($coreTypes.Keys)) { $vocabulary.Remove($key) }
+# Core's own secondary count, which a descriptor's *Attribute may point back at.
+$vocabulary.Remove("resource2")
 
 $classTokens = "deathknight|demonhunter|druid|evoker|hunter|mage|monk|paladin|priest|rogue|shaman|warlock|warrior"
 $patterns = @(

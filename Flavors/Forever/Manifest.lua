@@ -45,6 +45,8 @@ TRB.Flavor = {
 	blizzardTotemFrame = true,
 	-- Ranked spells are learned one at a time, so a threshold's spell may not be known yet.
 	thresholdsRequireKnown = true,
+	-- Combo points stay on the target they were built on.
+	comboPointsOnTarget = true,
 	-- PvP talents, Blizzard's Cooldown Manager, and secret values.
 	pvpTalents = true,
 	cooldownManager = true,

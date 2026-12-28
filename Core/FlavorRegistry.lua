@@ -80,6 +80,7 @@ local addonName, TRB = ...
 ---@field public totemElements boolean? # Totem slots are the four elements (1 Fire, 2 Earth, 3 Water, 4 Air), so the Totems bar shows four fixed element nodes (default false)
 ---@field public specOwnedTotems boolean? # Each spec owns its Totems bar outright, so Global Options has none for specs to follow (default false)
 ---@field public blizzardTotemFrame boolean? # The client draws Blizzard's TotemFrame under the player frame, which the Totems bar can hide (default false)
+---@field public comboPointsOnTarget boolean? # Combo points belong to the target they were built on, and read 0 against any other (default false)
 ---@field public IsClientMatch fun(): boolean
 ---@field public GetSpecializationIndex fun(): integer? # Active specialization index in specs[] order, or nil when the client reports none
 ---@field public classes TRB.Flavor.ClassEntry[]
@@ -219,6 +220,9 @@ if TRB.Flavor.blizzardTotemFrame == nil then
 	TRB.Flavor.blizzardTotemFrame = false
 end
 assert(not TRB.Flavor.swingTimers or TRB.Flavor.blizzardSwingTimer or type(TRB.Flavor.swingSpells) == "table", "TwintopInsanityBar: a flavor with swing timers but no Blizzard swing timer needs swingSpells.")
+if TRB.Flavor.comboPointsOnTarget == nil then
+	TRB.Flavor.comboPointsOnTarget = false
+end
 if TRB.Flavor.thresholdsRequireKnown == nil then
 	TRB.Flavor.thresholdsRequireKnown = false
 end

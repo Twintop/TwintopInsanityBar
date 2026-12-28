@@ -8,6 +8,17 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.60.1.25-release (2026-12-28)
+## Druid
+
+- [#1119](#1119) Fix the Combo Points bar showing the last target's combo points after changing targets.
+
+## Rogue
+
+- [#1119](#1119) Fix the Combo Points bar showing the last target's combo points after changing targets.
+
+---
+
 # 1.60.1.24-release (2026-12-27)
 ## General
 ### Edit Mode
