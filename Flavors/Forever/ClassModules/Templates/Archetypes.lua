@@ -501,6 +501,10 @@ function TRB.Forever.Templates.Classes:DefineClass(className, specDeclarations)
 		local secondary = spec.secondary
 		if secondary ~= nil then
 			descriptor.secondary = { exportable = true }
+			if secondary.powerType == Enum.PowerType.ComboPoints then
+				-- The power curve still counts points left on the last target.
+				descriptor.secondary.thresholdValueAttribute = "resource2"
+			end
 			local anchors = {}
 			for i = 1, secondary.maxNodes do
 				anchors[i] = { label = secondary.nodeLabels[i], frame = "ComboPoint_" .. i }

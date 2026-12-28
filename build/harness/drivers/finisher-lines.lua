@@ -149,6 +149,12 @@ function hooks.afterEvents(ctx)
 		local cache = TRB.Data.specCache[entry.compositeKey]
 		local spells = cache.spellsData.spells
 		local settings = cache.settings
+		if TRB.Flavor.comboPointsOnTarget and (ctx.classId == 4 or ctx.classId == 11) then
+			local descriptor = Character:GetSpecDescriptor(entry.classId, entry.specId)
+			local secondary = descriptor ~= nil and descriptor.secondary or nil
+			check(entry.compositeKey .. ": custom lines on the Combo Points bar compare the points read from the target",
+				secondary ~= nil and secondary.thresholdValueAttribute == "resource2", secondary ~= nil and secondary.thresholdValueAttribute or "no secondary")
+		end
 		local dictionary = settings.thresholds ~= nil and settings.thresholds.thresholdDictionary or {}
 		local names = {}
 		for name, spell in pairs(spells) do
