@@ -1059,6 +1059,10 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 	end
 
 	AnchorFillEdgeClips(self, self.rangeBoundsClipFrame, self.rangeClipFrame, fillTexture, fillDirection)
+	-- Clip rectangles and backdrop textures round half-pixel horizontal edges differently.
+	local halfPixel = PixelUtil.GetPixelToUIUnitFactor() / parent.frame:GetEffectiveScale() / 2
+	self.rangeBoundsClipFrame:AdjustPointsOffset(-halfPixel, 0)
+	self.rangeClipFrame:AdjustPointsOffset(-halfPixel, 0)
 	self.rangeBoundsClipFrame:Show()
 	self.rangeClipFrame:Show()
 	self.rangeOverlayReady = true
