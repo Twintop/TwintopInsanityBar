@@ -3,7 +3,7 @@
 local desktop = _G --[[@as table<string, any>]]
 local parity = desktop.require("drivers.parity")
 local client = desktop.require("drivers.client-pixels")
-local world, PixelsPerUnit, IsWhole, GetRect, GetVisibleSpan = client.world, client.PixelsPerUnit, client.IsWhole, client.GetRect, client.GetVisibleSpan
+local world, PixelsPerUnit, IsWhole, GetRect, GetVisibleSpan, GetClips = client.world, client.PixelsPerUnit, client.IsWhole, client.GetRect, client.GetVisibleSpan, client.GetClips
 
 local hooks = {}
 -- Seconds on the client's clock.
@@ -103,64 +103,112 @@ function hooks.afterEvents(ctx)
 	local castSettings = { textures = { castingBar = "fill", resourceBar = "fill" }, colors = {} }
 	local castColor = { enabled = true, color = "FFFF0000", gradientDirection = "disabled" }
 	---@param amount number
-	local function DrawCast(amount)
-		Bar:UpdateCastingResourceOverlay(casting, TRB.Data.snapshotData, castSettings, amount, 100, castColor, castColor)
+	---@param max number? # The bar's own without one
+	local function DrawCast(amount, max)
+		Bar:UpdateCastingResourceOverlay(casting, TRB.Data.snapshotData, castSettings, amount, max, castColor, castColor)
 	end
 	-- Each waits a frame off screen once it is made.
 	for _, amount in ipairs({ 20, -20 }) do
-		DrawCast(amount)
+		DrawCast(amount, 100)
 		Drain()
 	end
+	local opposites = { leftRight = "rightLeft", rightLeft = "leftRight", bottomTop = "topBottom", topBottom = "bottomTop" }
+	---A cost or gain that isn't from where the fill ends to where it will end after the cast, between the borders.
 	---@param direction trbFillDirection
 	---@param length number
 	---@param border number
 	---@return string?
 	local function FindMisplacedCast(direction, length, border)
-		local slot, misplaced = casting.overlaySlots.casting, nil
+		local slot, misplaced, max = casting.overlaySlots.casting, nil, 100
 		local barFrame = casting.frame --[[@as table]]
 		---@param value number
 		---@return number # Where the fill of a value ends, as far as the borders leave it visible
 		local function GetFillEnd(value)
+			if value <= 0 then
+				-- The client draws nothing of an empty fill, wherever its edge is.
+				return border
+			end
 			casting:SetValue(value)
 			local _, fillEnd = GetSpanOn(barFrame, { barFrame:GetStatusBarTexture() }, direction)
 			return math.max(border, math.min(fillEnd, length - border))
 		end
 		---@param value number
-		---@param kind string
-		---@param frames table[]
-		---@param from number
-		---@param to number
-		---@param slack number # How far the end away from the fill can be off, as the client rounds that one on its own
-		local function CheckSpan(value, kind, frames, from, to, slack)
+		---@param amount number
+		---@param how string
+		local function CheckCast(value, amount, how)
+			local overlay = amount > 0 and slot.appendedOverlayFrame or slot.insetOverlayFrame --[[@as table]]
+			local frames = GetClips(overlay:GetStatusBarTexture(), barFrame)
 			local drawnFrom, drawnTo = GetSpanOn(barFrame, frames, direction)
-			local isRight = kind == "cost" and math.abs(drawnTo - to) < 1e-6 and math.abs(drawnFrom - from) <= slack
-				or kind == "gain" and math.abs(drawnFrom - from) < 1e-6 and math.abs(drawnTo - to) <= slack
-			if not isRight or not FitsAcross(barFrame, frames, direction, border) then
-				misplaced = ("%s, %g long with a border of %g, %g filled: %s from %g to %g instead of %g to %g"):format(direction, length, border, value, kind, drawnFrom, drawnTo, from, to)
+			local after, now = GetFillEnd(math.min(value + amount, max)), GetFillEnd(value)
+			local from, to = math.min(after, now), math.max(after, now)
+			local isRight = math.abs(drawnFrom - from) < 1e-6 and math.abs(drawnTo - to) < 1e-6 and FitsAcross(barFrame, frames, direction, border)
+			-- Between the same two places nothing shows.
+			if not isRight and (to - from > 1e-6 or drawnTo - drawnFrom > 1e-6) then
+				misplaced = ("%s, %g long with a border of %g, %g filled: %+g%s from %g to %g instead of %g to %g"):format(direction, length, border, value, amount, how, drawnFrom, drawnTo, from, to)
+			elseif rawget(slot.castProbeFrame, "__alpha") ~= 0 then
+				misplaced = "what it is measured with shows"
 			end
 		end
-		for _, value in ipairs({ 0, 23, 41, 80, 100 }) do
-			local later = GetFillEnd(math.min(value + 20, 100))
-			local earlier = GetFillEnd(math.max(value - 20, 0))
-			local fillEnd = GetFillEnd(value)
-			if value >= 20 then
-				DrawCast(-20)
-				CheckSpan(value, "cost", { slot.insetClipFrame, slot.insetOverlayFrame:GetStatusBarTexture() }, earlier, fillEnd, 1)
-			end
-			if value < 100 then
-				DrawCast(20)
-				-- An empty bar's gain is the later fill itself.
-				CheckSpan(value, "gain", { slot.appendedClipFrame, slot.appendedOverlayFrame:GetStatusBarTexture() }, value == 0 and border or fillEnd, later, value == 0 and 1e-6 or 1)
-			end
+		---Turns the bar, as the options can while a cast is drawn.
+		---@param newDirection trbFillDirection
+		---@param newLength number
+		---@param newBorder number
+		local function Turn(newDirection, newLength, newBorder)
+			local across = newLength == 20 and 300 or 20
+			direction, length = newDirection, newLength
+			casting:SetFillDirection(direction)
+			casting:SetDimensions(IsVertical(direction) and across or length, IsVertical(direction) and length or across, newBorder)
+			border = casting.border
 		end
-		-- One that fills the bar ends with it, wherever it starts.
-		for value = 3, 93, 10 do
-			local fillEnd = GetFillEnd(value)
-			if fillEnd < length - border then
-				DrawCast(100 - value)
-				CheckSpan(value, "gain", { slot.appendedClipFrame, slot.appendedOverlayFrame:GetStatusBarTexture() }, fillEnd, length - border, 1e-6)
+		for _, isUp in ipairs({ false, true }) do
+			world.halvesUp = isUp
+			for _, value in ipairs({ 0, 7, 23, 41, 80, 93, 100 }) do
+				for _, amount in ipairs({ 7, 20, 33, 100, -7, -20, -41 }) do
+					-- Nothing is spent from an empty bar.
+					if value + amount > value or value > 0 then
+						casting:SetValue(value)
+						DrawCast(amount, max)
+						CheckCast(value, amount, "")
+					end
+				end
 			end
+			-- While a cast is drawn, its end moves with the fill.
+			for _, amount in ipairs({ 11, -11 }) do
+				casting:SetValue(20)
+				DrawCast(amount, max)
+				for _, value in ipairs({ 31, 54, 13, 77 }) do
+					casting:SetValue(value)
+					DrawCast(amount, max)
+					CheckCast(value, amount, " as the fill moves")
+				end
+				local ownDirection, ownLength, ownBorder = direction, length, border
+				for _, turned in ipairs({ { opposites[direction], 300 / 7, 1 }, { IsVertical(direction) and "rightLeft" or "topBottom", 20, 2 }, { direction, length, border } }) do
+					Turn(turned[1], turned[2], turned[3])
+					casting:SetValue(77)
+					DrawCast(amount, max)
+					CheckCast(77, amount, " turned")
+				end
+				direction, length, border = ownDirection, ownLength, ownBorder
+			end
+			-- After another cast has ended.
+			DrawCast(0, max)
+			casting:SetValue(41)
+			DrawCast(-13, max)
+			CheckCast(41, -13, " after another")
+			-- A bar whose maximum the player lowered below the resource's own, the first time in the middle of a cast.
+			local resourceMax = TRB.Data.character.maxResource
+			TRB.Data.character.maxResource = 120
+			max = 60
+			local lowered = { bar = {}, maxResource = { enabled = true, value = max / TRB.Data.resourceFactor } }
+			for _, amount in ipairs({ -13, 11, 50 }) do
+				Bar:SetBarNodePrimaryValue(lowered, "pixelPlacesCasting", casting, 31)
+				DrawCast(amount)
+				CheckCast(31, amount, " of 60")
+			end
+			casting:SetMinMax(0, 100)
+			max, TRB.Data.character.maxResource = 100, resourceMax
 		end
+		world.halvesUp = false
 		return misplaced
 	end
 
@@ -352,7 +400,8 @@ function hooks.afterEvents(ctx)
 		for _, direction in ipairs(directions) do
 			casting:SetFillDirection(direction)
 			for border = 0, 3 do
-				for _, length in ipairs({ 300, 181, 300 / 7, 400 / 3 }) do
+				-- At 150, every other value ends on half a unit.
+				for _, length in ipairs({ 300, 150, 181, 300 / 7, 400 / 3 }) do
 					casting:SetDimensions(IsVertical(direction) and 20 or length, IsVertical(direction) and length or 20, border)
 					local found = FindMisplacedCast(direction, length, casting.border)
 					misplacedCast = found ~= nil and found .. label or misplacedCast
@@ -378,7 +427,7 @@ function hooks.afterEvents(ctx)
 			end
 		end
 	end
-	check("A cast's cost ends where the fill does, and its gain starts there and ends with a bar that it fills, in every direction and at each scale", misplacedCast == nil, misplacedCast)
+	check("A cast's cost and gain are from where the fill ends to exactly where it will end after the cast, in every direction and at each scale", misplacedCast == nil, misplacedCast)
 	check("A cast bar's lines and zones are at their times, between its borders, and a latency mark is as wide as the zone", misplacedLine == nil, misplacedLine)
 	check("and the target's stage lines are at theirs", misplacedTargetLine == nil, misplacedTargetLine)
 	check("An icon is its own gap from its bar on every side, in the room kept for it, with its picture inside its border", misplacedIcon == nil and iconsChecked > 0, misplacedIcon or "no icons")

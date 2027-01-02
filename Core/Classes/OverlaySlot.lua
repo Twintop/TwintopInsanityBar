@@ -48,6 +48,12 @@ TRB.Classes = TRB.Classes or {}
 ---@field private _insetTexturePath string?
 ---@field private _insetColor TRB.Classes.OverlaySlot.ColorRecord
 ---@field private _insetGradientActive boolean?
+---@field public castProbeFrame StatusBar? # Invisible twin of the parent bar, filled as far as the parent will be once the cast is done
+---@field public gainClipFrame Frame? # Clip inside appendedClipFrame that ends where the probe's fill does
+---@field public costClipFrame Frame? # Clip inside insetClipFrame that starts there, or covers the bar for a cost that empties it
+---@field private _castAmount number? # Cast amount and maximum the probe's range was last set for
+---@field private _castMax number?
+---@field private _castEmptiesBar boolean? # Whether the cost last drawn leaves nothing
 ---@field public rangeBoundsClipFrame Frame? # Outer clip trimming the range overlays to the inner bar
 ---@field public rangeClipFrame Frame? # Clip container tracking the fill edge for the range overlays
 ---@field public rangeShutterFrames Frame[]? # Clip container per range, holding that range's gate open only while the next range's gate is shut
@@ -941,6 +947,119 @@ function TRB.Classes.OverlaySlot:GetInsetOverlayFrame()
 	return self.insetOverlayFrame
 end
 
+---Anchors a clip to what a fill leaves empty of a frame.
+---@param clip Frame
+---@param frame Frame # One that ends where the fill's bar does
+---@param fillTexture Texture
+---@param fillDirection string
+local function AnchorPastFill(clip, frame, fillTexture, fillDirection)
+	clip:ClearAllPoints()
+	if fillDirection == "rightLeft" then
+		clip:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+		clip:SetPoint("BOTTOMRIGHT", fillTexture, "BOTTOMLEFT", 0, 0)
+	elseif fillDirection == "bottomTop" then
+		clip:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+		clip:SetPoint("BOTTOMRIGHT", fillTexture, "TOPRIGHT", 0, 0)
+	elseif fillDirection == "topBottom" then
+		clip:SetPoint("TOPLEFT", fillTexture, "BOTTOMLEFT", 0, 0)
+		clip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	else -- leftRight
+		clip:SetPoint("TOPLEFT", fillTexture, "TOPRIGHT", 0, 0)
+		clip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	end
+end
+
+-- ============================================================================
+-- Cast Amount (an appended or inset overlay that ends where the fill will after a cast)
+-- ============================================================================
+-- The client rounds each status bar on its own, so the overlay ends at the edge of a probe that is as full as the bar will be.
+
+---Moves an overlay into a clip of its own, inside the one that trims it to the inner bar.
+---@param bounds Frame
+---@param overlay StatusBar
+---@return Frame
+local function CreateCastClip(bounds, overlay)
+	local clip = CreateFrame("Frame", nil, bounds)
+	clip:SetFrameLevel(bounds:GetFrameLevel())
+	clip:SetClipsChildren(true)
+	overlay:SetParent(clip)
+	overlay:SetFrameLevel(bounds:GetFrameLevel() + 1)
+	return clip
+end
+
+---Anchors the clip on a cast's cost: what the probe's fill leaves empty, or the whole bar for a cost that leaves nothing, as
+---an empty fill's edge can sit up to half a unit into the bar.
+---@private
+function TRB.Classes.OverlaySlot:AnchorCostClip()
+	local parent = self.parentNode
+	if self._castEmptiesBar then
+		self.costClipFrame:ClearAllPoints()
+		self.costClipFrame:SetAllPoints(parent.frame)
+	else
+		AnchorPastFill(self.costClipFrame, parent.frame, self.castProbeFrame:GetStatusBarTexture(), parent.fillDirection or "leftRight")
+	end
+end
+
+---Turns the cast probe and its clips the way the parent fills. Called on geometry changes only; once anchored, they follow its value.
+function TRB.Classes.OverlaySlot:ReanchorCastProbe()
+	local probe = self.castProbeFrame
+	if probe == nil then return end
+	TRB.Functions.Bar:SetProbeDirection(probe, self.parentNode.fillDirection)
+	if self.costClipFrame ~= nil then
+		self:AnchorCostClip()
+	end
+end
+
+---Draws what a cast adds to the fill or takes from it, exactly as far as the fill will move. The overlay for it must be ready.
+---@param amount number # Negative for a cost, never 0
+---@param max number # The parent's maximum
+function TRB.Classes.OverlaySlot:SetCastAmount(amount, max)
+	local parent = self.parentNode
+	local probe = self.castProbeFrame
+	if probe == nil then
+		probe = TRB.Functions.Bar:CreateProbe(parent.name .. "_" .. self.slotName .. "_CastProbe", parent.frame)
+		probe:SetAllPoints(parent.frame)
+		self.castProbeFrame = probe
+		self:ReanchorCastProbe()
+	end
+
+	-- Drawn two units longer than the amount, more than the rounding can take off, for the clip to cut.
+	local size = TRB.Functions.Bar:IsVerticalFill(parent.fillDirection) and parent.height or parent.width
+	local drawn = math.abs(amount) + 2 * max / size
+	if amount > 0 then
+		if self.gainClipFrame == nil then
+			self.gainClipFrame = CreateCastClip(self.appendedClipFrame, self.appendedOverlayFrame)
+			self.gainClipFrame:SetAllPoints(probe:GetStatusBarTexture())
+		end
+		self:SetAppendedOverlayMinMax(0, max)
+		self:SetAppendedOverlayValue(drawn)
+	else
+		local value = parent.value
+		local emptiesBar = not issecretvalue(value) and value + amount <= max * 1e-6
+		if self.costClipFrame == nil or self._castEmptiesBar ~= emptiesBar then
+			self._castEmptiesBar = emptiesBar
+			self.costClipFrame = self.costClipFrame or CreateCastClip(self.insetClipFrame, self.insetOverlayFrame)
+			self:AnchorCostClip()
+		end
+		self:SetInsetOverlayMinMax(0, max)
+		self:SetInsetOverlayValue(drawn)
+	end
+
+	if parent.castProbe ~= probe or self._castAmount ~= amount or self._castMax ~= max then
+		self._castAmount, self._castMax = amount, max
+		probe:SetMinMaxValues(-amount, max - amount)
+		probe:SetValue(parent.value, Enum.StatusBarInterpolation.Immediate)
+		parent.castProbe = probe
+	end
+end
+
+---Empties both of a cast's overlays, and lets their probe rest.
+function TRB.Classes.OverlaySlot:ClearCastAmount()
+	self:SetAppendedOverlayValue(0)
+	self:SetInsetOverlayValue(0)
+	self.parentNode.castProbe = nil
+end
+
 -- ============================================================================
 -- Range Overlays (gated whole-fill recolor)
 -- ============================================================================
@@ -1050,8 +1169,7 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 			-- The client rounds a bar's empty part to a whole unit, so an empty probe starts one early to end under the border.
 			-- With no border, the first has to end where the bar's own empty fill does, or an empty bar shows a strip of the baseline.
 			local outset = (parent.border > 0 or index > 1) and 1 or 0
-			probe:SetOrientation(orientation)
-			probe:SetReverseFill(reverseFill)
+			Bar:SetProbeDirection(probe, fillDirection)
 			probe:ClearAllPoints()
 			probe:SetPoint("TOPLEFT", bounds, "TOPLEFT", fillDirection == "leftRight" and -outset or 0, fillDirection == "topBottom" and outset or 0)
 			probe:SetPoint("BOTTOMRIGHT", bounds, "BOTTOMRIGHT", fillDirection == "rightLeft" and outset or 0, fillDirection == "bottomTop" and -outset or 0)
@@ -1062,21 +1180,11 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 		local shutter = self.rangeShutterFrames[index]
 		local higher = index + 1 <= activeCount and self.rangeProbeFrames[index + 1] or nil
 		local higherFill = higher and higher:GetStatusBarTexture() or nil
-		shutter:ClearAllPoints()
 		if higherFill == nil then
+			shutter:ClearAllPoints()
 			shutter:SetAllPoints(bounds)
-		elseif fillDirection == "rightLeft" then
-			shutter:SetPoint("TOPLEFT", bounds, "TOPLEFT", 0, 0)
-			shutter:SetPoint("BOTTOMRIGHT", higherFill, "BOTTOMLEFT", 0, 0)
-		elseif fillDirection == "bottomTop" then
-			shutter:SetPoint("TOPLEFT", bounds, "TOPLEFT", 0, 0)
-			shutter:SetPoint("BOTTOMRIGHT", higherFill, "TOPRIGHT", 0, 0)
-		elseif fillDirection == "topBottom" then
-			shutter:SetPoint("TOPLEFT", higherFill, "BOTTOMLEFT", 0, 0)
-			shutter:SetPoint("BOTTOMRIGHT", bounds, "BOTTOMRIGHT", 0, 0)
-		else -- leftRight
-			shutter:SetPoint("TOPLEFT", higherFill, "TOPRIGHT", 0, 0)
-			shutter:SetPoint("BOTTOMRIGHT", bounds, "BOTTOMRIGHT", 0, 0)
+		else
+			AnchorPastFill(shutter, bounds, higherFill, fillDirection)
 		end
 		shutter:Show()
 	end
@@ -1101,15 +1209,9 @@ function TRB.Classes.OverlaySlot:_CreateRangeGate(index, fillDirection)
 
 	-- The baseline is never the anchor for a shutter below it, so it needs no probe.
 	if not isBaseline then
-		local probe = CreateFrame("StatusBar", prefix .. "Probe" .. suffix, self.rangeBoundsClipFrame)
+		local probe = Bar:CreateProbe(prefix .. "Probe" .. suffix, self.rangeBoundsClipFrame)
 		probe:SetFrameLevel(self.rangeClipFrame:GetFrameLevel())
-		probe:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-		probe:SetOrientation(Bar:GetOrientationFromFillDirection(fillDirection))
-		probe:SetReverseFill(Bar:GetReverseFillFromFillDirection(fillDirection))
-		probe:SetMinMaxValues(0, 1)
-		probe:SetValue(0, Enum.StatusBarInterpolation.Immediate)
-		probe:SetAlpha(0)
-		probe:Show()
+		Bar:SetProbeDirection(probe, fillDirection)
 		self.rangeProbeFrames[index] = probe
 	end
 
@@ -1699,6 +1801,8 @@ function TRB.Classes.OverlaySlot:Reanchor()
 
 	-- Re-anchor inset overlay if it exists
 	self:ReanchorInsetOverlay(true)
+
+	self:ReanchorCastProbe()
 
 	-- Re-anchor range overlays if they exist
 	self:ReanchorRangeOverlays(true)

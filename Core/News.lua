@@ -10,6 +10,7 @@ TRB.Details.coreNewsContent = [====[
 - [#1122](#1122) Update LibCustomGlow to version 26.
 - Fix bars, icons, borders, threshold lines, End Caps, cast bar ticks, the gaps between them, and the options window's borders being a pixel larger in some places than in others at some UI scales.
 - Fix End Caps showing on empty bars without a border.
+- Fix the overlay for what a cast will spend or generate being up to a few pixels too short or too long.
 - Fix the channel tick markers at the start and end of a channel drawing over the cast bar's border.
 - Fix segmented bars changing size when they match the Totems bar's width, or the height of a cast bar with its icon at the top or bottom.
 - Fix the Totems bar's box in Edit Mode being much wider than the bar.

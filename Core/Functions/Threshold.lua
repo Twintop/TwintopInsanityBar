@@ -20,7 +20,15 @@ local LINE_MARGIN = 0.0025
 local function GetLineOffset(size, value, maxResource, thickness)
 	local empty = size - value * size / maxResource
 	local fillEnd = size - math.floor(empty + 0.501)
+	-- Half a unit goes either way, and rounded up here it would leave no fill for the line to cover.
+	if fillEnd < 0 and empty % 1 < 0.501 then
+		fillEnd = fillEnd + 1
+	end
 	local offset = size - math.ceil(empty - 0.001)
+	-- A line of 1 unit can be drawn wider than that, which is no reason to leave the bar.
+	if thickness <= TRB.Functions.Bar:RoundToPixels(1) and empty > 0.001 then
+		offset = math.min(offset, size - thickness)
+	end
 	return math.max(math.min(offset, fillEnd - LINE_MARGIN), fillEnd - thickness + LINE_MARGIN, 0)
 end
 
@@ -53,6 +61,57 @@ end
 ---@return boolean
 local function IsVerticalFillDirection(fillDirection)
 	return fillDirection == "bottomTop" or fillDirection == "topBottom"
+end
+
+---Places a line on its bar, where the bar's fill ends at the line's value.
+---@param thresholdLine TRB.Classes.ThresholdFrame
+---@param bar Frame
+---@param fillDirection trbFillDirection
+---@param width number # The bar's
+---@param height number
+---@param value number
+---@param maxResource number
+---@param thickness number # The line's drawn thickness
+---@return number xOffset # From the side the bar fills from
+---@return number yOffset
+local function PlaceLine(thresholdLine, bar, fillDirection, width, height, value, maxResource, thickness)
+	local anchorPoint, barAnchor, xOffset, yOffset, size = GetThresholdAnchorInfo(fillDirection, width, height, value, maxResource, thickness)
+	thresholdLine:ClearAllPoints()
+
+	local filled = value * size / maxResource
+	local empty = size - filled
+	-- The tolerance has to cover GetLineOffset's, and the edge of a fill that the client may round away can be off the bar.
+	if thickness >= 1 or filled < 0.499 or math.abs(empty % 1 - 0.5) > 0.002 then
+		thresholdLine:SetPoint(anchorPoint, bar, barAnchor, xOffset, yOffset)
+		return xOffset, yOffset
+	end
+
+	-- Half a unit can round either way, and a line this thin can't cover both ends, so a probe that rounds as the bar does holds it.
+	local Bar = TRB.Functions.Bar
+	local probe = thresholdLine.trbProbe
+	if probe == nil then
+		probe = Bar:CreateProbe(nil, bar)
+		thresholdLine.trbProbe = probe
+	else
+		probe:SetParent(bar)
+	end
+	probe:SetAllPoints(bar)
+	Bar:SetProbeDirection(probe, fillDirection)
+	probe:SetMinMaxValues(0, maxResource)
+	probe:SetValue(value)
+	local fillTexture = probe:GetStatusBarTexture()
+	-- It starts where the fill ends, except in the bar's last unit, where that can be the bar's own end.
+	local overlap = empty < 1 and thickness - LINE_MARGIN or LINE_MARGIN
+	if fillDirection == "rightLeft" then
+		thresholdLine:SetPoint("RIGHT", fillTexture, "LEFT", overlap, 0)
+	elseif fillDirection == "bottomTop" then
+		thresholdLine:SetPoint("BOTTOM", fillTexture, "TOP", 0, -overlap)
+	elseif fillDirection == "topBottom" then
+		thresholdLine:SetPoint("TOP", fillTexture, "BOTTOM", 0, overlap)
+	else -- leftRight
+		thresholdLine:SetPoint("LEFT", fillTexture, "RIGHT", -overlap, 0)
+	end
+	return xOffset, yOffset
 end
 
 -- Widget writes skip a repeat: recorded values for writes only this file makes, live reads for icon layout levels.
@@ -1040,10 +1099,7 @@ function TRB.Functions.Threshold:RepositionThreshold(settings, key, thresholdLin
 
 	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
 		or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
-
-		thresholdLine:ClearAllPoints()
-		thresholdLine:SetPoint(anchorPoint, parentFrame, parentAnchor, xOffset, yOffset)
+		local xOffset, yOffset = PlaceLine(thresholdLine, parentFrame, fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize
@@ -1394,10 +1450,7 @@ function TRB.Functions.Threshold:RepositionThresholdComboPoint(settings, key, th
 	local cache = GetThresholdCache(key)
 	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
 		or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
-
-		thresholdLine:ClearAllPoints()
-		thresholdLine:SetPoint(anchorPoint, renderFrame, parentAnchor, xOffset, yOffset)
+		PlaceLine(thresholdLine, renderFrame, fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize
@@ -1489,10 +1542,7 @@ function TRB.Functions.Threshold:RepositionThresholdCustomBar(key, thresholdLine
 	end
 	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
 		or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
-
-		thresholdLine:ClearAllPoints()
-		thresholdLine:SetPoint(anchorPoint, renderFrame, parentAnchor, xOffset, yOffset)
+		local xOffset, yOffset = PlaceLine(thresholdLine, renderFrame, fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize

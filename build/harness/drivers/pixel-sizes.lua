@@ -868,40 +868,53 @@ function hooks.afterEvents(ctx)
 		local anchor = rawget(line, "__points")[1]
 		return math.abs(isVertical and anchor.y or anchor.x), line
 	end
-	---Whether the fill ends inside the line for a value, wherever the client rounds a halfway edge to.
+	local halvesChecked = 0
+	---Whether the fill ends inside the line for a value, whichever way the client rounds a halfway edge, and a line of a unit that
+	---is below the maximum is on its bar.
 	---@param length number
 	---@param direction trbFillDirection
 	---@param value number
 	---@param max number
 	---@param thickness number
 	---@param isBuiltIn boolean
-	---@return boolean? # nil when nothing is filled, or when the line is one unit wide and the fill can go two ways
+	---@return boolean? # nil when nothing is filled
 	---@return string detail
 	local function IsFillInLine(length, direction, value, max, thickness, isBuiltIn)
 		local offset, line = DrawLine(length, direction, value, max, thickness, isBuiltIn)
 		-- A status bar rounds its empty part to a whole UI unit, measured from the side it fills toward.
 		local emptyLow, emptyHigh = Nearest(length - value * length / max)
-		if length - emptyHigh <= 0 or (emptyLow ~= emptyHigh and thickness == 1) then
+		if length - emptyLow <= 0 then
 			return nil, ""
 		end
+		halvesChecked = halvesChecked + (emptyLow ~= emptyHigh and thickness == 1 and 1 or 0)
 		local isVertical = direction == "bottomTop" or direction == "topBottom"
-		local hostLeft, hostBottom = GetRect(host)
-		local lineLeft, lineBottom, lineWidth, lineHeight = GetRect(line)
-		local start = isVertical and hostBottom or hostLeft --[[@as number]]
-		local lineStart = isVertical and lineBottom or lineLeft --[[@as number]]
-		local lineSize = isVertical and lineHeight or lineWidth
-		local _, from = Pixels(lineStart)
-		local to = Pixels(lineStart + lineSize)
-		-- A bar of a fraction of a unit can end between two pixels by chance, and so can a line on it.
-		local isEven = length % 1 ~= 0 or GetDrawnSize(lineStart, lineStart + lineSize) == math.floor(lineSize * PixelsPerUnit() + 0.5)
-		for _, empty in ipairs({ emptyLow, emptyHigh }) do
+		local detail = nil
+		for i, empty in ipairs({ emptyLow, emptyHigh }) do
+			-- What the line hangs on can go the same way as the fill.
+			world.halvesUp = i == 2
+			local hostLeft, hostBottom = GetRect(host)
+			local lineLeft, lineBottom, lineWidth, lineHeight = GetRect(line)
+			local start = isVertical and hostBottom or hostLeft --[[@as number]]
+			local lineStart = isVertical and lineBottom or lineLeft --[[@as number]]
+			local lineSize = isVertical and lineHeight or lineWidth
+			local _, from = Pixels(lineStart)
+			local to = Pixels(lineStart + lineSize)
+			-- A bar of a fraction of a unit can end between two pixels by chance, and so can a line on it.
+			local isEven = length % 1 ~= 0 or GetDrawnSize(lineStart, lineStart + lineSize) == math.floor(lineSize * PixelsPerUnit() + 0.5)
 			local isReversed = direction == "rightLeft" or direction == "topBottom"
 			local fillLow, fillHigh = Pixels(isReversed and start + empty or start + length - empty)
-			if fillLow < from or fillHigh > to or not isEven then
-				return false, ("%s %s %g of %g on %g units, %g wide at %g: fill to %d, line %d to %d"):format(isBuiltIn and "built-in" or "custom", direction, value, max, length, thickness, offset, fillLow, from, to)
+			local barFrom = Pixels(start)
+			local _, barTo = Pixels(start + length)
+			local isOnBar = thickness > 1 or value >= max or from >= barFrom and to <= barTo
+			-- The bar is 20 across.
+			local offMiddle = isVertical and lineLeft + lineWidth / 2 - hostLeft - 10 or lineBottom + lineHeight / 2 - hostBottom - 10
+			isOnBar = isOnBar and math.abs(offMiddle) < 1e-6
+			if empty < length and (fillLow < from or fillHigh > to) or not isEven or not isOnBar then
+				detail = ("%s %s %g of %g on %g units, %g wide at %g: fill to %d, line %d to %d"):format(isBuiltIn and "built-in" or "custom", direction, value, max, length, thickness, offset, fillLow, from, to)
 			end
 		end
-		return true, ""
+		world.halvesUp = false
+		return detail == nil, detail or ""
 	end
 
 	---Whether a frame and the clips around it leave exactly the inside of a bar's border as drawn.
@@ -1183,7 +1196,8 @@ function hooks.afterEvents(ctx)
 		return uneven
 	end
 
-	local screens = { { 1440, 0.64 }, { 1440, 0.65 }, { 1440, 0.5333333 }, { 1440, 0.8 }, { 1440, 1 }, { 1080, 0.64 }, { 1080, 0.7111111 }, { 1080, 1 }, { 2160, 0.3555556 }, { 2160, 0.64 } }
+	-- On the last one, a pixel is more than 1.5 units.
+	local screens = { { 1440, 0.64 }, { 1440, 0.65 }, { 1440, 0.5333333 }, { 1440, 0.8 }, { 1440, 1 }, { 1080, 0.64 }, { 1080, 0.7111111 }, { 1080, 1 }, { 2160, 0.3555556 }, { 2160, 0.64 }, { 768, 0.64 } }
 	local lengths = { 300, 555, 417, 181, 555 / 4, 300 / 7, 93.75 }
 	local bordersChecked, ownLinesChecked, linesChecked = 0, 0, 0
 	local unevenBorder, unevenLine, outside, misplacedRefill, misplacedRange, unevenCap, unevenGap = nil, nil, nil, nil, nil, nil, nil
@@ -1192,7 +1206,7 @@ function hooks.afterEvents(ctx)
 	-- Each line's icon hangs below it and to its side, with the line drawn out to it.
 	local icons = settings.thresholds.icons
 	icons.xPos, icons.yPos, icons.extendLineToIcon = 7, -19, true
-	for _, screen in ipairs(screens) do
+	for index, screen in ipairs(screens) do
 		SetScale(screen[1], screen[2])
 		local label = (" at %g pixels per unit"):format(PixelsPerUnit())
 		local uneven, count = FindUnevenBorder()
@@ -1242,10 +1256,13 @@ function hooks.afterEvents(ctx)
 			for _, size in ipairs({ { 100, 2 }, { 91.5, 2 }, { 555, 1 }, { 300, 3 }, { 74.25, 0 }, { 60.5, 0 }, { 60, 0 }, { 300 / 7, 1 }, { 92.45, 1 } }) do
 				local length, border = size[1], size[2]
 				ranged:SetDimensions(isVertical and 20 or length, isVertical and length or 20, border)
+				-- Each way at half of the scales.
+				world.halvesUp = index % 2 == 0
 				misplaced = FindMisplacedRange(direction, length)
 				misplacedRange = misplaced ~= nil and misplaced .. label or misplacedRange
 				uneven = FindUnevenCap(direction, length)
 				unevenCap = uneven ~= nil and uneven .. label or unevenCap
+				world.halvesUp = false
 				local over = FindLineOverBorder(direction, length)
 				lineOverBorder = over ~= nil and over .. label or lineOverBorder
 			end
@@ -1258,9 +1275,10 @@ function hooks.afterEvents(ctx)
 		for _, isBuiltIn in ipairs({ false, true }) do
 			for _, length in ipairs(lengths) do
 				for _, direction in ipairs(directions) do
-					for _, thickness in ipairs({ 1, 2, 3 }) do
-						for value = 1, 130, 3 do
-							local isInLine, detail = IsFillInLine(length, direction, value, 130, thickness, isBuiltIn)
+					-- Of 120, many values end on half a unit.
+					for _, line in ipairs({ { 1, 130 }, { 1, 120 }, { 2, 130 }, { 3, 130 } }) do
+						for value = 1, line[2], 3 do
+							local isInLine, detail = IsFillInLine(length, direction, value, line[2], line[1], isBuiltIn)
 							if isInLine ~= nil then
 								linesChecked = linesChecked + 1
 								outside = isInLine == false and detail .. label or outside
@@ -1277,6 +1295,7 @@ function hooks.afterEvents(ctx)
 		check("and so are its threshold lines, their icons with their borders, and the icons' distances from them", unevenLine == nil, unevenLine)
 	end
 	check("A fill ends inside its line at the line's own value, in every direction and at each scale", outside == nil and linesChecked > 1000, outside or linesChecked)
+	check("also inside one of a unit, where the client can end the fill half a unit either way", outside == nil and halvesChecked > 1000, outside or halvesChecked)
 	check("A refilling charge fills the inside of its own border, in every direction and at each scale, with its end cap at the end of the refill", misplacedRefill == nil, misplacedRefill)
 	check("Of a bar's ranges and the color below them, the highest one reached covers what is filled, and the others nothing", misplacedRange == nil, misplacedRange)
 	check("An end cap is the same whole pixels wherever the fill ends, from border to border, with none of the fill past it, and none on an empty bar", unevenCap == nil, unevenCap)
@@ -1292,15 +1311,38 @@ function hooks.afterEvents(ctx)
 
 	-- Where a line goes, at 1.2 pixels per unit.
 	SetScale(1440, 0.64)
+	for _, isUp in ipairs({ false, true }) do
+		world.halvesUp = isUp
+		DrawLine(301, "leftRight", 50, 100, 1, false)
+		local other = CreateFrame("Frame", nil, primary.frame)
+		other:SetPoint("BOTTOMLEFT", primary.frame, "BOTTOMLEFT", 500, 0)
+		other:SetSize(161, 20)
+		customLine:SetParent(other)
+		TRB.Data.cache.values.threshold.pixelSizes = nil
+		Threshold:RepositionThresholdCustomBar("pixelSizes", customLine, true, other, 50, 100, nil, 2, true, "leftRight", 1, false)
+		local lineLeft, _, lineWidth = GetRect(customLine)
+		local otherLeft = GetRect(other)
+		local fillEnd = otherLeft + 161 - (isUp and 81 or 80)
+		check("A line of a unit that moves to another segment hangs on that one, with halves going " .. (isUp and "up" or "down"),
+			math.abs(lineLeft - fillEnd) < 0.01 and lineWidth < 1 and customLine.trbProbe:GetParent() == other, ("%g for %g"):format(lineLeft - otherLeft, fillEnd - otherLeft))
+		check("and what it hangs on is clear", rawget(customLine.trbProbe, "__alpha") == 0, rawget(customLine.trbProbe, "__alpha"))
+		customLine:SetParent(host)
+		TRB.Data.cache.values.threshold.pixelSizes = nil
+	end
+	world.halvesUp = false
 	for _, isBuiltIn in ipairs({ false, true }) do
 		local kind = isBuiltIn and "Built-in line: " or "Custom line: "
 		local moved = nil
 		for _, direction in ipairs(directions) do
-			for value = 1, 130 do
-				for _, thickness in ipairs({ 0, 2, 3 }) do
-					local offset, before = DrawLine(417, direction, value, 130, thickness, isBuiltIn), math.floor(value * 417 / 130)
-					if math.abs(offset - before) > 0.003 then
-						moved = ("%s %g, %g wide: %g for %g"):format(direction, value, thickness, offset, before)
+			-- On the second bar, values end on each of its last units.
+			for _, bar in ipairs({ { 417, 130 }, { 120, 120 } }) do
+				local length, max = bar[1], bar[2]
+				for value = 1, max do
+					for _, thickness in ipairs({ 0, 2, 3 }) do
+						local offset, before = DrawLine(length, direction, value, max, thickness, isBuiltIn), math.floor(value * length / max)
+						if math.abs(offset - before) > 0.003 then
+							moved = ("%s %g of %g on %g units, %g wide: %g for %g"):format(direction, value, max, length, thickness, offset, before)
+						end
 					end
 				end
 			end
@@ -1313,8 +1355,42 @@ function hooks.afterEvents(ctx)
 		local thin = DrawLine(250, "leftRight", 53, 130, 1, isBuiltIn)
 		check(kind .. "a thinner one moves to where the fill ends", math.abs(wide - 101) < 0.003 and math.abs(thin - (102 - 1 / 1.2)) < 0.003, wide .. " then " .. thin)
 		check(kind .. "and back with its width", DrawLine(250, "leftRight", 53, 130, 2, isBuiltIn) == wide)
+		local atMaximum = DrawLine(250, "leftRight", 130, 130, 1, isBuiltIn)
+		check(kind .. "one at the maximum starts at the end of its bar, however thin", math.abs(atMaximum - 250) < 0.003 and atMaximum == DrawLine(250, "leftRight", 130, 130, 2, isBuiltIn), atMaximum)
 		check(kind .. "a width saved as text draws as its number", DrawLine(250, "leftRight", 53, 130, "1", isBuiltIn) == thin)
-		check(kind .. "one at a value of 0 starts with its bar", DrawLine(300 / 7, "leftRight", 0, 130, 2, isBuiltIn) == 0)
+		local outsideFirst, outsideLast = nil, nil
+		for _, direction in ipairs(directions) do
+			local isInLine, detail = IsFillInLine(60, direction, 119, 120, 1, isBuiltIn)
+			outsideLast = not isInLine and detail or outsideLast
+			-- On bars that start between two pixels, like a segment can. The client can round all of the second one's fill away.
+			for _, case in ipairs({ { 0.64, 60, 1, 120, 0.35 }, { 0.65, 28 / 1.21875, 33, 1600, 0.32 / 1.21875 }, { 0.65, 28 / 1.21875, 33, 1600, 0.68 / 1.21875 } }) do
+				SetScale(1440, case[1])
+				host:ClearAllPoints()
+				host:SetPoint("BOTTOMLEFT", primary.frame, "BOTTOMLEFT", case[5], case[5])
+				isInLine, detail = IsFillInLine(case[2], direction, case[3], case[4], 1, isBuiltIn)
+				outsideFirst = not isInLine and detail or outsideFirst
+			end
+			SetScale(1440, 0.64)
+			host:ClearAllPoints()
+			host:SetPoint("BOTTOMLEFT", primary.frame, "BOTTOMLEFT", 0, 0)
+		end
+		check(kind .. "the fill ends inside one in the first unit of its bar", outsideFirst == nil, outsideFirst)
+		check(kind .. "and inside one in the last unit, which is still on the bar", outsideLast == nil, outsideLast)
+		-- Where float error or a hair more than half a unit decides how a line is placed, and last, where all of the fill can go.
+		local outsideHalf = nil
+		for _, case in ipairs({ { 0.64, 65 / 1.2, 120 }, { 0.65, 113 / 1.21875, 120 }, { 0.65, 697 / 1.21875, 120 }, { 0.65, 25 / 1.21875, 1600 } }) do
+			SetScale(1440, case[1])
+			for _, direction in ipairs(directions) do
+				for value = 1, 119, 2 do
+					local isInLine, detail = IsFillInLine(case[2], direction, value, case[3], 1, isBuiltIn)
+					outsideHalf = isInLine == false and detail or outsideHalf
+				end
+			end
+		end
+		SetScale(1440, 0.64)
+		check(kind .. "and inside one a hair from half a unit", outsideHalf == nil, outsideHalf)
+		check(kind .. "one at a value of 0 starts with its bar", DrawLine(300 / 7, "leftRight", 0, 130, 2, isBuiltIn) == 0 and DrawLine(302.5, "leftRight", 0, 130, 1, isBuiltIn) == 0)
+		check(kind .. "and so does one at a value too low to fill any of it", DrawLine(28 / 1.21875, "leftRight", 10, 1600, 1, isBuiltIn) == 0)
 		-- With these maximums, the share of the bar comes out a hair under or over its whole unit.
 		local wandering = nil
 		for _, case in ipairs({ { 200, 0.35, 1234567 }, { 600, 0.71, 10294897 }, { 520, 0.95, 7469492 } }) do

@@ -63,6 +63,7 @@ local barNodeCounter = 0
 ---@field public trbColorNormalized boolean? # Its normalize flag
 ---@field public trbColorIcon boolean? # Whether the icon border was painted with it; nil forces the next write
 ---@field public trbIconLayout table? # Its icon's entry in the parent's overlap layout
+---@field public trbProbe StatusBar? # What a thin line hangs on where its bar's fill can end half a unit either way (Threshold.lua PlaceLine)
 ---@field public trbGateCurve LuaColorCurveObject? # The cooldown gate that wrote its alpha, so the alpha is restored once the gate lifts
 ---@field public trbShown boolean? # Its own shown state last written, so repeat writes are skipped; nil forces the next write
 ---@field public trbInactive boolean? # Whether a custom line that no longer applies was put away, until its next draw
@@ -169,7 +170,9 @@ local barNodeCounter = 0
 ---@field public appliedValueEpoch integer? # valueEpoch right after that draw
 ---@field public appliedFillWrites integer? # fillWrites right after that draw
 ---@field public valueEpoch integer # A fresh number on every write to the frame's value, range, timer, or texture
+---@field public value number # What SetValue last gave the fill, which may be secret, and more than the fill can show
 ---@field public easedValue number? # Where a smoothed SetValue sent the fill, which may still be on its way; nil after any other
+---@field public castProbe StatusBar? # The casting slot's probe while a cast is drawn, given every value the fill is
 ---@field public rangeMax number? # The frame's max as last set when plain; nil when secret or unknown
 ---@field public painted TRB.Classes.BarNode.Painted # What Bar:PaintNode last drew; any other write to a color, size, texture, End Cap, or icon drops it
 ---@field public hold TRB.Classes.BarGroup.Hold # Its group's
@@ -234,6 +237,7 @@ function TRB.Classes.BarNode:New(parent, name, index, hold)
 	self.border = 2
 	self.isVisible = false
 	self.smooth = nil
+	self.value = 0
 	self.borderTexture = nil
 	self.fillDirection = "leftRight"
 	self.overlaySlots = {}
@@ -281,12 +285,16 @@ function TRB.Classes.BarNode:SetValue(value, smooth)
 		smooth = self.smooth or false
 	end
 
+	local interpolation = smooth and Enum.StatusBarInterpolation.ExponentialEaseOut or Enum.StatusBarInterpolation.Immediate
+	self.frame:SetValue(value, interpolation)
+	self.value = value
 	if smooth then
-		self.frame:SetValue(value, Enum.StatusBarInterpolation.ExponentialEaseOut)
 		self.easedValue = value
 	else
-		self.frame:SetValue(value, Enum.StatusBarInterpolation.Immediate)
 		self.easedValue = nil
+	end
+	if self.castProbe ~= nil then
+		self.castProbe:SetValue(value, interpolation)
 	end
 	StampValue(self)
 end
@@ -330,6 +338,7 @@ function TRB.Classes.BarNode:ClearTimerDuration()
 			self.frame:Show()
 		end
 		self.hasTimerDuration = false
+		self.value = 0
 		self.easedValue = nil
 		StampValue(self)
 		self.rangeMax = 1

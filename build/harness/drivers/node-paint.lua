@@ -683,11 +683,23 @@ function hooks.afterEvents(ctx)
 		check(label .. " draws the casting overlay once", settled == 0 and first > 0 and second == 0,
 			settled .. " " .. first .. " " .. second .. " " .. tostring(last))
 	end
-	---What the overlays of a gain and a cost were last given.
+	---Which of the overlays of a gain and a cost are drawn.
 	---@return string
-	local function OverlayValues()
+	local function ShownOverlays()
 		local slot = node.overlaySlots.casting
-		return tostring(LastGiven(slot:GetAppendedOverlayFrame(), "SetValue")) .. " " .. tostring(LastGiven(slot:GetInsetOverlayFrame(), "SetValue"))
+		local hasGain = LastGiven(slot:GetAppendedOverlayFrame(), "SetValue") ~= "0"
+		local hasCost = LastGiven(slot:GetInsetOverlayFrame(), "SetValue") ~= "0"
+		return hasGain and hasCost and "both" or hasGain and "gain" or hasCost and "cost" or "none"
+	end
+	---Whether the copy of the bar that ends the overlay is given a value as the fill is.
+	---@param value any
+	---@param isSmooth boolean
+	---@return boolean
+	local function IsCopied(value, isSmooth)
+		local probe = node.overlaySlots.casting.castProbeFrame --[[@as StatusBar]]
+		probe:SetValue(-1)
+		node:SetValue(value, isSmooth)
+		return LastGiven(probe, "SetValue") == LastGiven(node.frame, "SetValue")
 	end
 	node.frame.GetMinMaxValues = function() return 0, 100 end
 	node:SetValue(50)
@@ -705,7 +717,8 @@ function hooks.afterEvents(ctx)
 	DrawCast()
 	cast.amount = 20
 	DrawCast()
-	check("A cast's gain shows after the fill, and no cost over it", OverlayValues() == "20 0", OverlayValues())
+	check("A cast's gain shows after the fill, and no cost over it", ShownOverlays() == "gain", ShownOverlays())
+	check("and its end goes where the fill does, at once or smoothed", IsCopied(60, false) and IsCopied(70, true) and IsCopied(50, false))
 	Redraws("A new gain", function() cast.amount = 30 end)
 	Redraws("A new maximum", function() cast.max = 120 end)
 	Redraws("A fill run empty", function() node:SetValue(0) end)
@@ -718,13 +731,48 @@ function hooks.afterEvents(ctx)
 		Pass()
 	end)
 	Redraws("A cost", function() cast.amount = -30 end)
-	check("and it shows over the fill, with no gain after it", OverlayValues() == "0 30", OverlayValues())
+	check("and it shows over the fill, with no gain after it", ShownOverlays() == "cost", ShownOverlays())
 	node:SetValue(100)
 	check("and the fill takes it along, with nothing to draw", CountWrites(DrawCast) == 0)
+	-- A table errors in arithmetic and in < and >, as a secret value does, but not in == or a truth test.
+	local innerSecret, SECRET = desktop.issecretvalue, {}
+	desktop.issecretvalue = function(value) return value == SECRET end
+	for _, amount in ipairs({ -30, 30 }) do
+		cast.amount = amount
+		try("A cast over a secret value", function()
+			DrawCast()
+			check("A cast of " .. amount .. " over a secret value ends where the fill goes", IsCopied(SECRET, true) and IsCopied(SECRET, false))
+			DrawCast()
+			check("and has nothing more to draw", CountWrites(DrawCast) == 0)
+			cast.amount = amount / 2
+			DrawCast()
+			check("and another one starts from it", LastGiven(node.overlaySlots.casting.castProbeFrame, "SetValue") == LastGiven(node.frame, "SetValue"))
+		end)
+	end
+	desktop.issecretvalue = innerSecret
+	node:SetValue(100)
+	cast.amount = -30
+	DrawCast()
 	Redraws("Another spending color", function() cast.spending = { enabled = true, color = OTHER, gradientDirection = "disabled" } end)
 	Redraws("The cast's end", function() cast.amount = 0 end)
-	check("and both overlays are empty", OverlayValues() == "0 0", OverlayValues())
+	check("and both overlays are empty", ShownOverlays() == "none", ShownOverlays())
+	check("and only the fill is given a value", not IsCopied(40, false) and CountWrites(function() node:SetValue(50) end) == 1)
 	Redraws("The next cast", function() cast.amount = 30 end)
+	for amount, kind in pairs({ [30] = "casting", [-30] = "spending" }) do
+		local own = cast[kind]
+		cast.amount = amount
+		Redraws("Only the " .. kind .. " color turned off", function() cast[kind] = { enabled = false, color = OTHER } end)
+		check("and no overlay shows", ShownOverlays() == "none", ShownOverlays())
+		Redraws("The " .. kind .. " color turned on", function() cast[kind] = own end)
+	end
+	node:SetTimerDuration({})
+	node:ClearTimerDuration()
+	cast.amount = 30
+	DrawCast()
+	check("A cast after the client's own timer starts from an empty fill", LastGiven(node.overlaySlots.casting.castProbeFrame, "SetValue"):find("^0,") ~= nil)
+	node:SetMinMax(0, 100)
+	node:SetValue(50)
+	DrawCast()
 	Redraws("Both colors turned off", function() cast.casting, cast.spending = { enabled = false, color = OTHER }, { enabled = false, color = OTHER } end)
 
 	-- Every specialization's real update: a node it leaves alone must have nothing left to paint.

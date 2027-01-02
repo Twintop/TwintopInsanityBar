@@ -505,6 +505,7 @@ function M.install(opts)
 		ChatChannelType = {},
 		ItemQuality = { Poor = 0, Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Artifact = 6, Heirloom = 7 },
 		LuaCurveType = { Linear = 0, Step = 1, Cosine = 2, Cubic = 3 },
+		StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 },
 	}, { __index = function(t, k) local e = setmetatable({}, { __index = function() return 0 end }) rawset(t, k, e) return e end })
 	G.LE_UNIT_STAT_STRENGTH, G.LE_UNIT_STAT_AGILITY, G.LE_UNIT_STAT_STAMINA, G.LE_UNIT_STAT_INTELLECT = 1, 2, 3, 4
 	G.CR_HASTE_SPELL, G.CR_HASTE_MELEE, G.CR_HASTE_RANGED, G.CR_VERSATILITY_DAMAGE_DONE, G.CR_VERSATILITY_DAMAGE_TAKEN, G.CR_CRIT_SPELL, G.CR_MASTERY, G.CR_SPEED, G.CR_LIFESTEAL, G.CR_AVOIDANCE = 20, 18, 19, 29, 31, 11, 26, 14, 17, 21

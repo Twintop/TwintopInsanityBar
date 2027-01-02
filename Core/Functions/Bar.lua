@@ -539,6 +539,28 @@ function TRB.Functions.Bar:GetReverseFillFromFillDirection(fillDirection)
 	return fillDirection == "rightLeft" or fillDirection == "topBottom"
 end
 
+---Creates an invisible status bar for other frames to hang on the edge of its fill, which the client rounds as it does a bar's own.
+---@param name string?
+---@param parent Frame
+---@return StatusBar
+function TRB.Functions.Bar:CreateProbe(name, parent)
+	local probe = CreateFrame("StatusBar", name, parent)
+	probe:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	probe:SetMinMaxValues(0, 1)
+	probe:SetValue(0, Enum.StatusBarInterpolation.Immediate)
+	probe:SetAlpha(0)
+	probe:Show()
+	return probe
+end
+
+---Turns a probe the way a bar fills.
+---@param probe StatusBar
+---@param fillDirection trbFillDirection?
+function TRB.Functions.Bar:SetProbeDirection(probe, fillDirection)
+	probe:SetOrientation(self:GetOrientationFromFillDirection(fillDirection))
+	probe:SetReverseFill(self:GetReverseFillFromFillDirection(fillDirection))
+end
+
 ---Returns whether a fill direction is vertical.
 ---@param fillDirection trbFillDirection? # The fill direction setting
 ---@return boolean # true for bottomTop or topBottom
@@ -2949,7 +2971,7 @@ end
 ---@param snapshotData TRB.Classes.SnapshotData # The current snapshot data
 ---@param settings table # The spec cache settings (specCacheSettings)
 ---@param castingAmountOverride number|nil # Optional: explicit casting amount (pre-factored). When nil, reads snapshotData.casting.resourceFinal * resourceFactor.
----@param maxResourceOverride number|nil # Optional: explicit max resource. When nil, reads TRB.Data.character.maxResource.
+---@param maxResourceOverride number|nil # Optional: explicit max resource. When nil, the bar's own maximum, or TRB.Data.character.maxResource when that isn't known.
 ---@param castingSettingsOverride table|nil # Optional casting color/settings override.
 ---@param spendingSettingsOverride table|nil # Optional spending color/settings override.
 ---@param castingTextureOverride string|nil # Optional casting texture override.
@@ -2976,10 +2998,10 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		castingSettings = barColors and barColors.casting
 		spendingSettings = barColors and barColors.spending
 	end
-	local maxResource = maxResourceOverride or TRB.Data.character.maxResource or 0
+	local maxResource = maxResourceOverride or node.rangeMax or TRB.Data.character.maxResource or 0
 	local castingTexture = castingTextureOverride or settings.textures.castingBar or settings.textures.resourceBar
 	local passVersion = TRB.Data.resolvedIndicators.passVersion
-	-- The same cast over the same settings: only the fill edge it hangs from can have moved.
+	-- The same cast over the same settings: only the fill it hangs from can have moved.
 	if castingAmount ~= 0 and castingSlot.drawnAmount == castingAmount and castingSlot.drawnMax == maxResource
 		and castingSlot.drawnPass == passVersion and castingSlot.drawnCasting == castingSettings
 		and castingSlot.drawnSpending == spendingSettings and castingSlot.drawnTexture == castingTexture then
@@ -2988,6 +3010,7 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 		else
 			castingSlot:ReanchorInsetOverlay()
 		end
+		castingSlot:SetCastAmount(castingAmount, maxResource)
 		return
 	end
 	castingSlot.drawnAmount = nil
@@ -3001,8 +3024,7 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 	end
 	if castingAmount == 0 or maxResource <= 0 or (not castingEnabled and not spendingEnabled) then
 		-- Zero out any existing overlays but don't create them
-		castingSlot:SetAppendedOverlayValue(0)
-		castingSlot:SetInsetOverlayValue(0)
+		castingSlot:ClearCastAmount()
 		castingSlot.drawnAmount = 0
 		return
 	end
@@ -3026,8 +3048,7 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 	if castingAmount > 0 then
 		-- Resource gain: appended overlay extends rightward from current fill
 		if not castingEnabled then
-			castingSlot:SetAppendedOverlayValue(0)
-			castingSlot:SetInsetOverlayValue(0)
+			castingSlot:ClearCastAmount()
 			castingSlot.drawnAmount = 0
 			return
 		end
@@ -3042,15 +3063,12 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 			return
 		end
 		castingSlot:ReanchorAppendedOverlay()
-		castingSlot:SetAppendedOverlayMinMax(0, maxResource)
 		castingSlot:SetAppendedOverlayTexture(castingTexture)
 		TRB.Functions.Color:ApplyOverlayFillColor(castingSlot, castingColor, "appended")
-		castingSlot:SetAppendedOverlayValue(castingAmount)
 	else
 		-- Resource spend: inset overlay fills leftward from current fill
 		if not spendingEnabled then
-			castingSlot:SetAppendedOverlayValue(0)
-			castingSlot:SetInsetOverlayValue(0)
+			castingSlot:ClearCastAmount()
 			castingSlot.drawnAmount = 0
 			return
 		end
@@ -3065,11 +3083,10 @@ function TRB.Functions.Bar:UpdateCastingResourceOverlay(node, snapshotData, sett
 			return
 		end
 		castingSlot:ReanchorInsetOverlay()
-		castingSlot:SetInsetOverlayMinMax(0, maxResource)
 		castingSlot:SetInsetOverlayTexture(castingTexture)
 		TRB.Functions.Color:ApplyOverlayFillColor(castingSlot, spendingColor, "inset")
-		castingSlot:SetInsetOverlayValue(math.abs(castingAmount))
 	end
+	castingSlot:SetCastAmount(castingAmount, maxResource)
 	-- The ways out above that left an overlay unfinished keep drawnAmount nil, so the next pass draws in full.
 	castingSlot.drawnMax, castingSlot.drawnPass, castingSlot.drawnTexture = maxResource, passVersion, castingTexture
 	castingSlot.drawnCasting, castingSlot.drawnSpending = castingSettings, spendingSettings

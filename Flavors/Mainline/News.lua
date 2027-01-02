@@ -13,6 +13,7 @@ TRB.Flavor.newsContent = [====[
 
 - [#1122](#1122) Fix the Action Button Glow showing a still grid instead of its moving border, and throwing a Lua error on every frame.
 - Fix one-pixel gaps between a bar's fill and its border at some UI scales.
+- Fix the overlay for what a cast will spend or generate being too short with a Maximum Bar Value lower than the resource's own maximum.
 
 ## Demon Hunter
 ### Devourer

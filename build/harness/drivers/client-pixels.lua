@@ -4,7 +4,8 @@ local desktop = _G --[[@as table<string, any>]]
 
 local M = {}
 -- The screen the client reports. Positions come out in UI units, and `Pixels` turns them into what is drawn.
-M.world = { screenHeight = 1440, scale = 0.64, inCombat = false }
+-- `halvesUp`: which way an empty part of exactly half a unit goes. The client decides by the bar's place, so check both ways.
+M.world = { screenHeight = 1440, scale = 0.64, inCombat = false, halvesUp = false }
 local world = M.world
 
 ---@return number
@@ -68,7 +69,12 @@ function M.Install()
 				relativeTo, relativePoint, x, y = nil, point, relativeTo, relativePoint
 			end
 			local points = rawget(frame, "__points") or {}
-			points[#points + 1] = { point = point, relativeTo = relativeTo or frame:GetParent(), relativePoint = relativePoint or point, x = x or 0, y = y or 0 }
+			local index = #points + 1
+			for i, anchor in ipairs(points) do
+				-- One set again for the same point takes the place of the first.
+				index = anchor.point == point and i or index
+			end
+			points[index] = { point = point, relativeTo = relativeTo or frame:GetParent(), relativePoint = relativePoint or point, x = x or 0, y = y or 0 }
 			rawset(frame, "__points", points)
 		end,
 		SetAllPoints = function(frame, other) rawset(frame, "__points", { { fills = other or frame:GetParent() } }) end,
@@ -78,6 +84,7 @@ function M.Install()
 		SetOrientation = function(frame, orientation) rawset(frame, "__orientation", orientation) end,
 		SetReverseFill = function(frame, isReversed) rawset(frame, "__reversed", isReversed) end,
 		SetAlpha = function(frame, alpha) rawset(frame, "__alpha", alpha) end,
+		SetClipsChildren = function(frame, clips) rawset(frame, "__clips", clips) end,
 	})
 end
 
@@ -159,7 +166,8 @@ local function GetFillRect(bar)
 	local isVertical, unit = rawget(bar, "__orientation") == "VERTICAL", GetUnit(bar)
 	local size = isVertical and height or width
 	local value = math.max(range[1], math.min(range[2], bar:GetValue()))
-	local empty = M.Nearest(size * (range[2] - value) / (range[2] - range[1]) / unit) * unit
+	local low, high = M.Nearest(size * (range[2] - value) / (range[2] - range[1]) / unit)
+	local empty = (world.halvesUp and high or low) * unit
 	if left == nil then
 		return nil, 0, width, height
 	end
@@ -217,6 +225,21 @@ function M.GetRect(frame)
 		height = otherFromY ~= fromY and (otherY - y) / (otherFromY - fromY) or height
 	end
 	return x - fromX * width, y - fromY * height, width, height
+end
+
+---A region with every frame that clips it, up to a bar that it is on.
+---@param region table
+---@param bar table
+---@return table[]
+function M.GetClips(region, bar)
+	local frames, frame = { region }, region:GetParent()
+	while frame ~= nil and frame ~= bar do
+		if rawget(frame, "__clips") then
+			frames[#frames + 1] = frame
+		end
+		frame = frame:GetParent()
+	end
+	return frames
 end
 
 ---What frames clipped by each other leave along a bar, in UI units from the screen's left or bottom; nothing when to isn't past from.
