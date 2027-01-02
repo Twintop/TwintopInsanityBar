@@ -8,6 +8,13 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.60.1.26-release (2027-01-02)
+## General
+
+- Fix a Lua error while an Action Button Glow is showing.
+
+---
+
 # 1.60.1.25-release (2026-12-28)
 ## Druid
 

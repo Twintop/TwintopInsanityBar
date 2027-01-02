@@ -4,6 +4,13 @@ local _, TRB = ...
 -- first. Titles name the Live, Forever, Classic, and TBC releases; the tab keeps only the running flavor's.
 TRB.Details.coreNewsContent = [====[
 
+# Live 12.1.7.3-release / Forever 1.60.1.26-release / Classic 1.15.9.11-release / TBC 2.5.6.9-release (2027-01-02)
+## General
+
+- Update LibCustomGlow to version 26.
+
+---
+
 # Live 12.1.7.2-release / Forever 1.60.1.24-release / Classic 1.15.9.9-release / TBC 2.5.6.7-release (2026-12-27)
 ## General
 
