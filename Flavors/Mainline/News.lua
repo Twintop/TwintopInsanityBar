@@ -11,7 +11,7 @@ TRB.Flavor.newsContent = [====[
 # 12.1.7.3-release (2027-01-02)
 ## General
 
-- [#1122](#1122) Fix a Lua error while an Action Button Glow is showing.
+- [#1122](#1122) Fix the Action Button Glow showing a still grid instead of its moving border, and throwing a Lua error on every frame.
 
 ---
 
