@@ -5,6 +5,26 @@ TRB.Functions.OptionsUi.Primitives = TRB.Functions.OptionsUi.Primitives or {}
 local oUi = TRB.Data.constants.optionsUi
 local L = TRB.Localization
 
+-- Each frame with a flat border, and the border's size as configured.
+---@type table<table, number>
+local flatBorders = {}
+
+---Gives a frame a backdrop whose flat border is whole pixels at every UI scale. The caller sets its colors afterward.
+---@param frame BackdropTemplate
+---@param backdrop backdropInfo # With `edgeSize` as configured
+function TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(frame, backdrop)
+	flatBorders[frame] = backdrop.edgeSize
+	backdrop.edgeSize = TRB.Functions.Bar:RoundToPixels(backdrop.edgeSize)
+	frame:SetBackdrop(backdrop)
+end
+
+TRB.Functions.Bar:AddScaleListener(function()
+	for frame, edgeSize in pairs(flatBorders) do
+		frame.backdropInfo.edgeSize = TRB.Functions.Bar:RoundToPixels(edgeSize)
+		TRB.Functions.Bar:ReapplyBackdrop(frame)
+	end
+end)
+
 -- Code modified from this post by Reskie on the WoW Interface forums: http://www.wowinterface.com/forums/showpost.php?p=296574&postcount=18
 
 ---Creates a slider control with +/- buttons, an editable text box, a title label, and min/max labels.
@@ -80,7 +100,7 @@ function TRB.Functions.OptionsUi.Primitives:BuildSlider(parent, title, minValue,
 	eb:SetSize(50, 14)
 	eb:SetPoint("TOP", f, "BOTTOM", 0, -1)
 	eb:SetTextInsets(4, 4, 0, 0)
-	eb:SetBackdrop({
+	self:SetFlatBackdrop(eb, {
 		bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		edgeFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		tile = true,
@@ -233,7 +253,7 @@ function TRB.Functions.OptionsUi.Primitives:BuildPercentageSlider(parent, title,
 	eb:SetSize(50, 14)
 	eb:SetPoint("TOP", f, "BOTTOM", 0, -1)
 	eb:SetTextInsets(4, 4, 0, 0)
-	eb:SetBackdrop({
+	self:SetFlatBackdrop(eb, {
 		bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		edgeFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		tile = true,
@@ -335,7 +355,7 @@ function TRB.Functions.OptionsUi.Primitives:BuildTextBox(parent, text, maxLetter
 	f:SetFontObject(GameFontHighlight)
 	f:SetSize(width, height)
 	f:SetTextInsets(4, 4, 0, 0)
-	f:SetBackdrop({
+	self:SetFlatBackdrop(f, {
 		bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		edgeFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		tile = true,
@@ -426,7 +446,7 @@ function TRB.Functions.OptionsUi.Primitives:BuildSectionCover(parent, topY, bott
 		end
 	end)
 
-	f:SetBackdrop({
+	self:SetFlatBackdrop(f, {
 		bgFile = "Interface\\Buttons\\WHITE8X8",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 2,
@@ -730,6 +750,7 @@ function TRB.Functions.OptionsUi.Primitives:RetireFrame(frame)
 		retired:UnregisterAllEvents()
 		retired:SetScript("OnUpdate", nil)
 		retired:SetScript("OnEvent", nil)
+		flatBorders[retired] = nil
 		retired:Hide()
 		retired:ClearAllPoints()
 	end

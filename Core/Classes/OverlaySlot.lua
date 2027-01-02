@@ -237,35 +237,6 @@ function TRB.Classes.OverlaySlot:GetParentFillRatio()
 	return math.max(0, math.min(1, (value - minValue) / (maxValue - minValue)))
 end
 
----Returns the offset needed to translate the raw StatusBar fill edge to the
----inner fill edge used by overlay clip frames.
----@param fillDirection trbFillDirection?
----@return number xOffset
----@return number yOffset
-function TRB.Classes.OverlaySlot:GetFillEdgeAnchorOffsets(fillDirection)
-	local parent = self.parentNode
-	local border = parent and parent.border or 0
-	if border == 0 then
-		return 0, 0
-	end
-
-	local fillRatio = self:GetParentFillRatio()
-	if fillRatio == nil then
-		return 0, 0
-	end
-
-	fillDirection = fillDirection or parent.fillDirection or "leftRight"
-	if fillDirection == "rightLeft" then
-		return border * ((2 * fillRatio) - 1), 0
-	elseif fillDirection == "bottomTop" then
-		return 0, border * (1 - (2 * fillRatio))
-	elseif fillDirection == "topBottom" then
-		return 0, border * ((2 * fillRatio) - 1)
-	end
-
-	return border * (1 - (2 * fillRatio)), 0
-end
-
 -- ============================================================================
 -- Generic Overlay (full-bar fill from left)
 -- ============================================================================
@@ -437,16 +408,16 @@ function TRB.Classes.OverlaySlot:ReanchorAppendedOverlay(force)
 		self.appendedOverlayFrame:SetRotatesTexture(isVertical)
 
 		if fillRatio ~= nil and fillRatio <= 0 then
-			-- Empty fill: anchor the trailing edge to the bar's inner fill-start edge.
+			-- Empty fill: anchor to the bar's own start, as the client can round the fill's edge half a unit past it.
 			self.appendedOverlayFrame:ClearAllPoints()
 			if fillDirection == "rightLeft" then
-				self.appendedOverlayFrame:SetPoint("RIGHT", parent.frame, "RIGHT", -parent.border, 0)
+				self.appendedOverlayFrame:SetPoint("RIGHT", parent.frame, "RIGHT", 0, 0)
 			elseif fillDirection == "bottomTop" then
-				self.appendedOverlayFrame:SetPoint("BOTTOM", parent.frame, "BOTTOM", 0, parent.border)
+				self.appendedOverlayFrame:SetPoint("BOTTOM", parent.frame, "BOTTOM", 0, 0)
 			elseif fillDirection == "topBottom" then
-				self.appendedOverlayFrame:SetPoint("TOP", parent.frame, "TOP", 0, -parent.border)
+				self.appendedOverlayFrame:SetPoint("TOP", parent.frame, "TOP", 0, 0)
 			else -- leftRight
-				self.appendedOverlayFrame:SetPoint("LEFT", parent.frame, "LEFT", parent.border, 0)
+				self.appendedOverlayFrame:SetPoint("LEFT", parent.frame, "LEFT", 0, 0)
 			end
 		elseif fillTexture then
 			self.appendedOverlayFrame:ClearAllPoints()
@@ -466,12 +437,11 @@ function TRB.Classes.OverlaySlot:ReanchorAppendedOverlay(force)
 		-- overlay sits inside the side borders -- unless fullHeight, which extends it through them.
 		local crossInset = self.fullHeight and 0 or (2 * parent.border)
 		if isVertical then
-			self.appendedOverlayFrame:SetHeight(math.max(1, parent.height))
 			self.appendedOverlayFrame:SetWidth(math.max(1, parent.width - crossInset))
 		else
-			self.appendedOverlayFrame:SetWidth(math.max(1, parent.width))
 			self.appendedOverlayFrame:SetHeight(math.max(1, parent.height - crossInset))
 		end
+		self:SetAppendedOverlayWidth(isVertical and parent.height or parent.width)
 	end
 end
 
@@ -603,6 +573,10 @@ end
 ---@param size number # The desired fill-axis dimension in pixels
 function TRB.Classes.OverlaySlot:SetAppendedOverlayWidth(size)
 	if not self.appendedOverlayFrame then return end
+	if not self._apEmpty then
+		-- Whole units, as the client rounds both bars' empty parts to them, or a gain that fills the bar can end short of it.
+		size = math.ceil(size - 0.01)
+	end
 	local isVertical = TRB.Functions.Bar:IsVerticalFill(self.parentNode.fillDirection)
 	if isVertical then
 		self.appendedOverlayFrame:SetHeight(math.max(1, size))
@@ -714,24 +688,19 @@ function TRB.Classes.OverlaySlot:ReanchorInsetOverlay(force)
 
 	-- Skip redundant re-anchoring when no geometry-relevant input has changed. The inset
 	-- overlay tracks the fill texture's leading edge automatically once anchored, so only
-	-- re-anchor when the geometry, fill texture object, or the fill-edge border-correction
-	-- offset (which depends on the fill ratio) actually changes. Re-anchoring every frame
-	-- against a live, interpolating fill texture causes visible flicker.
+	-- re-anchor when the geometry or the fill texture object actually changes. Re-anchoring
+	-- every frame against a live, interpolating fill texture causes visible flicker.
 	local fillTexture = parent.frame:GetStatusBarTexture()
-	local fillEdgeXOffset, fillEdgeYOffset = self:GetFillEdgeAnchorOffsets(fillDirection)
-	local edgeX = math.floor((fillEdgeXOffset or 0) + 0.5)
-	local edgeY = math.floor((fillEdgeYOffset or 0) + 0.5)
 	local border, width, height, fullHeight = parent.border, parent.width, parent.height, self.fullHeight
 	if force ~= true and self.insetOverlayReady and self._insetAnchored
 		and self._inBorder == border and self._inWidth == width and self._inHeight == height
 		and self._inDirection == fillDirection and self._inFullHeight == fullHeight
-		and self._inTexture == fillTexture and self._inEdgeX == edgeX and self._inEdgeY == edgeY then
+		and self._inTexture == fillTexture then
 		return
 	end
 	self._insetAnchored = true
 	self._inBorder, self._inWidth, self._inHeight = border, width, height
 	self._inDirection, self._inFullHeight, self._inTexture = fillDirection, fullHeight, fillTexture
-	self._inEdgeX, self._inEdgeY = edgeX, edgeY
 
 	-- The clip trims to the inner bar on both axes (cross axis only without fullHeight).
 	self.insetClipFrame:ClearAllPoints()
@@ -754,16 +723,16 @@ function TRB.Classes.OverlaySlot:ReanchorInsetOverlay(force)
 			-- below is honored and the overlay is centered on the cross axis.
 			if fillDirection == "rightLeft" then
 				-- Primary fills right→left, inset eats from LEFT edge of fill
-				self.insetOverlayFrame:SetPoint("LEFT", fillTexture, "LEFT", fillEdgeXOffset, fillEdgeYOffset)
+				self.insetOverlayFrame:SetPoint("LEFT", fillTexture, "LEFT", 0, 0)
 			elseif fillDirection == "bottomTop" then
 				-- Primary fills bottom→top, inset eats from TOP edge of fill
-				self.insetOverlayFrame:SetPoint("TOP", fillTexture, "TOP", fillEdgeXOffset, fillEdgeYOffset)
+				self.insetOverlayFrame:SetPoint("TOP", fillTexture, "TOP", 0, 0)
 			elseif fillDirection == "topBottom" then
 				-- Primary fills top→bottom, inset eats from BOTTOM edge of fill
-				self.insetOverlayFrame:SetPoint("BOTTOM", fillTexture, "BOTTOM", fillEdgeXOffset, fillEdgeYOffset)
+				self.insetOverlayFrame:SetPoint("BOTTOM", fillTexture, "BOTTOM", 0, 0)
 			else -- leftRight
 				-- Primary fills left→right, inset eats from RIGHT edge of fill
-				self.insetOverlayFrame:SetPoint("RIGHT", fillTexture, "RIGHT", fillEdgeXOffset, fillEdgeYOffset)
+				self.insetOverlayFrame:SetPoint("RIGHT", fillTexture, "RIGHT", 0, 0)
 			end
 
 			-- Fill axis = FULL bar dimension (the primary StatusBar fill spans the whole frame, with the
@@ -819,15 +788,14 @@ function TRB.Classes.OverlaySlot:CreateInsetOverlay()
 	-- so the explicit size set below is honored and the overlay is centered on the cross axis.
 	local fillTexture = parent.frame:GetStatusBarTexture()
 	if fillTexture then
-		local fillEdgeXOffset, fillEdgeYOffset = self:GetFillEdgeAnchorOffsets(fillDirection)
 		if fillDirection == "rightLeft" then
-			overlayBar:SetPoint("LEFT", fillTexture, "LEFT", fillEdgeXOffset, fillEdgeYOffset)
+			overlayBar:SetPoint("LEFT", fillTexture, "LEFT", 0, 0)
 		elseif fillDirection == "bottomTop" then
-			overlayBar:SetPoint("TOP", fillTexture, "TOP", fillEdgeXOffset, fillEdgeYOffset)
+			overlayBar:SetPoint("TOP", fillTexture, "TOP", 0, 0)
 		elseif fillDirection == "topBottom" then
-			overlayBar:SetPoint("BOTTOM", fillTexture, "BOTTOM", fillEdgeXOffset, fillEdgeYOffset)
+			overlayBar:SetPoint("BOTTOM", fillTexture, "BOTTOM", 0, 0)
 		else -- leftRight
-			overlayBar:SetPoint("RIGHT", fillTexture, "RIGHT", fillEdgeXOffset, fillEdgeYOffset)
+			overlayBar:SetPoint("RIGHT", fillTexture, "RIGHT", 0, 0)
 		end
 	end
 
@@ -1068,6 +1036,7 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 	local orientation = Bar:GetOrientationFromFillDirection(fillDirection)
 	local reverseFill = Bar:GetReverseFillFromFillDirection(fillDirection)
 	local activeCount = self.rangeActiveCount or #self.rangeOverlayFrames
+	local bounds = self.rangeBoundsClipFrame
 	for index = RANGE_BASELINE_INDEX, #self.rangeOverlayFrames do
 		local gate = self.rangeOverlayFrames[index]
 		gate:SetOrientation(orientation)
@@ -1078,10 +1047,14 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 
 		local probe = self.rangeProbeFrames[index]
 		if probe ~= nil then
+			-- The client rounds a bar's empty part to a whole unit, so an empty probe starts one early to end under the border.
+			-- With no border, the first has to end where the bar's own empty fill does, or an empty bar shows a strip of the baseline.
+			local outset = (parent.border > 0 or index > 1) and 1 or 0
 			probe:SetOrientation(orientation)
 			probe:SetReverseFill(reverseFill)
 			probe:ClearAllPoints()
-			probe:SetAllPoints(self.rangeBoundsClipFrame)
+			probe:SetPoint("TOPLEFT", bounds, "TOPLEFT", fillDirection == "leftRight" and -outset or 0, fillDirection == "topBottom" and outset or 0)
+			probe:SetPoint("BOTTOMRIGHT", bounds, "BOTTOMRIGHT", fillDirection == "rightLeft" and outset or 0, fillDirection == "bottomTop" and -outset or 0)
 		end
 
 		-- A shutter spans what the next range's probe does NOT cover, so only the highest open gate
@@ -1089,7 +1062,6 @@ function TRB.Classes.OverlaySlot:ReanchorRangeOverlays(force)
 		local shutter = self.rangeShutterFrames[index]
 		local higher = index + 1 <= activeCount and self.rangeProbeFrames[index + 1] or nil
 		local higherFill = higher and higher:GetStatusBarTexture() or nil
-		local bounds = self.rangeBoundsClipFrame
 		shutter:ClearAllPoints()
 		if higherFill == nil then
 			shutter:SetAllPoints(bounds)
@@ -1281,7 +1253,7 @@ function TRB.Classes.OverlaySlot:SetRangeOverlayTexture(index, texture)
 	if fillTexture then
 		fillTexture:SetDrawLayer("ARTWORK", 0)
 	end
-	-- This texture is what the range below anchors its shutter to, so a swap invalidates that anchor.
+	-- Places new gates in this same draw; CreateRangeOverlays alone would leave them off-screen until the next frame.
 	self:ReanchorRangeOverlays(true)
 end
 
@@ -1514,6 +1486,18 @@ function TRB.Classes.OverlaySlot:ReanchorEndCap()
 	-- would otherwise land on the border and read as a taller cap.
 	clip:ClearAllPoints()
 	local clipLX, clipTY, clipRX, clipBY = self:GetAnchorInsets(fillDirection)
+	-- The edge of an empty fill, which the cap hangs on, sits up to half a unit into the bar. Without a border that would show.
+	local size = isVertical and parent.height or parent.width
+	local emptyEdge = math.max(size - math.floor(size + 0.499), parent.border)
+	if fillDirection == "rightLeft" then
+		clipRX = -emptyEdge
+	elseif fillDirection == "bottomTop" then
+		clipBY = emptyEdge
+	elseif fillDirection == "topBottom" then
+		clipTY = -emptyEdge
+	else
+		clipLX = emptyEdge
+	end
 	clip:SetPoint("TOPLEFT", parent.frame, "TOPLEFT", clipLX, clipTY)
 	clip:SetPoint("BOTTOMRIGHT", parent.frame, "BOTTOMRIGHT", clipRX, clipBY)
 	self.endCapReady = true
@@ -1527,7 +1511,7 @@ function TRB.Classes.OverlaySlot:ReanchorEndCap()
 
 	-- The cross axis stays inside the side borders unless fullHeight extends the bands through them.
 	local crossInset = self.fullHeight and 0 or (2 * parent.border)
-	local capWidth = math.max(1, self.endCapWidth or 1)
+	local capWidth = TRB.Functions.Bar:RoundToPixels(math.max(1, self.endCapWidth or 1))
 	local crossSize = math.max(1, (isVertical and parent.width or parent.height) - crossInset)
 	if isVertical then
 		band:SetSize(crossSize, capWidth)
@@ -1537,9 +1521,10 @@ function TRB.Classes.OverlaySlot:ReanchorEndCap()
 		pinnedBand:SetSize(capWidth, crossSize)
 	end
 
-	-- edgeNudge closes the seam fractional-scale rounding leaves between the fill edge and the band.
+	-- edgeNudge closes the seam fractional-scale rounding leaves between the fill edge and the band. An empty fill's edge
+	-- sits up to half a unit into the bar, and with the nudge it must stay under the border, so a thin one or none has less.
 	-- The pinned clip ends at the riding band's trailing edge, so the two bands never overlap.
-	local edgeNudge = 0.5
+	local edgeNudge = math.max(0, math.min(0.5, parent.border - 0.5))
 	band:ClearAllPoints()
 	pinnedClip:ClearAllPoints()
 	pinnedBand:ClearAllPoints()

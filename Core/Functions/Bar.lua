@@ -195,6 +195,321 @@ local function GetComboPointNodeWidth(settings)
 	return 0
 end
 
+-- Screen pixels per UI unit: nil until a size or a layout pass first needs it, and read again by every layout pass.
+---@type number?
+local pixelsPerUnit = nil
+-- Rounded sizes by configured size, kept while the scale holds.
+---@type table<number|string, number>
+local roundedSizes = {}
+
+---@return number
+local function ReadPixelsPerUnit()
+	local _, screenHeight = GetPhysicalScreenSize()
+	-- It reads 0 while the display mode changes.
+	if screenHeight == 0 then
+		return pixelsPerUnit or 1
+	end
+	return screenHeight / 768 * UIParent:GetEffectiveScale()
+end
+
+---Rounds a width, height, border, line, gap, or offset to whole screen pixels. The client rounds each edge on its own, so
+---any other size comes out a pixel larger in some places than in others.
+---@param size number|string|nil # Configured size in UI units; anything but 0 is always at least one pixel
+---@return number # In UI units
+function TRB.Functions.Bar:RoundToPixels(size)
+	size = size or 0
+	local rounded = roundedSizes[size]
+	if rounded == nil then
+		pixelsPerUnit = pixelsPerUnit or ReadPixelsPerUnit()
+		local units = tonumber(size) or 0
+		rounded = math.max(math.floor(math.abs(units) * pixelsPerUnit + 0.5), 1) / pixelsPerUnit
+		if units == 0 then
+			rounded = 0
+		elseif units < 0 then
+			rounded = -rounded
+		end
+		roundedSizes[size] = rounded
+	end
+	return rounded
+end
+
+---Returns the border of a bar, or of its icon, as it is drawn. On a bar barely higher than its two borders, rounding them
+---up would leave no pixel for the fill, so there they are one pixel thinner.
+---@param border number|string # Configured size
+---@param width number # As drawn
+---@param height number
+---@return number # In UI units
+function TRB.Functions.Bar:GetDrawnBorder(border, width, height)
+	local drawnBorder = self:RoundToPixels(border)
+	local pixel = 1 / (pixelsPerUnit or 1)
+	local room = math.min(width, height)
+	-- To a hundredth of a pixel, as a scale is rarely exact, and neither is a size read from a frame.
+	local isFillHidden = room - 2 * drawnBorder < 0.99 * pixel
+	if isFillHidden and drawnBorder > 1.01 * pixel and room > 2 * (tonumber(border) or 0) + 0.01 * pixel then
+		drawnBorder = drawnBorder - pixel
+	end
+	return drawnBorder
+end
+
+---Returns the space between two bars or segments as it is drawn. An overlap is a shared border, so it is as thin as theirs.
+---@param spacing number # Configured size; negative to overlap
+---@param width number # Of the smaller one
+---@param height number
+---@return number # In UI units
+function TRB.Functions.Bar:GetDrawnSpacing(spacing, width, height)
+	if spacing < 0 then
+		return -self:GetDrawnBorder(-spacing, width, height)
+	end
+	return self:RoundToPixels(spacing)
+end
+
+---Returns how the segments of a row are drawn. With a size of their own they are whole pixels, so they all look the same.
+---Where they share the length of the row, they take what rounding the space between them changes, so the row stays as long.
+---@param length number? # Of the whole row, as drawn, if they share it
+---@param size number? # Configured size of a full segment, if they don't
+---@param spacing number # Configured size; negative to overlap
+---@param gaps integer
+---@param units number # How many full segments long the row is without its gaps
+---@param cross number # The segments' size across the row, as drawn
+---@param border number? # Configured size
+---@return number drawnSpacing # In UI units
+---@return number extent # Of a full segment
+---@return number? sharedBorder # The border that they overlap by, as drawn, if they share one
+function TRB.Functions.Bar:GetDrawnSegments(length, size, spacing, gaps, units, cross, border)
+	local extent = length ~= nil and (length - gaps * self:RoundToPixels(spacing)) / units or self:RoundToPixels(size)
+	local drawnSpacing = self:GetDrawnSpacing(spacing, extent, cross)
+	if length ~= nil then
+		extent = (length - gaps * drawnSpacing) / units
+	end
+	local isShared = spacing < 0 and spacing == -(border or 0)
+	return drawnSpacing, extent, isShared and -drawnSpacing or nil
+end
+
+---@param size number
+---@return number size # As configured
+---@return number drawnSize # In whole screen pixels
+local function GetSizes(size)
+	return size, TRB.Functions.Bar:RoundToPixels(size)
+end
+
+---@type (fun())[]
+local scaleListeners = {}
+
+---Calls `listener()` after every change of the UI scale, for whatever RoundToPixels sizes outside the bars.
+---@param listener fun()
+function TRB.Functions.Bar:AddScaleListener(listener)
+	scaleListeners[#scaleListeners + 1] = listener
+end
+
+---Draws a frame's changed `backdropInfo` and keeps its colors, which ApplyBackdrop paints white.
+---@param frame BackdropTemplate
+function TRB.Functions.Bar:ReapplyBackdrop(frame)
+	local borderR, borderG, borderB, borderA = frame:GetBackdropBorderColor()
+	local backgroundR, backgroundG, backgroundB, backgroundA = frame:GetBackdropColor()
+	frame:ApplyBackdrop()
+	frame:SetBackdropBorderColor(borderR, borderG, borderB, borderA)
+	frame:SetBackdropColor(backgroundR, backgroundG, backgroundB, backgroundA)
+end
+
+---Reads the scale again. After a change, every rounded size is stale, and so are the lines and icons drawn with them.
+local function RefreshPixelsPerUnit()
+	local current = ReadPixelsPerUnit()
+	if current == pixelsPerUnit then
+		return
+	end
+	if pixelsPerUnit ~= nil then
+		-- Next frame, as a layout pass can be part of building the bars.
+		C_Timer.After(0, function()
+			TRB.Functions.Threshold:RedrawThresholdLines()
+			for _, listener in ipairs(scaleListeners) do
+				listener()
+			end
+		end)
+	end
+	pixelsPerUnit = current
+	wipe(roundedSizes)
+end
+
+---Lays the displayed bars out again if the scale they were drawn at changed. In combat that waits for its end.
+local function ApplyScaleChange()
+	if pixelsPerUnit ~= nil and pixelsPerUnit ~= ReadPixelsPerUnit() and not InCombatLockdown() then
+		-- Not left to the layout pass, which stops early for a specialization without bars.
+		RefreshPixelsPerUnit()
+		TRB.Functions.Bar:ApplyBarGroupsLayout(TRB.Functions.Class:GetActiveDisplaySettings(), TRB.Frames.barGroups)
+	end
+end
+
+local function CheckScale()
+	-- Next frame, as one change can fire both scale events; the second check then finds nothing new.
+	C_Timer.After(0, ApplyScaleChange)
+end
+
+local scaleFrame = CreateFrame("Frame")
+scaleFrame:RegisterEvent("UI_SCALE_CHANGED")
+scaleFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+scaleFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+scaleFrame:SetScript("OnEvent", CheckScale)
+-- An addon that sets the scale itself fires neither event.
+hooksecurefunc(UIParent, "SetScale", CheckScale)
+
+-- In UI units: an edge exactly between two pixels rounds either way, which pulls a bar's fill, border, and lines apart.
+local ROOT_SHIFT = 0.006
+
+---Anchors a stack's root bar inside its wrapper, or the options window on the screen. Everything hung on it follows.
+---@param containerFrame Frame
+---@param point FramePoint # Used on both frames
+---@param wrapperFrame Frame
+---@param xOffset number?
+---@param yOffset number?
+function TRB.Functions.Bar:AnchorRootContainer(containerFrame, point, wrapperFrame, xOffset, yOffset)
+	containerFrame:SetPoint(point, wrapperFrame, point, (xOffset or 0) + ROOT_SHIFT, (yOffset or 0) + ROOT_SHIFT)
+end
+
+-- In UI units: an offset this long clears other bars instead of leaving a gap, so it keeps its length.
+local LONG_OFFSET = 10
+
+---@param point string?
+---@param isVertical boolean
+---@return integer # 1 at the top or right edge of a bar, -1 at the bottom or left one, 0 between them
+local function GetPointSide(point, isVertical)
+	point = point or "CENTER"
+	if string.find(point, isVertical and "TOP" or "RIGHT", 1, true) then
+		return 1
+	elseif string.find(point, isVertical and "BOTTOM" or "LEFT", 1, true) then
+		return -1
+	end
+	return 0
+end
+
+---How high or wide a bar is laid out.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barKey string
+---@param isVertical boolean
+---@return number length # As configured
+---@return number drawnLength
+local function GetLength(settings, barKey, isVertical)
+	if isVertical then
+		return TRB.Functions.Bar:ResolveBarHeight(settings, barKey)
+	end
+	return TRB.Functions.Bar:ResolveBarWidth(settings, barKey)
+end
+
+---A bar that hangs outside one edge of its anchor, by its configured distance from that edge.
+---@class TRB.Classes.StackedBar
+---@field public start number
+---@field public length number # Away from the edge
+---@field public drawnLength number
+---@field public border number
+---@field public low number # The two ends of the part of the edge that it covers
+---@field public high number
+
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barKey string
+---@param anchor TRB.Classes.Settings.BarAnchor
+---@param isVertical boolean
+---@param edge TRB.Classes.StackedBar # The anchor itself, which covers all of its edge
+---@return TRB.Classes.StackedBar
+local function GetStackedBar(settings, barKey, anchor, isVertical, edge)
+	local barSettings, across = TRB.Functions.Bar:GetBarSettings(settings, barKey), GetLength(settings, barKey, not isVertical)
+	local length, drawnLength = GetLength(settings, barKey, isVertical)
+	local low = (GetPointSide(anchor.anchorPoint, not isVertical) + 1) / 2 * edge.high - (GetPointSide(anchor.attachPoint, not isVertical) + 1) / 2 * across
+		+ (tonumber(anchor[isVertical and "xOffset" or "yOffset"]) or 0)
+	return {
+		start = GetPointSide(anchor.anchorPoint, isVertical) * (tonumber(anchor[isVertical and "yOffset" or "xOffset"]) or 0),
+		length = length,
+		drawnLength = drawnLength,
+		border = tonumber(barSettings and barSettings.border) or 0,
+		low = low,
+		high = low + across,
+	}
+end
+
+---How far a gap is from touching a bar or sharing its border, whichever is nearer.
+---@param gap number # Negative to overlap
+---@param border number
+---@return number
+local function GetMiss(gap, border)
+	return math.min(math.abs(gap), math.abs(gap + border))
+end
+
+---How far from the edge of its anchor a stacked bar is drawn.
+---@param bar TRB.Classes.StackedBar
+---@param stack TRB.Classes.StackedBar[] # The other bars outside that edge
+---@param edge TRB.Classes.StackedBar # The anchor itself
+---@return number
+local function GetDrawnStart(bar, stack, edge)
+	-- The gap is the one from the edge it was most likely placed by: the anchor's, or the far one of a bar that starts nearer.
+	local before, gap, miss = edge, bar.start, GetMiss(bar.start, edge.border)
+	for _, other in ipairs(stack) do
+		-- In hundredths, as a difference of fractions is rarely exactly 0.
+		local otherGap = math.floor((bar.start - other.start - other.length) * 100 + 0.5) / 100
+		local otherMiss = GetMiss(otherGap, other.border)
+		if other.start < bar.start and (otherMiss < miss or otherMiss == miss and other.start > before.start)
+			-- Not one that stands beside this one, in a column of its own.
+			and math.min(bar.high, other.high) - math.max(bar.low, other.low) > math.min(bar.high - bar.low, other.high - other.low) / 2 then
+			before, gap, miss = other, otherGap, otherMiss
+		end
+	end
+
+	if math.abs(gap) < LONG_OFFSET then
+		local thinner = math.min(bar.drawnLength, before.drawnLength)
+		gap = TRB.Functions.Bar:GetDrawnSpacing(gap, thinner, thinner)
+	end
+	if before == edge then
+		return gap
+	end
+	return GetDrawnStart(before, stack, edge) + before.drawnLength + gap
+end
+
+---One of the two offsets GetDrawnOffsets returns.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barKey string
+---@param anchor TRB.Classes.Settings.BarAnchor
+---@param isVertical boolean
+---@return number
+local function GetDrawnOffset(settings, barKey, anchor, isVertical)
+	local Bar = TRB.Functions.Bar
+	local offsetKey = isVertical and "yOffset" or "xOffset"
+	local offset = tonumber(anchor[offsetKey]) or 0
+	local side, attachSide = GetPointSide(anchor.anchorPoint, isVertical), GetPointSide(anchor.attachPoint, isVertical)
+	if offset == 0 or side == 0 or attachSide == 0 or anchor.barKey == nil then
+		return offset
+	elseif side == attachSide then
+		return math.abs(offset) < LONG_OFFSET and Bar:RoundToPixels(offset) or offset
+	end
+
+	local anchorSettings, stack = Bar:GetBarSettings(settings, anchor.barKey), {}
+	local anchorLength, drawnAnchorLength = GetLength(settings, anchor.barKey, isVertical)
+	local edge = {
+		start = 0,
+		length = anchorLength,
+		drawnLength = drawnAnchorLength,
+		border = tonumber(anchorSettings and anchorSettings.border) or 0,
+		low = 0,
+		high = GetLength(settings, anchor.barKey, not isVertical),
+	}
+	for _, otherKey in ipairs(Bar:GetAllBarKeys(TRB.Frames.barGroups)) do
+		local other = Bar:GetBarAnchor(settings, otherKey)
+		-- Only bars that start nearer to the anchor, so no two are measured from each other.
+		if other ~= nil and other.barKey == anchor.barKey and side * (offset - (tonumber(other[offsetKey]) or 0)) > 0 and not Bar:IsBarNeverShow(settings, otherKey)
+			and GetPointSide(other.anchorPoint, isVertical) == side and GetPointSide(other.attachPoint, isVertical) == attachSide then
+			stack[#stack + 1] = GetStackedBar(settings, otherKey, other, isVertical, edge)
+		end
+	end
+	return side * GetDrawnStart(GetStackedBar(settings, barKey, anchor, isVertical, edge), stack, edge)
+end
+
+---Returns how far from its anchor point a bar is drawn. A gap or a shared border is whole pixels, also between bars that
+---are stacked on one anchor by offsets that add up. An offset from a bar's middle leaves no gap and stays as configured.
+---@param settings TRB.Classes.Settings.SpecializationSettingsBase
+---@param barKey string
+---@param anchor TRB.Classes.Settings.BarAnchor
+---@return number xOffset
+---@return number yOffset
+local function GetDrawnOffsets(settings, barKey, anchor)
+	return GetDrawnOffset(settings, barKey, anchor, false), GetDrawnOffset(settings, barKey, anchor, true)
+end
+
 ---Returns the effective spacing for a bar group, accounting for collapseBorderWidth.
 ---When collapseBorderWidth is enabled, adjacent node borders overlap by using negative
 ---spacing equal to the border width, producing pixel-perfect single-width borders.
@@ -231,6 +546,25 @@ function TRB.Functions.Bar:IsVerticalFill(fillDirection)
 	return fillDirection == "bottomTop" or fillDirection == "topBottom"
 end
 
+---Returns how long a row is whose segments have a size of their own.
+---@param barGroup TRB.Classes.BarGroup?
+---@param nodeCount integer
+---@param size number # Configured size of a full segment
+---@param drawnCross number # Across the row
+---@param spacing number
+---@param border number?
+---@return number length # As configured
+---@return number drawnLength
+local function GetRowLength(barGroup, nodeCount, size, drawnCross, spacing, border)
+	local Bar = TRB.Functions.Bar
+	if barGroup ~= nil and barGroup.nodeCount == nodeCount then
+		local _, _, drawnLength = barGroup:GetDrawnNodes(nil, size, spacing, drawnCross, border)
+		return size * barGroup:GetExtentUnits() + spacing * (nodeCount - 1), drawnLength
+	end
+	local drawnSize = Bar:RoundToPixels(size)
+	return size * nodeCount + spacing * (nodeCount - 1), drawnSize * nodeCount + Bar:GetDrawnSpacing(spacing, drawnSize, drawnCross) * (nodeCount - 1)
+end
+
 ---Calculates the total rendered width of a multi-node bar group (e.g., combo points).
 ---For horizontal-growth multi-node bars, `barSettings.width` is per-node width:
 ---  totalWidth = nodeCount * nodeWidth + (nodeCount - 1) * spacing
@@ -238,10 +572,17 @@ end
 ---@param barKey string # The bar key (e.g., "secondary")
 ---@param barSettings table? # The bar's settings (e.g., settings.comboPoints)
 ---@param barGroup TRB.Classes.BarGroup? # The bar group (for nodeCount)
----@return number # Total rendered width, or 0 if not applicable
-function TRB.Functions.Bar:GetMultiNodeBarTotalWidth(barKey, barSettings, barGroup)
+---@param drawnHeight number? # Where it matches another bar's or a client frame's
+---@return number totalWidth # As configured, or 0 if not applicable
+---@return number drawnWidth # In whole screen pixels
+function TRB.Functions.Bar:GetMultiNodeBarTotalWidth(barKey, barSettings, barGroup, drawnHeight)
 	if not barSettings then
-		return 0
+		return 0, 0
+	end
+
+	if TRB.Classes.BarTypeRegistry:IsTotemBar(barKey) then
+		-- Its own size is its whole row's, not one segment's.
+		return GetSizes(barSettings.width or 0)
 	end
 
 	-- Determine if this bar is multi-node
@@ -263,13 +604,13 @@ function TRB.Functions.Bar:GetMultiNodeBarTotalWidth(barKey, barSettings, barGro
 	end
 
 	if not isMultiNode then
-		return barSettings.width or 0
+		return GetSizes(barSettings.width or 0)
 	end
 
 	-- For vertical growth, the width is just the per-node width (cross axis)
 	local growthDirection = barSettings.growthDirection
 	if growthDirection == "topBottom" or growthDirection == "bottomTop" then
-		return barSettings.width or barSettings.height or 0
+		return GetSizes(barSettings.width or barSettings.height or 0)
 	end
 
 	-- Resolve actual node count from the bar group if available
@@ -279,10 +620,8 @@ function TRB.Functions.Bar:GetMultiNodeBarTotalWidth(barKey, barSettings, barGro
 	elseif barGroup and barGroup.nodeCount and barGroup.nodeCount > 0 then
 		nodeCount = barGroup.nodeCount
 	end
-	local nodeWidth = barSettings.width or 10
-	local nodeSpacing = self:GetEffectiveSpacing(barSettings)
-	local extentUnits = barGroup ~= nil and barGroup.nodeCount == nodeCount and barGroup:GetExtentUnits() or nodeCount
-	return (nodeWidth * extentUnits) + (nodeSpacing * (nodeCount - 1))
+	drawnHeight = drawnHeight or self:RoundToPixels(barSettings.height)
+	return GetRowLength(barGroup, nodeCount, barSettings.width or 10, drawnHeight, self:GetEffectiveSpacing(barSettings), barSettings.border)
 end
 
 ---Calculates the total rendered height of a multi-node bar group.
@@ -291,10 +630,23 @@ end
 ---@param barKey string # The bar key (e.g., "secondary")
 ---@param barSettings table? # The bar's settings (e.g., settings.comboPoints)
 ---@param barGroup TRB.Classes.BarGroup? # The bar group (for nodeCount)
----@return number # Total rendered height, or 0 if not applicable
-function TRB.Functions.Bar:GetMultiNodeBarTotalHeight(barKey, barSettings, barGroup)
+---@param drawnWidth number? # Where it matches another bar's or a client frame's
+---@return number totalHeight # As configured, or 0 if not applicable
+---@return number drawnHeight # In whole screen pixels
+function TRB.Functions.Bar:GetMultiNodeBarTotalHeight(barKey, barSettings, barGroup, drawnWidth)
 	if not barSettings then
-		return 0
+		return 0, 0
+	end
+
+	if TRB.Classes.BarTypeRegistry:IsTotemBar(barKey) then
+		local height = barSettings.height or 0
+		local isWidthMatched = drawnWidth ~= nil or self:GetMatchWidth(barSettings)
+		if not self:IsVerticalFill(barSettings.growthDirection) or not isWidthMatched or self:GetMatchHeight(barSettings) then
+			return GetSizes(height)
+		end
+		-- An upright one that matches only a width is that high for each of its slots, shown or not.
+		drawnWidth = drawnWidth or self:RoundToPixels(barSettings.width)
+		return GetRowLength(nil, TRB.Functions.Totems:GetSlotCount(), height, drawnWidth, self:GetEffectiveSpacing(barSettings), barSettings.border)
 	end
 
 	-- Determine if this bar is multi-node
@@ -315,13 +667,13 @@ function TRB.Functions.Bar:GetMultiNodeBarTotalHeight(barKey, barSettings, barGr
 	end
 
 	if not isMultiNode then
-		return barSettings.height or 0
+		return GetSizes(barSettings.height or 0)
 	end
 
 	-- For horizontal growth, the height is just the per-node height (cross axis)
 	local growthDirection = barSettings.growthDirection
 	if growthDirection ~= "topBottom" and growthDirection ~= "bottomTop" then
-		return barSettings.height or 0
+		return GetSizes(barSettings.height or 0)
 	end
 
 	-- Vertical growth: totalHeight = nodeCount * nodeHeight + spacing
@@ -331,10 +683,8 @@ function TRB.Functions.Bar:GetMultiNodeBarTotalHeight(barKey, barSettings, barGr
 	elseif barGroup and barGroup.nodeCount and barGroup.nodeCount > 0 then
 		nodeCount = barGroup.nodeCount
 	end
-	local nodeHeight = barSettings.height or 10
-	local nodeSpacing = self:GetEffectiveSpacing(barSettings)
-	local extentUnits = barGroup ~= nil and barGroup.nodeCount == nodeCount and barGroup:GetExtentUnits() or nodeCount
-	return (nodeHeight * extentUnits) + (nodeSpacing * (nodeCount - 1))
+	drawnWidth = drawnWidth or self:RoundToPixels(barSettings.width)
+	return GetRowLength(barGroup, nodeCount, barSettings.height or 10, drawnWidth, self:GetEffectiveSpacing(barSettings), barSettings.border)
 end
 
 ---Computes the absolute min/max values for the bar
@@ -986,6 +1336,8 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		return
 	end
 
+	RefreshPixelsPerUnit()
+
 	-- Some setup paths (EventRegistration re-enable, load-screen races) lay out without ever passing
 	-- through ConstructBarGroups; guarantee the castbar group exists before the forest is built.
 	EnsureCastbarBarGroup(barGroups)
@@ -1034,20 +1386,6 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 		local wrapper = TRB.Functions.EditMode:GetOrCreateWrapperFrame(rootBarKey)
 		local rootWidthMatch = TRB.Functions.EditMode:IsWidthMatchingEnabled(nil, rootBarKey)
 		local rootHeightMatch = TRB.Functions.EditMode:IsHeightMatchingEnabled(nil, rootBarKey)
-		local rootEffWidth
-		if rootBarKey == "primary" then
-			rootEffWidth = settings.bar.width
-		else
-			local rootBarSettings = self:GetBarSettings(layoutSettings, rootBarKey)
-			-- For multi-node bars (e.g., secondary/combo points), barSettings.width is
-			-- per-node width. The total rendered width is nodeCount * nodeWidth + spacing.
-			-- Without this, the root effective width would be just one node's width.
-			local rootGroup = barGroups[rootBarKey]
-			rootEffWidth = self:GetMultiNodeBarTotalWidth(rootBarKey, rootBarSettings, rootGroup)
-			if rootEffWidth == 0 then
-				rootEffWidth = (rootBarSettings and rootBarSettings.width) or settings.bar.width
-			end
-		end
 
 		-- Resolve anchor frame settings
 		local anchorFrameKey = TRB.Functions.EditMode:GetAnchorFrameKey(nil, rootBarKey)
@@ -1057,35 +1395,51 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 			and anchorFrameKey ~= "none"
 			and anchorFrame ~= nil
 
-		if rootWidthMatch and useAnchorFrame then
-			local targetWidth = TRB.Functions.EditMode:GetAnchorFrameWidth(anchorFrameKey, customFrameName)
-			if targetWidth then rootEffWidth = targetWidth end
+		-- Not rounded, as the bar's ends would then miss that frame's. Read first, as a row's length also goes by its other side.
+		local targetWidth = rootWidthMatch and useAnchorFrame and TRB.Functions.EditMode:GetAnchorFrameWidth(anchorFrameKey, customFrameName) or nil
+		local targetHeight = rootHeightMatch and useAnchorFrame and TRB.Functions.EditMode:GetAnchorFrameHeight(anchorFrameKey, customFrameName) or nil
+
+		-- As configured and as drawn
+		local rootWidth, rootEffWidth
+		if rootBarKey == "primary" then
+			rootWidth, rootEffWidth = GetSizes(settings.bar.width)
+		else
+			local rootBarSettings = self:GetBarSettings(layoutSettings, rootBarKey)
+			-- For multi-node bars (e.g., secondary/combo points), barSettings.width is
+			-- per-node width. The total rendered width is nodeCount * nodeWidth + spacing.
+			-- Without this, the root effective width would be just one node's width.
+			local rootGroup = barGroups[rootBarKey]
+			rootWidth, rootEffWidth = self:GetMultiNodeBarTotalWidth(rootBarKey, rootBarSettings, rootGroup, targetHeight)
+			if rootWidth == 0 then
+				rootWidth, rootEffWidth = GetSizes((rootBarSettings and rootBarSettings.width) or settings.bar.width)
+			end
 		end
+
+		if targetWidth then rootWidth, rootEffWidth = targetWidth, targetWidth end
 
 		-- Resolve root effective height: use the bar's OWN settings height, not settings.bar.height.
 		-- For primary, that IS settings.bar.height; for non-primary roots (mana, stagger, etc.)
 		-- it must be the bar's own barSettings.height, otherwise the wrapper uses the wrong base
 		-- height when height matching is disabled.
-		local rootEffHeight
+		local rootHeight, rootEffHeight
 		if rootBarKey == "primary" then
-			rootEffHeight = settings.bar.height
+			rootHeight, rootEffHeight = GetSizes(settings.bar.height)
 		else
 			local rootBarSettings = self:GetBarSettings(layoutSettings, rootBarKey)
 			local rootGroup = barGroups[rootBarKey]
-			rootEffHeight = self:GetMultiNodeBarTotalHeight(rootBarKey, rootBarSettings, rootGroup)
-			if rootEffHeight == 0 then
-				rootEffHeight = (rootBarSettings and rootBarSettings.height) or settings.bar.height
+			rootHeight, rootEffHeight = self:GetMultiNodeBarTotalHeight(rootBarKey, rootBarSettings, rootGroup, targetWidth)
+			if rootHeight == 0 then
+				rootHeight, rootEffHeight = GetSizes((rootBarSettings and rootBarSettings.height) or settings.bar.height)
 			end
 		end
-		if rootHeightMatch and useAnchorFrame then
-			local targetHeight = TRB.Functions.EditMode:GetAnchorFrameHeight(anchorFrameKey, customFrameName)
-			if targetHeight then rootEffHeight = targetHeight end
-		end
+		if targetHeight then rootHeight, rootEffHeight = targetHeight, targetHeight end
 
 		rootMetadata[rootBarKey] = {
 			wrapper = wrapper,
 			effectiveWidth = rootEffWidth,
 			effectiveHeight = rootEffHeight,
+			configuredWidth = rootWidth,
+			configuredHeight = rootHeight,
 			editModeEnabled = TRB.Functions.EditMode:IsLayoutEnabled(nil, rootBarKey),
 			anchorFrameKey = anchorFrameKey,
 			customFrameName = customFrameName,
@@ -1105,16 +1459,19 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 	-- Primary root's effectiveWidth is the canonical one for secondary bar width matching
 	local primaryRootKey = barKeyToRoot["primary"] or "primary"
 	local primaryRootMeta = rootMetadata[primaryRootKey]
-	local effectiveWidth = primaryRootMeta and primaryRootMeta.effectiveWidth or settings.bar.width
-	barGroups.effectiveWidth = effectiveWidth
+	local configuredWidth, effectiveWidth = GetSizes(settings.bar.width)
+	if primaryRootMeta then
+		configuredWidth, effectiveWidth = primaryRootMeta.configuredWidth, primaryRootMeta.effectiveWidth
+	end
+	barGroups.configuredWidth, barGroups.effectiveWidth = configuredWidth, effectiveWidth
 
-	-- Store per-root effective widths for ResolveBarWidth
-	barGroups.rootEffectiveWidths = {}
-	-- Store per-root effective heights for height matching
-	barGroups.rootEffectiveHeights = {}
+	-- Store per-root sizes for ResolveBarWidth
+	barGroups.rootConfiguredWidths, barGroups.rootEffectiveWidths = {}, {}
+	-- Store per-root sizes for height matching
+	barGroups.rootConfiguredHeights, barGroups.rootEffectiveHeights = {}, {}
 	for rootBarKey, meta in pairs(rootMetadata) do
-		barGroups.rootEffectiveWidths[rootBarKey] = meta.effectiveWidth
-		barGroups.rootEffectiveHeights[rootBarKey] = meta.effectiveHeight
+		barGroups.rootConfiguredWidths[rootBarKey], barGroups.rootEffectiveWidths[rootBarKey] = meta.configuredWidth, meta.effectiveWidth
+		barGroups.rootConfiguredHeights[rootBarKey], barGroups.rootEffectiveHeights[rootBarKey] = meta.configuredHeight, meta.effectiveHeight
 	end
 
 	-- Parent each tree root's bar to its tree's wrapper frame
@@ -1125,11 +1482,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 				rootGroup.containerFrame:SetParent(meta.wrapper)
 			end
 			rootGroup.containerFrame:ClearAllPoints()
-			if meta.editModeEnabled then
-				rootGroup.containerFrame:SetPoint("TOP", meta.wrapper, "TOP", 0, 0)
-			else
-				rootGroup.containerFrame:SetPoint("CENTER", meta.wrapper, "CENTER", 0, 0)
-			end
+			self:AnchorRootContainer(rootGroup.containerFrame, meta.editModeEnabled and "TOP" or "CENTER", meta.wrapper)
 		end
 	end
 
@@ -1168,8 +1521,8 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 				if anchorGroup then
 					local ap = primaryAnchor.anchorPoint or "BOTTOM"
 					local att = primaryAnchor.attachPoint or "TOP"
-					local xo = primaryAnchor.xOffset or 0
-					local yo = primaryAnchor.yOffset or 0
+					local xo, yo = GetDrawnOffsets(layoutSettings, "primary", primaryAnchor)
+					primary.layoutXOffset, primary.layoutYOffset = xo, yo
 					primary.containerFrame:ClearAllPoints()
 					primary.containerFrame:SetPoint(att, anchorGroup:GetAnchorFrame(), ap, xo, yo)
 				end
@@ -1183,7 +1536,7 @@ function TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
 
 		-- Primary bar height: use effectiveHeight from root metadata if available
 		-- (accounts for anchor frame height matching), otherwise fall back to settings.
-		local primaryHeight = (primaryRootMeta and primaryRootMeta.effectiveHeight) or settings.bar.height
+		local primaryHeight = (primaryRootMeta and primaryRootMeta.effectiveHeight) or self:RoundToPixels(settings.bar.height)
 
 		-- Primary group container matches the node's outer dimensions
 		primary.containerFrame:SetWidth(primaryWidth)
@@ -1453,7 +1806,7 @@ function TRB.Functions.Bar:ApplyAnchorFramePositioning(barGroups, meta, settings
 	local rootGroup = barGroups[rootBarKey]
 	if rootGroup then
 		rootGroup.containerFrame:ClearAllPoints()
-		rootGroup.containerFrame:SetPoint("TOP", wrapperFrame, "TOP", baseOffsetX or 0, -extendAbove)
+		self:AnchorRootContainer(rootGroup.containerFrame, "TOP", wrapperFrame, baseOffsetX, -extendAbove)
 	end
 
 	-- Anchor the wrapper to the target frame using the 9-point system
@@ -2906,12 +3259,18 @@ end
 ---@param barGroups table? # TRB.Frames.barGroups
 ---@param settings table # Spec settings containing bar.width as fallback
 ---@param barKey string # The bar key to resolve width for (e.g., "secondary")
----@return number effectiveWidth # The resolved width
+---@return number effectiveWidth # The resolved width, as drawn
 ---@return boolean cdmForced # Whether CDM width matching is active (caller should force fullWidth)
 function TRB.Functions.Bar:GetEffectiveWidthForBarGroup(barGroups, settings, barKey)
-	local effectiveWidth = self:ResolveBarWidth(settings, barKey)
+	local _, effectiveWidth = self:ResolveBarWidth(settings, barKey)
 	local cdmForced = false
 	local editMode = TRB.Functions.EditMode
+	local anchor = self:GetBarAnchor(settings, barKey)
+
+	-- As drawn, since these can be another specialization's settings than the other bar was laid out with.
+	if barGroups and anchor and anchor.matchWidth then
+		effectiveWidth = self:GetRenderedBarGroupWidth(barGroups[anchor.barKey]) or effectiveWidth
+	end
 
 	-- Check for per-root effective width (handles CDM matching when the bar is its own root)
 	if barGroups and barGroups.rootEffectiveWidths and barGroups.rootEffectiveWidths[barKey] then
@@ -2936,12 +3295,18 @@ end
 ---@param barGroups table? # TRB.Frames.barGroups
 ---@param settings table # Spec settings containing bar.height as fallback
 ---@param barKey string # The bar key to resolve height for (e.g., "secondary")
----@return number effectiveHeight # The resolved height
+---@return number effectiveHeight # The resolved height, as drawn
 ---@return boolean cdmForced # Whether CDM height matching is active (caller should force fullWidth for vertical growth)
 function TRB.Functions.Bar:GetEffectiveHeightForBarGroup(barGroups, settings, barKey)
-	local effectiveHeight = self:ResolveBarHeight(settings, barKey)
+	local _, effectiveHeight = self:ResolveBarHeight(settings, barKey)
 	local cdmForced = false
 	local editMode = TRB.Functions.EditMode
+	local anchor = self:GetBarAnchor(settings, barKey)
+
+	-- As drawn, since these can be another specialization's settings than the other bar was laid out with.
+	if barGroups and anchor and anchor.matchHeight then
+		effectiveHeight = self:GetRenderedBarGroupHeight(barGroups[anchor.barKey]) or effectiveHeight
+	end
 
 	if barGroups and barGroups.rootEffectiveHeights and barGroups.rootEffectiveHeights[barKey] then
 		effectiveHeight = barGroups.rootEffectiveHeights[barKey]
@@ -2960,7 +3325,7 @@ function TRB.Functions.Bar:GetEffectiveHeightForBarGroup(barGroups, settings, ba
 end
 
 ---Resolves how much space a bar's side ability icon reserves. The icon is always square with its side
----equal to the bar's configured height. Left/right reserve along the width (the node shrinks inside a
+---equal to the bar's height. Left/right reserve along the width (the node shrinks inside a
 ---fixed container); top/bottom reserve along the height (the container grows and the node keeps its size).
 ---Generic across bar types -- any bar whose settings carry an `icon` block gets the same geometry.
 ---@param barSettings table? # A bar's settings table
@@ -2975,9 +3340,9 @@ function TRB.Functions.Bar:GetBarIconReservation(barSettings, barHeight)
 	local side = icon.side or "left"
 	-- collapseBorderWidth overlaps the icon's border with the bar's into a single shared width, exactly
 	-- like adjacent nodes in a bar group: the gap becomes the negative border width, ignoring spacing.
-	local spacing = icon.spacing or 0
+	local spacing = self:RoundToPixels(icon.spacing)
 	if icon.collapseBorderWidth then
-		spacing = -((barSettings and barSettings.border) or 0)
+		spacing = -self:GetDrawnBorder(barSettings and barSettings.border, barHeight, barHeight)
 	end
 	local extent = barHeight + spacing
 	local isVertical = side == "top" or side == "bottom"
@@ -3103,17 +3468,12 @@ function TRB.Functions.Bar:ApplyMultiNodeBarGroupLayout(settings, barGroups, bar
 	local effectiveHeight, cdmHeightForced = self:GetEffectiveHeightForBarGroup(barGroups, settings, barKey)
 	local matchWidth = self:GetMatchWidth(groupSettings)
 	local matchHeight = self:GetMatchHeight(groupSettings)
-	local fullWidth = isVerticalGrowth and (matchHeight or cdmHeightForced) or (matchWidth or cdmWidthForced)
-	local nodeSpacing = self:GetEffectiveSpacing(groupSettings)
-	local activeNodeCount = targetGroup.nodeCount or nodeCount or 1
-
-	targetGroup:SetLayout(nodeSpacing, fullWidth, "HORIZONTAL", growthDirection)
-
-	if isVerticalGrowth and not matchHeight and not cdmHeightForced then
-		effectiveHeight = ((groupSettings.height or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
-	elseif (not isVerticalGrowth) and not matchWidth and not cdmWidthForced then
-		effectiveWidth = ((groupSettings.width or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
+	local fullWidth = matchWidth or cdmWidthForced
+	if isVerticalGrowth then
+		fullWidth = matchHeight or cdmHeightForced
 	end
+
+	targetGroup:SetLayout(self:GetEffectiveSpacing(groupSettings), fullWidth, "HORIZONTAL", growthDirection)
 
 	if isVerticalGrowth then
 		targetGroup:ApplyLayout(effectiveHeight, groupSettings.height, effectiveWidth, groupSettings.border)
@@ -3133,17 +3493,43 @@ function TRB.Functions.Bar:ApplySecondaryBarGroupLayout(settings, barGroups, nod
 	self:ApplyMultiNodeBarGroupLayout(settings, barGroups, "secondary", secondaryGroup, settings and settings.comboPoints, nodeCount)
 end
 
+---Whether a bar can take the height or width of the bar that it hangs on. A Totems bar can only along its row.
+---@param barKey string
+---@param barSettings table
+---@param isVertical boolean
+---@return boolean
+local function CanMatchSize(barKey, barSettings, isVertical)
+	return not TRB.Classes.BarTypeRegistry:IsTotemBar(barKey) or TRB.Functions.Bar:IsVerticalFill(barSettings.growthDirection) == isVertical
+end
+
+---Adds the strip that an icon above or below a bar takes. The icon is as high as the bar.
+---@param barSettings table?
+---@param height number # As configured
+---@param drawnHeight number
+---@return number height
+---@return number drawnHeight
+local function AddIconHeight(barSettings, height, drawnHeight)
+	local icon = barSettings and barSettings.icon
+	-- An upright row has them beside its segments.
+	if barSettings == nil or icon == nil or not icon.enabled or icon.side ~= "top" and icon.side ~= "bottom" or TRB.Functions.Bar:IsVerticalFill(barSettings.growthDirection) then
+		return height, drawnHeight
+	end
+	local spacing = icon.collapseBorderWidth and -(barSettings.border or 0) or icon.spacing or 0
+	return 2 * height + spacing, 2 * drawnHeight + TRB.Functions.Bar:GetDrawnSpacing(spacing, drawnHeight, drawnHeight)
+end
+
 ---Resolves the actual width for a bar, following the matchWidth chain if necessary.
 ---This handles bars that match their anchor's width, which may itself match another bar's width.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@param barKey string # "primary", "secondary", "health", "screen", or a BarTypeRegistry key
 ---@param visited table? # Internal: tracks visited bars to detect cycles
----@return number # The resolved width for this bar
+---@return number width # The resolved width for this bar, as configured
+---@return number drawnWidth # In whole screen pixels, or as measured where the bar matches the width of a Blizzard frame
 function TRB.Functions.Bar:ResolveBarWidth(settings, barKey, visited)
 	visited = visited or {}
 	if visited[barKey] then
 		-- Cycle detected, fall back to primary bar width
-		return settings.bar.width
+		return GetSizes(settings.bar.width)
 	end
 	visited[barKey] = true
 
@@ -3151,10 +3537,13 @@ function TRB.Functions.Bar:ResolveBarWidth(settings, barKey, visited)
 
 	if barKey == "primary" then
 		-- Primary bar uses effectiveWidth (accounts for CDM width matching)
-		return (barGroups and barGroups.effectiveWidth) or settings.bar.width
+		if barGroups and barGroups.effectiveWidth then
+			return barGroups.configuredWidth, barGroups.effectiveWidth
+		end
+		return GetSizes(settings.bar.width)
 	elseif barKey == "screen" then
 		-- Screen-anchored bars don't have a reference width to match
-		return settings.bar.width
+		return GetSizes(settings.bar.width)
 	end
 
 	-- Check if this barKey has a per-root effective width override (e.g., CDM matching on a non-primary root)
@@ -3162,17 +3551,17 @@ function TRB.Functions.Bar:ResolveBarWidth(settings, barKey, visited)
 		-- This bar IS a root with its own effective width; check if it's a screen-rooted root
 		local anchor = self:GetBarAnchor(settings, barKey)
 		if not anchor or not anchor.barKey or anchor.barKey == "screen" then
-			return barGroups.rootEffectiveWidths[barKey]
+			return barGroups.rootConfiguredWidths[barKey], barGroups.rootEffectiveWidths[barKey]
 		end
 	end
 
 	local barSettings = self:GetBarSettings(settings, barKey)
 	if not barSettings then
-		return settings.bar.width
+		return GetSizes(settings.bar.width)
 	end
 
 	local anchor = self:GetBarAnchor(settings, barKey)
-	if anchor and anchor.matchWidth and anchor.barKey ~= "screen" then
+	if anchor and anchor.matchWidth and anchor.barKey ~= "screen" and CanMatchSize(barKey, barSettings, false) then
 		-- matchWidth checked: match anchor's width, recursively resolve
 		return self:ResolveBarWidth(settings, anchor.barKey, visited)
 	end
@@ -3180,27 +3569,31 @@ function TRB.Functions.Bar:ResolveBarWidth(settings, barKey, visited)
 
 	-- For multi-node bars with horizontal growth, calculate total group width.
 	-- `barSettings.width` is a per-node width, so chained matchWidth anchors need
-	-- the full rendered extent of the anchor group instead.
-	local totalWidth = self:GetMultiNodeBarTotalWidth(barKey, barSettings, barGroups and barGroups[barKey])
+	-- the full rendered extent of the anchor group instead. That goes by the height too, as the nodes
+	-- of a thin row share a thinner border.
+	local matchedHeight = anchor and anchor.matchHeight and anchor.barKey ~= "screen" and select(2, self:ResolveBarHeight(settings, anchor.barKey, visited)) or nil
+	local totalWidth, drawnWidth = self:GetMultiNodeBarTotalWidth(barKey, barSettings, barGroups and barGroups[barKey], matchedHeight)
 	if totalWidth and totalWidth > 0 then
-		return totalWidth
+		return totalWidth, drawnWidth
 	end
 
-	return barSettings.width or settings.bar.width
+	return GetSizes(barSettings.width or settings.bar.width)
 end
 
 ---Resolves the actual height for a bar, following the matchHeight chain.
 ---When a bar has matchHeight checked, it matches the anchor's height.
 ---For multi-node bars with vertical growth, height = nodeCount * nodeHeight + spacing.
+---The strip of an icon above or below the bar counts.
 ---@param settings TRB.Classes.Settings.SpecializationSettingsBase
 ---@param barKey string # "primary", "secondary", "health", "screen", or a BarTypeRegistry key
 ---@param visited table? # Internal: tracks visited bars to detect cycles
----@return number # The resolved height for this bar
+---@return number height # The resolved height for this bar, as configured
+---@return number drawnHeight # In whole screen pixels, or as measured where the bar matches the height of a Blizzard frame
 function TRB.Functions.Bar:ResolveBarHeight(settings, barKey, visited)
 	visited = visited or {}
 	if visited[barKey] then
 		-- Cycle detected, fall back to primary bar height
-		return settings.bar.height
+		return GetSizes(settings.bar.height)
 	end
 	visited[barKey] = true
 
@@ -3209,40 +3602,41 @@ function TRB.Functions.Bar:ResolveBarHeight(settings, barKey, visited)
 	if barKey == "primary" then
 		-- Primary bar uses effectiveHeight if available (accounts for anchor frame height matching)
 		if barGroups and barGroups.rootEffectiveHeights and barGroups.rootEffectiveHeights["primary"] then
-			return barGroups.rootEffectiveHeights["primary"]
+			return barGroups.rootConfiguredHeights["primary"], barGroups.rootEffectiveHeights["primary"]
 		end
-		return settings.bar.height
+		return GetSizes(settings.bar.height)
 	elseif barKey == "screen" then
 		-- Screen-anchored bars don't have a reference height to match
-		return settings.bar.height
+		return GetSizes(settings.bar.height)
 	end
 
 	-- Check if this barKey has a per-root effective height override
 	if barGroups and barGroups.rootEffectiveHeights and barGroups.rootEffectiveHeights[barKey] then
 		local anchor = self:GetBarAnchor(settings, barKey)
 		if not anchor or not anchor.barKey or anchor.barKey == "screen" then
-			return barGroups.rootEffectiveHeights[barKey]
+			return AddIconHeight(self:GetBarSettings(settings, barKey), barGroups.rootConfiguredHeights[barKey], barGroups.rootEffectiveHeights[barKey])
 		end
 	end
 
 	local barSettings = self:GetBarSettings(settings, barKey)
 	if not barSettings then
-		return settings.bar.height
+		return GetSizes(settings.bar.height)
 	end
 
 	local anchor = self:GetBarAnchor(settings, barKey)
-	if anchor and anchor.matchHeight and anchor.barKey ~= "screen" then
+	if anchor and anchor.matchHeight and anchor.barKey ~= "screen" and CanMatchSize(barKey, barSettings, true) then
 		-- matchHeight checked: match anchor's height, recursively resolve
-		return self:ResolveBarHeight(settings, anchor.barKey, visited)
+		return AddIconHeight(barSettings, self:ResolveBarHeight(settings, anchor.barKey, visited))
 	end
 
 	-- For multi-node bars with vertical growth, calculate total group height.
-	local totalHeight = self:GetMultiNodeBarTotalHeight(barKey, barSettings, barGroups and barGroups[barKey])
+	local matchedWidth = anchor and anchor.matchWidth and anchor.barKey ~= "screen" and select(2, self:ResolveBarWidth(settings, anchor.barKey, visited)) or nil
+	local totalHeight, drawnHeight = self:GetMultiNodeBarTotalHeight(barKey, barSettings, barGroups and barGroups[barKey], matchedWidth)
 	if totalHeight and totalHeight > 0 then
-		return totalHeight
+		return AddIconHeight(barSettings, totalHeight, drawnHeight)
 	end
 
-	return barSettings.height or settings.bar.height
+	return GetSizes(barSettings.height or settings.bar.height)
 end
 
 ---Maps a settings key to its runtime bar key.
@@ -4229,11 +4623,12 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	-- fullWidth stretches nodes to fill the growth axis. After dimension swap,
 	-- width = growth axis for both horizontal and vertical orientations, so
 	-- matchWidth controls fullWidth for horizontal growth and matchHeight for vertical.
-	local matchWidth = self:GetMatchWidth(groupSettings)
-	local matchHeight = self:GetMatchHeight(groupSettings)
+	local matchWidth = self:GetMatchWidth(groupSettings) or config.cdmWidthMatched
+	local matchHeight = self:GetMatchHeight(groupSettings) or config.cdmHeightMatched
 	local growthDir = groupSettings.growthDirection or "leftRight"
 	local isVertGrowth = (growthDir == "topBottom" or growthDir == "bottomTop")
-	local fullWidth = isVertGrowth and (matchHeight or config.cdmHeightMatched) or (matchWidth or config.cdmWidthMatched)
+	-- Also set for an upright row that matches only its width, as an upright Totems bar goes by that.
+	local fullWidth = isVertGrowth and matchHeight or matchWidth
 	targetGroup:SetLayout(self:GetEffectiveSpacing(groupSettings), fullWidth, "HORIZONTAL", groupSettings.growthDirection)
 
 	-- Set frame strata
@@ -4304,26 +4699,25 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	end
 
 	-- Calculate dimensions
-	local groupWidth = groupSettings.width
-	local groupHeight = groupSettings.height
+	local groupWidth = self:RoundToPixels(groupSettings.width)
+	local groupHeight = self:RoundToPixels(groupSettings.height)
 	local groupBorder = groupSettings.border
 
 	-- Determine SetPoint values from the anchor
 	local attachPoint = anchor.attachPoint
 	local anchorPoint = anchor.anchorPoint
-	local xPos = anchor.xOffset or 0
-	local yPos = anchor.yOffset or 0
+	local xPos, yPos = GetDrawnOffsets(settings, config.barKey, anchor)
 
 	local isVerticalFill = self:IsVerticalFill(groupSettings.fillDirection)
 
 	-- Match Width: match the anchor's width while preserving anchor/attach points.
 	if anchor.matchWidth and anchor.barKey ~= "screen" then
-		groupWidth = self:GetRenderedBarGroupWidth(anchorGroup) or self:ResolveBarWidth(settings, anchor.barKey)
+		groupWidth = self:GetRenderedBarGroupWidth(anchorGroup) or select(2, self:ResolveBarWidth(settings, anchor.barKey))
 	end
 
 	-- Match Height: match the anchor's height while preserving anchor/attach points.
 	if anchor.matchHeight and anchor.barKey ~= "screen" then
-		groupHeight = self:GetRenderedBarGroupHeight(anchorGroup) or self:ResolveBarHeight(settings, anchor.barKey)
+		groupHeight = self:GetRenderedBarGroupHeight(anchorGroup) or select(2, self:ResolveBarHeight(settings, anchor.barKey))
 	end
 
 	if not anchor.matchWidth and not anchor.matchHeight and anchor.barKey == "screen" and config.rootEffectiveWidth then
@@ -4370,23 +4764,14 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 		end
 	end
 
-	if config.useApplyLayout then
-		local nodeSpacing = self:GetEffectiveSpacing(groupSettings)
-		local activeNodeCount = targetGroup.nodeCount or nodes or 1
-		if isVertGrowth and not matchHeight and not config.cdmHeightMatched then
-			groupHeight = ((groupSettings.height or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
-		elseif (not isVertGrowth) and not matchWidth and not config.cdmWidthMatched then
-			groupWidth = ((groupSettings.width or 0) * activeNodeCount) + (nodeSpacing * math.max(activeNodeCount - 1, 0))
-		end
-	end
-
 	-- Position the target container using the new anchor system
 	targetGroup.containerFrame:ClearAllPoints()
 	if isScreenRoot then
 		-- Screen-anchored tree root: position relative to wrapper frame.
 		-- The wrapper handles CDM/EditMode positioning; the container just sits at its top.
-		targetGroup.containerFrame:SetPoint("TOP", anchorContainer, "TOP", 0, 0)
+		self:AnchorRootContainer(targetGroup.containerFrame, "TOP", anchorContainer)
 	else
+		targetGroup.layoutXOffset, targetGroup.layoutYOffset = xPos, yPos
 		targetGroup.containerFrame:SetPoint(attachPoint, anchorContainer, anchorPoint, xPos, yPos)
 	end
 	-- Container first: SetFrameLevel on a parent shifts its children by the same delta, so the
@@ -4396,8 +4781,8 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	-- Apply layout or size directly based on config
 	if config.useApplyLayout then
 		-- Multi-node layout (combo points, runes, etc.)
-		-- Use groupWidth for totalWidth: it has been resolved for matchWidth (parent's width),
-		-- screen-anchored root (rootEffectiveWidth/CDM), or per-node width (non-match case).
+		-- Use groupWidth for totalWidth: it has been resolved for matchWidth (parent's width)
+		-- or screen-anchored root (rootEffectiveWidth/CDM). Otherwise the row adds up from its nodes.
 
 		-- ApplyLayout expects parameters pre-rotated for vertical growth:
 		--   totalWidth = extent along growth axis (height for vertical)
@@ -4405,14 +4790,14 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 		--   nodeHeight = cross dimension (width for vertical)
 		if isVertGrowth then
 			targetGroup:ApplyLayout(
-				groupHeight,
+				matchHeight and groupHeight or nil,
 				groupSettings.height,
 				groupWidth,
 				groupSettings.border
 			)
 		else
 			targetGroup:ApplyLayout(
-				groupWidth,
+				matchWidth and groupWidth or nil,
 				groupSettings.width,
 				groupHeight,
 				groupSettings.border
@@ -4449,7 +4834,7 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 	else
 		-- Single-node direct sizing (health bar, castbar, etc.)
 		-- A side ability icon claims a strip of the footprint: left/right shrink the node inside a
-		-- container that keeps its configured width, top/bottom grow the container and leave the node alone.
+		-- container that keeps its width, top/bottom grow the container and leave the node alone.
 		local iconReservation = self:GetBarIconReservation(groupSettings, groupHeight)
 		local containerWidth = groupWidth
 		local containerHeight = groupHeight
@@ -4457,7 +4842,7 @@ function TRB.Functions.Bar:ConstructAnchoredBarGroup(settings, anchorGroup, targ
 		local nodeHeight = groupHeight
 		if iconReservation then
 			containerHeight = groupHeight + iconReservation.heightReserved
-			nodeWidth = math.max(groupWidth - iconReservation.widthReserved, 1)
+			nodeWidth = math.max(groupWidth - iconReservation.widthReserved, self:RoundToPixels(1))
 		end
 		targetGroup.iconReserved = iconReservation ~= nil
 

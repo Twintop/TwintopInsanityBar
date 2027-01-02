@@ -269,7 +269,7 @@ function TRB.Functions.EditMode:UpdateWrapperSize(settings, rootBarKey)
 		-- Root bar centered within the wrapper (legacy behavior)
 		if rootGroup then
 			rootGroup.containerFrame:ClearAllPoints()
-			rootGroup.containerFrame:SetPoint("CENTER", wrapperFrame, "CENTER", 0, 0)
+			TRB.Functions.Bar:AnchorRootContainer(rootGroup.containerFrame, "CENTER", wrapperFrame)
 		end
 		return
 	end
@@ -294,7 +294,7 @@ function TRB.Functions.EditMode:UpdateWrapperSize(settings, rootBarKey)
 		-- dimensions. No border offset is needed — the group container matches the node's
 		-- full visual extent.
 		rootGroup.containerFrame:ClearAllPoints()
-		rootGroup.containerFrame:SetPoint("TOP", wrapperFrame, "TOP", baseOffsetX or 0, -extendAbove)
+		TRB.Functions.Bar:AnchorRootContainer(rootGroup.containerFrame, "TOP", wrapperFrame, baseOffsetX, -extendAbove)
 	end
 end
 
@@ -645,8 +645,8 @@ function TRB.Functions.EditMode:CalculateWrapperLayout(settings, includeHidden, 
 
 					local anchorPt = anchor.anchorPoint or "TOP"
 					local attachPt = anchor.attachPoint or "BOTTOM"
-					local xOffset = anchor.xOffset or 0
-					local yOffset = anchor.yOffset or 0
+					-- As hung by the last layout pass, since this runs on every update in Edit Mode and Preview Mode.
+					local xOffset, yOffset = child.barGroup.layoutXOffset or 0, child.barGroup.layoutYOffset or 0
 
 					-- Calculate anchor point position on parent (Y-up, origin=parent bottom-left)
 					local apX, apY = TRB.Functions.Bar:CalculateAnchorPointOffset(parentWidth, parentHeight, anchorPt)

@@ -389,13 +389,13 @@ function Totems:LayoutGroup(group, groupSettings, colors)
 	local Bar = TRB.Functions.Bar
 	local growth = groupSettings.growthDirection or "leftRight"
 	local vertical = growth == "topBottom" or growth == "bottomTop"
-	local cross = vertical and (groupSettings.width or 0) or (groupSettings.height or 0)
+	local cross = Bar:RoundToPixels(vertical and (groupSettings.width or 0) or (groupSettings.height or 0))
 	local total
 	if group.fullWidth then
 		-- Matched to an anchor or the Cooldown Manager: the standard pass already sized the container to the match.
 		total = vertical and group.layoutHeight or group.layoutWidth
 	else
-		total = vertical and (groupSettings.height or 0) or (groupSettings.width or 0)
+		total = Bar:RoundToPixels(vertical and (groupSettings.height or 0) or (groupSettings.width or 0))
 	end
 	if total == nil or total <= 0 or cross <= 0 then
 		return
@@ -404,9 +404,8 @@ function Totems:LayoutGroup(group, groupSettings, colors)
 	local count = self:GetVisibleNodeCount(groupSettings)
 	group:SetNodeCount(count)
 	count = group.nodeCount
-	local spacing = Bar:GetEffectiveSpacing(groupSettings)
-	local border = groupSettings.border or 0
-	local slotExtent = math.max((total - spacing * (count - 1)) / count, 1)
+	local spacing, slotExtent, sharedBorder = Bar:GetDrawnSegments(total, nil, Bar:GetEffectiveSpacing(groupSettings), count - 1, count, cross, groupSettings.border)
+	slotExtent = math.max(slotExtent, 1)
 
 	-- Each node's slot holds its icon: beside the node, or above or below it on a horizontal bar.
 	local icon = groupSettings.icon
@@ -416,21 +415,26 @@ function Totems:LayoutGroup(group, groupSettings, colors)
 	end
 	local nodeWidth = vertical and cross or slotExtent
 	local nodeHeight = vertical and slotExtent or cross
+	local border = sharedBorder or Bar:GetDrawnBorder(groupSettings.border, nodeWidth, nodeHeight)
 	local iconGap = 0
+	local iconLength = 0
 	local iconSize = 0
 	local widthReserved = 0
 	local heightReserved = 0
 	if side ~= nil then
-		iconGap = icon.collapseBorderWidth and -border or (icon.spacing or 0)
+		iconGap = icon.collapseBorderWidth and -border or Bar:RoundToPixels(icon.spacing)
+		-- Along the bar as long as its slot, and whole pixels the other way.
 		if side == "left" or side == "right" then
-			iconSize = nodeHeight
+			iconLength = nodeHeight
+			iconSize = Bar:RoundToPixels(iconLength)
 			widthReserved = iconSize + iconGap
 		else
-			iconSize = math.min(nodeWidth, nodeHeight)
+			iconLength = math.min(nodeWidth, nodeHeight)
+			iconSize = Bar:RoundToPixels(iconLength)
 			heightReserved = iconSize + iconGap
 		end
 	end
-	local barWidth = math.max(nodeWidth - widthReserved, 1)
+	local barWidth = math.max(nodeWidth - widthReserved, Bar:RoundToPixels(1))
 	-- A rebuilt icon backdrop is white and the layout pass has just wiped the color caches it restores from.
 	local iconBorderColor = colors ~= nil and colors.border ~= nil and colors.border.color or nil
 	local iconBackgroundColor = colors ~= nil and colors.background ~= nil and colors.background.color or nil
@@ -460,11 +464,11 @@ function Totems:LayoutGroup(group, groupSettings, colors)
 				end
 				-- Ending paints over the fill, so the fill keeps its own color and gradient; SetDimensions anchors it.
 				node:GetOrCreateOverlaySlot(ENDING_SLOT):CreateFillTint()
-				node:SetDimensions(barWidth, nodeHeight, border)
+				node:SetDimensions(barWidth, nodeHeight, groupSettings.border or 0, sharedBorder)
 				node.frame:ClearAllPoints()
 				node.frame:SetPoint("TOPLEFT", group.containerFrame, "TOPLEFT", x, y)
 				if side ~= nil then
-					node:ApplyIconLayout(side, iconSize, iconGap, border, icon.zoom)
+					node:ApplyIconLayout(side, iconSize, iconGap, border, icon.zoom, iconLength)
 					node:SetIconBorderColorString(iconBorderColor)
 					node:SetIconBackgroundColorString(iconBackgroundColor)
 					node:SetIconVisible(true)

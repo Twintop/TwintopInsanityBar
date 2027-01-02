@@ -1905,10 +1905,9 @@ local function UpdateIronfurBar(specSettings, ironfurColors)
 	local overlapBorder = specSettings.thresholds.properties.overlapBorder
 	local nodeFrame = ironfurNode:GetFrame()
 	local thresholds = ironfurNode:GetThresholds()
-	-- Bucketed to whole pixels so a sub-pixel change near full does not re-anchor every tick. The
-	-- ratio is passed in because a timer-driven fill does not report one through GetValue.
+	-- The ratio is passed in because a timer-driven fill does not report one through GetValue.
 	local fillRatio = barMax > 0 and math.min(1, math.max(0, buff.remaining / barMax)) or 0
-	local overshoot = math.floor(Threshold:GetFillEdgeOvershoot(ironfurNode, fillRatio) + 0.5)
+	local overshoot = Threshold:GetFillEdgeOvershoot(ironfurNode, fillRatio)
 
 	-- firstLine catches a threshold rebuild: ConstructResourceBar drops these frames and creates new
 	-- ones, which the memoized gaps would otherwise leave permanently unanchored.

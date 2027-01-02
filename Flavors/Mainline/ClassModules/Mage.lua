@@ -239,19 +239,7 @@ local function SyncFireBlastChargeNodes(maxCharges, settings)
 	secondaryGroup:SetNodeCount(targetNodeCount)
 
 	if settings ~= nil and settings.comboPoints ~= nil and settings.bar ~= nil and nodeCountChanged then
-		secondaryGroup:SetLayout(Bar:GetEffectiveSpacing(settings.comboPoints), Bar:GetMatchWidth(settings.comboPoints), "HORIZONTAL")
-
-		local effectiveWidth, cdmForced = Bar:GetEffectiveWidthForBarGroup(barGroups, settings, "secondary")
-		if cdmForced then
-			secondaryGroup.fullWidth = true
-		end
-
-		secondaryGroup:ApplyLayout(
-			effectiveWidth,
-			settings.comboPoints.width,
-			settings.comboPoints.height,
-			settings.comboPoints.border
-		)
+		Bar:ApplySecondaryBarGroupLayout(settings, barGroups)
 	end
 
 	secondaryGroup:ShowNodes(targetNodeCount)
@@ -402,23 +390,10 @@ local function ConstructResourceBar(settings)
 				barGroups.secondary:Hide()
 			else
 				local fireBlastNodeCount = SyncFireBlastChargeNodes(maxFBCharges, settings) or 0
-				barGroups.secondary:SetNodeCount(fireBlastNodeCount)
-				barGroups.secondary:SetLayout(Bar:GetEffectiveSpacing(settings.comboPoints), Bar:GetMatchWidth(settings.comboPoints), "HORIZONTAL")
-				-- Ahead of ApplyLayout, which positions the tracker as part of the layout pass.
+				-- Ahead of the layout, which positions the tracker.
 				barGroups.secondary:EnableChargeTracker()
 				barGroups.secondary:Show()
-
-				local effectiveWidth, cdmForced = Bar:GetEffectiveWidthForBarGroup(barGroups, settings, "secondary")
-				if cdmForced then
-					barGroups.secondary.fullWidth = true
-				end
-
-				barGroups.secondary:ApplyLayout(
-					effectiveWidth,
-					settings.comboPoints.width,
-					settings.comboPoints.height,
-					settings.comboPoints.border
-				)
+				Bar:ApplySecondaryBarGroupLayout(settings, barGroups, fireBlastNodeCount)
 				barGroups.secondary:ShowNodes(fireBlastNodeCount)
 
 				local fireBlastColors = settings.colors.bars and settings.colors.bars.fireBlastCharges

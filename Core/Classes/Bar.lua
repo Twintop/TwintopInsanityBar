@@ -130,7 +130,7 @@ local barNodeCounter = 0
 ---@field public name string
 ---@field public width number
 ---@field public height number
----@field public border number
+---@field public border number # As drawn: in UI units, rounded to whole screen pixels
 ---@field public isVisible boolean
 ---@field public smooth boolean?
 ---@field public resourceTexture string? # Stored fill texture path, which a fill tint copies
@@ -145,7 +145,7 @@ local barNodeCounter = 0
 ---@field public endCapIndicatorActive boolean? # Whether a Color Indicator owned the end cap color last frame (so it reverts cleanly when the indicator drops)
 ---@field public icon TRB.Classes.BarNode.Icon? # Side ability icon frame (lazily created by EnsureIcon); nil when the bar has no icon
 ---@field public iconTexture string|integer? # Last texture applied to the icon, so repeat sets are skipped
----@field private _iconBorder integer? # Border thickness the icon's backdrop was laid out with, so it can be rebuilt
+---@field private _iconBorder number? # Border thickness the icon's backdrop was laid out with, so it can be rebuilt
 ---@field private _iconBorderR number? # Last icon border color written, so repeat writes are skipped
 ---@field private _iconBorderG number?
 ---@field private _iconBorderB number?
@@ -585,17 +585,20 @@ function TRB.Classes.BarNode:SetBackgroundColorFromString(colorString)
 end
 
 ---Sets the dimensions of the node
----@param width number # Outer width (including border)
+---@param width number # Outer width (including border), as drawn
 ---@param height number # Outer height (including border)
----@param border number?
-function TRB.Classes.BarNode:SetDimensions(width, height, border)
+---@param border number? # Configured size
+---@param sharedBorder number? # The one that the nodes of its row share, as drawn; a node too narrow for it has its own, thinner one
+function TRB.Classes.BarNode:SetDimensions(width, height, border, sharedBorder)
 	self.width = width
 	self.height = height
 	DropPaint(self)
-	local borderChanged = border ~= nil and border ~= self.border
-	if border then
-		self.border = border
+	local drawnBorder = self.border
+	if border ~= nil then
+		drawnBorder = math.min(TRB.Functions.Bar:GetDrawnBorder(border, width, height), sharedBorder or math.huge)
 	end
+	local borderChanged = drawnBorder ~= self.border
+	self.border = drawnBorder
 	if borderChanged then
 		self.appearanceVersion = self.appearanceVersion + 1
 	end
@@ -611,7 +614,7 @@ function TRB.Classes.BarNode:SetDimensions(width, height, border)
 
 	-- Update the backdrop edgeSize when border changes
 	if borderChanged and self.frame.backdropInfo then
-		if self.border < 1 then
+		if self.border <= 0 then
 			-- No border: remove edge from backdrop entirely
 			self.frame.backdropInfo.edgeFile = nil
 			self.frame.backdropInfo.edgeSize = 0
@@ -621,20 +624,9 @@ function TRB.Classes.BarNode:SetDimensions(width, height, border)
 			self.frame.backdropInfo.edgeSize = self.border
 		end
 		self.frame.backdropInfo.insets = { left = self.border, right = self.border, top = self.border, bottom = self.border }
-		self.frame:ApplyBackdrop()
+		-- Its colors come from the frame, as a layout pass empties the color cache.
+		TRB.Functions.Bar:ReapplyBackdrop(self.frame)
 		self.borderWrites = self.borderWrites + 1
-		-- Restore cached border color after ApplyBackdrop resets it
-		local borderCacheKey = self.borderKey
-		local cachedColor = TRB.Data.cache.colors.border[borderCacheKey]
-		if cachedColor then
-			self.frame:SetBackdropBorderColor(cachedColor.r, cachedColor.g, cachedColor.b, cachedColor.a)
-		end
-		-- Restore cached background color after ApplyBackdrop resets it
-		local bgCacheKey = self.backgroundKey
-		local cachedBgColor = TRB.Data.cache.colors.backdrop[bgCacheKey]
-		if cachedBgColor then
-			self.frame:SetBackdropColor(cachedBgColor.r, cachedBgColor.g, cachedBgColor.b, cachedBgColor.a)
-		end
 	end
 end
 
@@ -705,7 +697,7 @@ function TRB.Classes.BarNode:SetTextures(resourceTexture, borderTexture, backgro
 	-- Configure unified backdrop: bgFile for background, edgeFile for border
 	local edgeFile = nil
 	local edgeSize = 0
-	if self.border >= 1 then
+	if self.border > 0 then
 		edgeFile = borderTexture
 		edgeSize = self.border
 	end
@@ -976,17 +968,19 @@ function TRB.Classes.BarNode:EnsureShield()
 end
 
 ---Positions, sizes, and borders the side ability icon against this node's edge. The icon is square with
----side `size` and hangs off the node's opposite edge by `spacing`, so it works identically whether the
+---side `size` (see `length`) and hangs off the node's opposite edge by `spacing`, so it works identically whether the
 ---node was inset (left/right) or the container grew (top/bottom). The border matches the bar's own, and
 ---`zoom` crops the art inward to cut the stock spell border baked into the icon texture.
 ---@param side trbBarIconSide
----@param size number # Square side length in pixels
+---@param size number # Side length in pixels
 ---@param spacing number # Gap between icon and bar
----@param border integer # Border thickness in pixels, matching the bar's border (0 = none)
+---@param border number # Configured border thickness, matching the bar's border (0 = none)
 ---@param zoom number? # Percent cropped from each edge of the art (0 = untouched)
-function TRB.Classes.BarNode:ApplyIconLayout(side, size, spacing, border, zoom)
+---@param length number? # Of the side along the bar's edge, where its slot isn't whole pixels long
+function TRB.Classes.BarNode:ApplyIconLayout(side, size, spacing, border, zoom, length)
 	local icon = self:EnsureIcon()
-	border = border or 0
+	length = length or size
+	border = TRB.Functions.Bar:GetDrawnBorder(border, size, size)
 
 	-- Anchor the icon's inner edge to the node's matching outer edge, offset by the gap
 	local point, relativePoint, xOffset, yOffset
@@ -1002,7 +996,11 @@ function TRB.Classes.BarNode:ApplyIconLayout(side, size, spacing, border, zoom)
 
 	icon:ClearAllPoints()
 	icon:SetPoint(point, self.frame, relativePoint, xOffset, yOffset)
-	icon:SetSize(size, size)
+	if side == "top" or side == "bottom" then
+		icon:SetSize(length, size)
+	else
+		icon:SetSize(size, length)
+	end
 	icon:SetFrameStrata(self.frame:GetFrameStrata())
 	icon:SetFrameLevel(self.frame:GetFrameLevel() + 1)
 
@@ -1146,7 +1144,7 @@ function TRB.Classes.BarNode:ApplyIconBackdrop()
 		tileSize = math.max(icon:GetWidth() or 0, 1),
 		insets = { left = 0, right = 0, top = 0, bottom = 0 }
 	}
-	if border >= 1 then
+	if border > 0 then
 		backdrop.edgeFile = "Interface\\Buttons\\WHITE8X8"
 		backdrop.edgeSize = border
 	end
@@ -1408,11 +1406,14 @@ end
 	For combo points/arcane charges, this would contain N nodes (e.g., 4 for Arcane Charges).
 ]]
 
----Every bar group by bar key (TRB.Frames.barGroups), plus the effective root sizes the layout pass stores.
+---Every bar group by bar key (TRB.Frames.barGroups), plus the root sizes the layout pass stores. An effective one is as drawn.
 ---@class TRB.Classes.BarGroups
----@field public effectiveWidth number? # The primary root's effective width
----@field public rootEffectiveWidths table<string, number>? # Effective width per root bar key
----@field public rootEffectiveHeights table<string, number>? # Effective height per root bar key
+---@field public configuredWidth number? # The primary root's width
+---@field public effectiveWidth number?
+---@field public rootConfiguredWidths table<string, number>? # Width per root bar key
+---@field public rootEffectiveWidths table<string, number>?
+---@field public rootConfiguredHeights table<string, number>? # Height per root bar key
+---@field public rootEffectiveHeights table<string, number>?
 ---@field public barDepths table<string, integer>? # Anchor tree depth per bar key, which sets frame levels
 ---@field [string] TRB.Classes.BarGroup
 
@@ -1435,6 +1436,8 @@ end
 ---@field public hideVersion integer # Bumped by every write that can hide the group or a node or change its alpha
 ---@field public healedHideVersion integer? # hideVersion when a self-driven bar last asserted its own display
 ---@field public layoutVersion integer # Moves each time a layout sizes the container
+---@field public layoutXOffset number? # How far from its anchor point the last layout hung it
+---@field public layoutYOffset number?
 ---@field public fadeDuration number # Seconds for fade transition (0 = instant)
 ---@field public fadeStartAlpha number # Alpha at the moment a fade began (used for normalized progress)
 ---@field public fadeDelayUntil number # GetTime() timestamp when the fade delay expires (0 = no delay active)
@@ -1550,6 +1553,37 @@ function TRB.Classes.BarGroup:GetExtentUnits()
 		return count, nil
 	end
 	return (bounds[count + 1] - bounds[1]) / maxSpan, maxSpan
+end
+
+---Returns how the shown nodes are drawn along the growth axis.
+---@param length number? # Of the whole row, as drawn, if they share it
+---@param size number # Configured size of the widest node, if they don't
+---@param spacing number # Configured size; negative to overlap
+---@param cross number # Their size across the growth axis, as drawn
+---@param border number? # Configured size
+---@return number drawnSpacing
+---@return number[] extents # Of each node
+---@return number drawnLength # Of the whole row
+---@return number? sharedBorder # The border that they overlap by, as drawn, if they share one
+function TRB.Classes.BarGroup:GetDrawnNodes(length, size, spacing, cross, border)
+	local Bar = TRB.Functions.Bar
+	local bounds, count = self.nodeBounds, self.nodeCount
+	-- Uneven ranges size each node by its span, so the widest node gets the full per-node extent.
+	local extentUnits, maxSpan = self:GetExtentUnits()
+	local drawnSpacing, fullExtent, sharedBorder = Bar:GetDrawnSegments(length, size, spacing, count - 1, extentUnits, cross, border)
+	local extents, drawnLength = {}, (count - 1) * drawnSpacing
+	for i = 1, count do
+		local extent = fullExtent
+		if maxSpan ~= nil and bounds ~= nil then
+			extent = extent * (bounds[i + 1] - bounds[i]) / maxSpan
+			if length == nil then
+				extent = Bar:RoundToPixels(extent)
+			end
+		end
+		extents[i] = extent
+		drawnLength = drawnLength + extent
+	end
+	return drawnSpacing, extents, length or drawnLength, sharedBorder
 end
 
 ---Dynamically adjusts the maximum number of nodes in the group.
@@ -1930,9 +1964,9 @@ end
 ---Supports four growth directions: leftRight, rightLeft, topBottom, bottomTop.
 ---Horizontal growth: nodes are placed side by side; `totalExtent` is width.
 ---Vertical growth: nodes are stacked; `totalExtent` is height.
----@param totalWidth number # Total extent available along the growth axis
----@param nodeWidth number # Per-node dimension along the growth axis (ignored if fullWidth is true)
----@param nodeHeight number # Per-node dimension along the cross axis
+---@param totalWidth number? # Total extent available along the growth axis, as drawn (ignored if fullWidth is false)
+---@param nodeWidth number # Configured per-node dimension along the growth axis, which the row adds up from without a total
+---@param nodeHeight number # Per-node dimension along the cross axis, as drawn
 ---@param border number
 function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, border)
 	if self.nodeCount == 0 then
@@ -1955,19 +1989,8 @@ function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, bor
 		nodeCross = nodeHeight
 	end
 
-	local actualNodeExtent = nodeExtent
-	local nodeSpacing = self.spacing
-
-	-- Uneven ranges size each node by its span, so the widest node gets the full per-node extent.
-	local extentUnits, maxSpan = self:GetExtentUnits()
-	local bounds = self.nodeBounds
-
-	if self.fullWidth then
-		actualNodeExtent = (totalExtent - ((self.nodeCount - 1) * nodeSpacing)) / extentUnits
-	end
-
 	-- Set container dimensions
-	local groupExtent = self.fullWidth and totalExtent or (extentUnits * actualNodeExtent + (self.nodeCount - 1) * nodeSpacing)
+	local nodeSpacing, extents, groupExtent, sharedBorder = self:GetDrawnNodes(self.fullWidth and totalExtent or nil, nodeExtent, self.spacing, nodeCross, border)
 
 	if isVerticalGrowth then
 		self.containerFrame:SetWidth(nodeCross)
@@ -2012,14 +2035,10 @@ function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, bor
 		local node = self.nodes[i]
 		if node then
 			if i <= self.nodeCount then
-				local extent = actualNodeExtent
-				if maxSpan ~= nil and bounds ~= nil then
-					extent = actualNodeExtent * (bounds[i + 1] - bounds[i]) / maxSpan
-				end
 				if isVerticalGrowth then
-					node:SetDimensions(nodeCross, extent, border)
+					node:SetDimensions(nodeCross, extents[i], border, sharedBorder)
 				else
-					node:SetDimensions(extent, nodeCross, border)
+					node:SetDimensions(extents[i], nodeCross, border, sharedBorder)
 				end
 
 				node.frame:ClearAllPoints()
@@ -2043,7 +2062,8 @@ function TRB.Classes.BarGroup:ApplyLayout(totalWidth, nodeWidth, nodeHeight, bor
 		end
 	end
 
-	self:LayoutChargeTracker(actualNodeExtent, nodeCross, nodeSpacing, border or 0)
+	local firstNode = self.nodes[1]
+	self:LayoutChargeTracker(extents[1], nodeCross, nodeSpacing, firstNode and firstNode.border or 0)
 end
 
 ---Creates the charge tracker on demand: an invisible group-spanning StatusBar fed the live count,
@@ -2112,26 +2132,27 @@ local function ApplyChargeRechargeEndCap(barGroup, index)
 	local r, g, b, a = TRB.Functions.Color:GetRGBAFromString(config.color, true)
 	band:SetVertexColor(r, g, b, a)
 
-	-- The same half-pixel nudge toward the leading edge as a node's end cap, closing the sub-pixel seam.
+	-- A half-unit nudge toward the leading edge, closing the sub-pixel seam.
 	local edgeNudge = 0.5
+	local capWidth = TRB.Functions.Bar:RoundToPixels(config.width)
 	local fillDirection = (barGroup.nodes[1] and barGroup.nodes[1].fillDirection) or "leftRight"
 	band:ClearAllPoints()
 	if fillDirection == "rightLeft" then
 		band:SetPoint("TOPLEFT", texture, "TOPLEFT", -edgeNudge, 0)
 		band:SetPoint("BOTTOMLEFT", texture, "BOTTOMLEFT", -edgeNudge, 0)
-		band:SetWidth(config.width)
+		band:SetWidth(capWidth)
 	elseif fillDirection == "bottomTop" then
 		band:SetPoint("TOPLEFT", texture, "TOPLEFT", 0, edgeNudge)
 		band:SetPoint("TOPRIGHT", texture, "TOPRIGHT", 0, edgeNudge)
-		band:SetHeight(config.width)
+		band:SetHeight(capWidth)
 	elseif fillDirection == "topBottom" then
 		band:SetPoint("BOTTOMLEFT", texture, "BOTTOMLEFT", 0, -edgeNudge)
 		band:SetPoint("BOTTOMRIGHT", texture, "BOTTOMRIGHT", 0, -edgeNudge)
-		band:SetHeight(config.width)
+		band:SetHeight(capWidth)
 	else
 		band:SetPoint("TOPRIGHT", texture, "TOPRIGHT", edgeNudge, 0)
 		band:SetPoint("BOTTOMRIGHT", texture, "BOTTOMRIGHT", edgeNudge, 0)
-		band:SetWidth(config.width)
+		band:SetWidth(capWidth)
 	end
 	band:Show()
 end
@@ -2185,8 +2206,12 @@ function TRB.Classes.BarGroup:LayoutChargeTracker(nodeExtent, nodeCross, nodeSpa
 
 	local growthDirection = self.growthDirection or "leftRight"
 	local isVerticalGrowth = growthDirection == "topBottom" or growthDirection == "bottomTop"
+	-- The client rounds a bar's empty part to whole units of its own, so the tracker's scale makes one node pitch a whole number.
+	local pitch = math.max(nodeExtent + nodeSpacing, 0.01)
+	local pitchUnits = math.ceil(pitch)
+	local trackerScale = pitch / pitchUnits
 	-- One spacing unit longer than the group, so the fill advances exactly one node pitch per count.
-	local trackerExtent = self.nodeCount * (nodeExtent + nodeSpacing)
+	local trackerExtent = self.nodeCount * pitchUnits
 	local innerExtent = math.max(nodeExtent - (border * 2), 1)
 	local innerCross = math.max(nodeCross - (border * 2), 1)
 
@@ -2210,14 +2235,15 @@ function TRB.Classes.BarGroup:LayoutChargeTracker(nodeExtent, nodeCross, nodeSpa
 	tracker.frame:SetOrientation(isVerticalGrowth and "VERTICAL" or "HORIZONTAL")
 	tracker.frame:SetReverseFill(reverseFill)
 	tracker.frame:SetMinMaxValues(0, self.nodeCount)
+	tracker.frame:SetScale(trackerScale)
 
 	tracker.recharge:ClearAllPoints()
 
 	if isVerticalGrowth then
-		tracker.frame:SetSize(nodeCross, trackerExtent)
+		tracker.frame:SetSize(nodeCross / trackerScale, trackerExtent)
 		tracker.recharge:SetSize(innerCross, innerExtent)
 	else
-		tracker.frame:SetSize(trackerExtent, nodeCross)
+		tracker.frame:SetSize(trackerExtent, nodeCross / trackerScale)
 		tracker.recharge:SetSize(innerExtent, innerCross)
 	end
 

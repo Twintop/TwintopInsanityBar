@@ -312,7 +312,7 @@ function hooks.afterEvents(ctx)
 		Render()
 		check("the bar grows to the highest active slot", group.nodeCount == 5)
 		check("each live slot binds once across two ticks", BindsOf(1) == 1 and BindsOf(2) == 1 and BindsOf(5) == 1 and BindsOf(3) == 0)
-		check("the layout keeps the bar's width", group.layoutWidth == settings.bars.totems.width)
+		check("the layout keeps the bar's width", group.layoutWidth == TRB.Functions.Bar:RoundToPixels(settings.bars.totems.width))
 
 		-- An extension refires the slot's update; its re-fetched object rebinds.
 		stubs.fireEvents("PLAYER_TOTEM_UPDATE:2", ctx.addonName)
@@ -397,6 +397,24 @@ function hooks.afterEvents(ctx)
 	Render()
 	local shownOn, uncolored = IconStates()
 	check("turning the icon on shows every node's icon in the bar's colors, not white", shownOn == group.nodeCount and uncolored == 0)
+
+	-- An upright bar that matches only its width has its height for each slot, not for all of them together.
+	local bar, EditMode = settings.bars.totems, TRB.Functions.EditMode
+	local ownGrowth, ownAnchor, isWidthMatchingEnabled = bar.growthDirection, bar.anchor, EditMode.IsWidthMatchingEnabled
+	bar.growthDirection, bar.anchor = "topBottom", desktop.CopyTable(ownAnchor)
+	bar.anchor.matchWidth = true
+	TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
+	check("an upright bar as wide as another keeps its height for each slot", group.layoutHeight > 3 * bar.height)
+	bar.anchor.barKey, bar.anchor.matchWidth = "screen", false
+	TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
+	check("and for all of them together when its width is its own", group.layoutHeight < 2 * bar.height)
+	EditMode.IsWidthMatchingEnabled = function() return true end
+	TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
+	check("and for each slot when it is as wide as a client frame", group.layoutHeight > 3 * bar.height)
+	EditMode.IsWidthMatchingEnabled = isWidthMatchingEnabled
+	bar.growthDirection, bar.anchor = ownGrowth, ownAnchor
+	TRB.Functions.Bar:ApplyBarGroupsLayout(settings, barGroups)
+	Render()
 
 	-- Show tooltip on hover gives each icon the totem tooltip of its node's slot, and nothing over an empty slot.
 	iconSettings.showTooltip = true

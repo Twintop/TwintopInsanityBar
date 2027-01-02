@@ -717,13 +717,17 @@ end
 ---@param node TRB.Classes.BarNode
 ---@param frac number # Timeline fraction 0..1 (0 = fill start)
 ---@param isVertical boolean # True when the bar fills vertically
----@param thickness number
+---@param thickness number # Configured thickness
 local function PlaceLine(tex, node, frac, isVertical, thickness)
+	thickness = TRB.Functions.Bar:RoundToPixels(thickness)
 	local border = node.border or 0
 	local w, h = node.width, node.height
 	local innerW = math.max(1, w - 2 * border)
 	local innerH = math.max(1, h - 2 * border)
 	local fillDirection = node.fillDirection or "leftRight"
+	-- At least half a line from either end, so none of it covers a border.
+	local reach = thickness / 2 / (isVertical and innerH or innerW)
+	frac = math.max(reach, math.min(frac, 1 - reach))
 	tex:ClearAllPoints()
 	if isVertical then
 		local yFromBottom
@@ -759,6 +763,10 @@ local function PlaceRegion(tex, node, fA, fB, isVertical)
 	local innerH = math.max(1, h - 2 * border)
 	local fillDirection = node.fillDirection or "leftRight"
 	if fA > fB then fA, fB = fB, fA end
+	-- At least a pixel, kept off the border at the end, where a channel's first mark has no length of its own.
+	local shortest = TRB.Functions.Bar:RoundToPixels(1) / (isVertical and innerH or innerW)
+	fB = math.min(math.max(fB, fA + shortest), 1)
+	fA = math.min(fA, fB - shortest)
 	tex:ClearAllPoints()
 	if isVertical then
 		local y1, y2
@@ -770,7 +778,7 @@ local function PlaceRegion(tex, node, fA, fB, isVertical)
 			y2 = border + fB * innerH
 		end
 		tex:SetPoint("BOTTOMLEFT", node.frame, "BOTTOMLEFT", border, y1)
-		tex:SetSize(innerW, math.max(1, y2 - y1))
+		tex:SetSize(innerW, y2 - y1)
 	else
 		local x1, x2
 		if fillDirection == "rightLeft" then
@@ -781,7 +789,7 @@ local function PlaceRegion(tex, node, fA, fB, isVertical)
 			x2 = border + fB * innerW
 		end
 		tex:SetPoint("BOTTOMLEFT", node.frame, "BOTTOMLEFT", x1, border)
-		tex:SetSize(math.max(1, x2 - x1), innerH)
+		tex:SetSize(x2 - x1, innerH)
 	end
 end
 
@@ -1071,19 +1079,35 @@ end
 -- Setup (once per cast) and teardown
 -- ============================================================================
 
+---The latency window as a share of a cast bar's length, in whole pixels, so its zone and a mark that wide match.
+---@param model TRB.Classes.Castbar
+---@param node TRB.Classes.BarNode
+---@return number # 0 without latency
+local function GetDrawnLatencyFraction(model, node)
+	local fraction = model:GetLatencyFraction() or 0
+	if fraction <= 0 then
+		return 0
+	end
+	local extent = TRB.Functions.Bar:IsVerticalFill(node.fillDirection) and node.height or node.width
+	extent = math.max(1, extent - 2 * (node.border or 0))
+	-- In whole units first, as RoundToPixels keeps each size it is asked for.
+	return math.min(1, TRB.Functions.Bar:RoundToPixels(math.max(1, math.floor(fraction * extent + 0.5))) / extent)
+end
+
 ---Returns the latency overlay fraction actually shown for the current cast/channel (0 when disabled by
 ---settings or when latency is zero). SetupOverlays draws the zone on the bar's ending side (high-fraction
 ---end for casts/empowers, low-fraction end for depleting channels). Also feeds cast pushback placement so
 ---the pushback region sits flush against the latency zone.
 ---@param model TRB.Classes.Castbar
+---@param node TRB.Classes.BarNode
 ---@param barSettings table?
 ---@param colors table?
 ---@return number
-local function GetShownLatencyFraction(model, barSettings, colors)
+local function GetShownLatencyFraction(model, node, barSettings, colors)
 	if not (colors and colors.latency and colors.latency.enabled and barSettings and barSettings.showLatency ~= false) then
 		return 0
 	end
-	return model:GetLatencyFraction() or 0
+	return GetDrawnLatencyFraction(model, node)
 end
 
 ---Places the static overlays and threshold lines for the freshly-started cast/channel/empower.
@@ -1101,7 +1125,7 @@ function CastbarRenderer:SetupOverlays(model)
 	-- Latency zone: the final `latency` window (safe-to-queue region), drawn on the bar's ending side. A
 	-- cast/empower grows L->R and ends at fraction 1, so its zone is [1-latFrac, 1]; a channel depletes
 	-- toward fraction 0, so its ending-side zone is [0, latFrac].
-	local latFrac = GetShownLatencyFraction(model, barSettings, colors)
+	local latFrac = GetShownLatencyFraction(model, node, barSettings, colors)
 	-- latFrac > 0 already implies colors.latency exists (see GetShownLatencyFraction).
 	local latencyColor = colors ~= nil and colors.latency or nil
 	if latFrac > 0 and latencyColor ~= nil then
@@ -1125,7 +1149,7 @@ function CastbarRenderer:SetupOverlays(model)
 		-- Latency-sized ticks (spell channels only): each mark spans one latency window toward the higher-time end.
 		local tickLatFrac = 0
 		if barSettings.tickLatencyWidth == true and not model.tradeskill then
-			tickLatFrac = model:GetLatencyFraction() or 0
+			tickLatFrac = GetDrawnLatencyFraction(model, node)
 			-- Regions that would merge into a solid fill (latency window >= tick interval) degrade to plain lines.
 			local spacing = (model.tickInterval ~= nil and model.duration ~= nil and model.duration > 0) and (model.tickInterval / model.duration) or 0
 			if spacing <= 0 or tickLatFrac >= spacing then
@@ -1189,7 +1213,7 @@ function CastbarRenderer:UpdatePushbackOverlay(model)
 	pool.pushback:SetColorTexture(r, g, b, a)
 	-- Pushback sits flush against the inner edge of the latency zone (or the bar end when no latency
 	-- overlay is shown), since latency always occupies the final stretch of the timeline.
-	local outer = 1 - GetShownLatencyFraction(model, barSettings, colors)
+	local outer = 1 - GetShownLatencyFraction(model, node, barSettings, colors)
 	PlaceRegion(pool.pushback, node, math.max(0, outer - pbFrac), outer, isVertical)
 	pool.pushback:Show()
 end

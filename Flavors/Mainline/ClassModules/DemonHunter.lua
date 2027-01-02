@@ -1353,16 +1353,13 @@ local function UpdateResourceBar()
 						
 						-- Collapsing Star threshold (only visible when buff is active)
 						local thresholds = sfNode:GetThresholds()
-						local sfResourceFrame = sfNode:GetFrame()
 						local spell = spells.collapsingStarThreshold
 						local csDictEntry = specCacheSettings.thresholds.thresholdDictionary[spell.settingKey]
 						if thresholds[1] and csDictEntry and csDictEntry.enabled then
-							local showThreshold = false
 							local thresholdColor = specCacheSettings.colors.threshold.over.color
 							local frameLevel = frameLevels.thresholdOver
 							
 							if metaActive and talents:IsTalentActive(spells.collapsingStar) then
-								showThreshold = true
 								local collapsingStarSnapshot = snapshots[spells.collapsingStar.id]
 								local resourceAmount = spells.collapsingStarThreshold.resource
 
@@ -1396,28 +1393,31 @@ local function UpdateResourceBar()
 								end
 
 								if hideThreshold then
-									thresholds[1]:Hide()
+									Threshold:Hide(spell.settingKey, thresholds[1])
 								else
-									-- Per-threshold line width override (only when line override is enabled)
-									if csDictEntry.line and csDictEntry.line.enabled and csDictEntry.line.width then
-										thresholds[1]:SetWidth(csDictEntry.line.width)
-									else
-										thresholds[1]:SetWidth(specCacheSettings.thresholds.properties.width)
+									-- The line's own width and overlap win over the shared ones.
+									local lineThickness = specCacheSettings.thresholds.properties.width
+									local overlapBorder = specCacheSettings.thresholds.properties.overlapBorder
+									if csDictEntry.line and csDictEntry.line.enabled then
+										lineThickness = csDictEntry.line.width or lineThickness
+										if csDictEntry.line.overlapBorder ~= nil then
+											overlapBorder = csDictEntry.line.overlapBorder
+										end
 									end
-									-- Drops the size record so RepositionThreshold still rewrites the size this tick, as before.
-									thresholds[1].trbWidth = nil
-									
+
 									thresholds[1]:SetFrameLevel(frameLevel)
-									thresholds[1]:Show()
 									
 									-- Set the threshold color using the proper method
 									Color:SetThresholdColor(thresholds[1], thresholdColor, true)
 									
-									Threshold:RepositionThreshold(specCacheSettings, spell.settingKey, thresholds[1], showThreshold, sfResourceFrame, resourceAmount, max)
+									local sfSettings = specCacheSettings.comboPoints
+									Threshold:RepositionThresholdCustomBar(spell.settingKey, thresholds[1], true, sfNode:GetFrame(), resourceAmount, max, nil, sfSettings.border, nil, sfSettings.fillDirection, lineThickness, overlapBorder)
 								end
 							else
-								thresholds[1]:Hide()
+								Threshold:Hide(spell.settingKey, thresholds[1])
 							end
+						else
+							Threshold:Hide(spell.settingKey, thresholds[1])
 						end
 					end
 				end

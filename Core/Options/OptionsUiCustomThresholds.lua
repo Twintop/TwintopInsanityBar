@@ -981,9 +981,7 @@ function TRB.Functions.OptionsUi.CustomThresholds:GenerateCustomThresholdsPanel(
 			local _, _, _, dictIcon = GetSelectedDictEntrySections()
 			if dictIcon == nil then return end
 			value = TRB.Functions.OptionsUi.Primitives:EditBoxSetTextMinMax(self, value)
-			-- returnAsNumber=true so icon override fields (border, width, height, xPos, yPos) are
-			-- stored as numbers; RoundTo defaults to returning a string, which breaks numeric
-			-- comparisons downstream (e.g. SetThresholdIcon's `effectiveBorder < 1`).
+			-- returnAsNumber=true, as RoundTo returns a string by default and icon override fields are stored as numbers.
 			dictIcon[fieldName] = TRB.Functions.Number:RoundTo(value, decimals or 0, nil, true)
 			RefreshRuntime()
 		end)

@@ -226,18 +226,35 @@ function hooks.afterEvents(ctx)
 	Remap()
 	check("Polished Focus makes it 6 stacks each, the last charge holding the 2 left over", TRB.Data.character.shatterStackThreshold == 6
 		and group.nodeCount == 4 and Bounds(0, 6, 12, 18, 20) and Range(3, 12, 18) and Range(4, 18, 20))
+	---How far the charges reach, from the first one's start to the last one's end.
+	---@return number
+	local function GetDrawnWidth()
+		local drawnWidth = Bar:GetDrawnSpacing(Bar:GetEffectiveSpacing(shatterSettings), Node(1).width, Node(1).height) * (group.nodeCount - 1)
+		for i = 1, group.nodeCount do
+			drawnWidth = drawnWidth + Node(i).width
+		end
+		return drawnWidth
+	end
 	check("the last charge is a third as wide", Near(Node(1).width, Node(3).width) and Near(Node(4).width * 3, Node(1).width))
+	check("and ends with the bar that they are matched to", shatterSettings.anchor.matchWidth == true and Near(GetDrawnWidth(), barGroups.primary.layoutWidth))
 
 	-- With a fixed node width, the size the anchor tree and Edit Mode read is what the bar draws.
-	local savedMatchWidth = shatterSettings.anchor.matchWidth
-	shatterSettings.anchor.matchWidth = false
+	local savedMatchWidth, savedWidth = shatterSettings.anchor.matchWidth, shatterSettings.width
+	-- 44 pixels on the harness's screen, a third of which isn't whole pixels.
+	shatterSettings.anchor.matchWidth, shatterSettings.width = false, 31
 	Layout()
-	local drawnWidth = Bar:GetEffectiveSpacing(shatterSettings) * (group.nodeCount - 1)
-	for i = 1, group.nodeCount do
-		drawnWidth = drawnWidth + Node(i).width
-	end
-	check("a fixed node width sizes a full charge, and the bar reports the width it draws", Near(Node(1).width, shatterSettings.width)
-		and Near(Bar:GetMultiNodeBarTotalWidth("shatter", shatterSettings, group), drawnWidth))
+	local spacing, drawnWidth = Bar:GetEffectiveSpacing(shatterSettings), GetDrawnWidth()
+	local totalWidth, reportedWidth = Bar:GetMultiNodeBarTotalWidth("shatter", shatterSettings, group)
+	check("a fixed node width sizes a full charge, and the bar reports the width it draws", Near(Node(1).width, Bar:RoundToPixels(shatterSettings.width))
+		and Near(reportedWidth, drawnWidth) and Near(group.layoutWidth, drawnWidth))
+	check("beside the one that its settings add up to", Near(totalWidth, shatterSettings.width * (3 + 1 / 3) + spacing * (group.nodeCount - 1)))
+	check("the last charge is the whole pixels nearest to a third of that", Near(Node(4).width, 15 / 1.40625))
+	shatterSettings.width = 13
+	Layout()
+	-- A border of 2 units is 3 pixels on the harness's screen, which has 1.40625 to a unit.
+	check("a last charge too narrow for the border that the others share keeps its fill, with a border a pixel thinner", shatterSettings.border == 2
+		and Near(Node(1).border, 3 / 1.40625) and Near(Node(3).border, 3 / 1.40625) and Near(Node(4).border, 2 / 1.40625) and Node(4).width - 2 * Node(4).border > 1 / 1.40625)
+	shatterSettings.width = savedWidth
 	shatterSettings.anchor.matchWidth = savedMatchWidth
 	Layout()
 

@@ -193,33 +193,23 @@ local function ShowTooltip(handle)
 end
 
 -- The border around the bar last clicked; it rides that bar's handle.
----@type Frame?
+---@type Frame|BackdropTemplate|nil
 local selectionFrame = nil
 
 ---@param handle TRB.Classes.PreviewHandle
 local function SelectHandle(handle)
-	if selectionFrame == nil then
-		selectionFrame = CreateFrame("Frame", nil, handle)
-		local function Edge(point, relativePoint, width, height)
-			local edge = selectionFrame:CreateTexture(nil, "OVERLAY")
-			edge:SetColorTexture(1, 0.82, 0, 1)
-			edge:SetPoint(point, selectionFrame, point, 0, 0)
-			edge:SetPoint(relativePoint, selectionFrame, relativePoint, 0, 0)
-			if width ~= nil then
-				edge:SetWidth(width)
-			else
-				edge:SetHeight(height)
-			end
-		end
-		Edge("TOPLEFT", "TOPRIGHT", nil, SELECTION_THICKNESS)
-		Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, SELECTION_THICKNESS)
-		Edge("TOPLEFT", "BOTTOMLEFT", SELECTION_THICKNESS, nil)
-		Edge("TOPRIGHT", "BOTTOMRIGHT", SELECTION_THICKNESS, nil)
-	end
+	local outset = TRB.Functions.Bar:RoundToPixels(SELECTION_OUTSET)
+	selectionFrame = selectionFrame or CreateFrame("Frame", nil, handle, "BackdropTemplate")
+	-- Every time, as the UI scale can have changed since the last click.
+	selectionFrame:SetBackdrop({
+		edgeFile = "Interface\\Buttons\\WHITE8X8",
+		edgeSize = TRB.Functions.Bar:RoundToPixels(SELECTION_THICKNESS)
+	})
+	selectionFrame:SetBackdropBorderColor(1, 0.82, 0, 1)
 	selectionFrame:SetParent(handle)
 	selectionFrame:ClearAllPoints()
-	selectionFrame:SetPoint("TOPLEFT", handle, "TOPLEFT", -SELECTION_OUTSET, SELECTION_OUTSET)
-	selectionFrame:SetPoint("BOTTOMRIGHT", handle, "BOTTOMRIGHT", SELECTION_OUTSET, -SELECTION_OUTSET)
+	selectionFrame:SetPoint("TOPLEFT", handle, "TOPLEFT", -outset, outset)
+	selectionFrame:SetPoint("BOTTOMRIGHT", handle, "BOTTOMRIGHT", outset, -outset)
 	selectionFrame:Show()
 end
 

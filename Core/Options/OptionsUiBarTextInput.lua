@@ -129,7 +129,7 @@ function TRB.Functions.OptionsUi.BarTextInput:CreateBarTextInputPanel(parent, na
 	s.ScrollFrame = CreateFrame("EditBox", nil, s, "BackdropTemplate")
 	local e = s.ScrollFrame
 	e:SetTextInsets(4, 4, 0, 0)
-	s:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(s, {
 		bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		edgeFile = "Interface\\ChatFrame\\ChatFrameBackground",
 		tile = true,

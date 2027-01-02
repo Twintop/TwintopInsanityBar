@@ -233,7 +233,7 @@ function OptionsFrame:EnsureFrame()
 	-- Main frame
 	local mainFrame = CreateFrame("Frame", "TRB_OptionsFrame", UIParent, "BackdropTemplate")
 	mainFrame:SetSize(FRAME_WIDTH, FRAME_HEIGHT)
-	mainFrame:SetPoint("CENTER")
+	TRB.Functions.Bar:AnchorRootContainer(mainFrame, "CENTER", UIParent)
 	mainFrame:SetFrameStrata("DIALOG")
 	mainFrame:EnableMouse(true)
 	mainFrame:SetBackdrop({
@@ -295,7 +295,6 @@ function OptionsFrame:EnsureFrame()
 
 	-- Divider under title
 	local titleDivider = mainFrame:CreateTexture(nil, "ARTWORK")
-	titleDivider:SetHeight(1)
 	titleDivider:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 0, 0)
 	titleDivider:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
 	titleDivider:SetColorTexture(0.4, 0.4, 0.4, 0.8)
@@ -304,7 +303,6 @@ function OptionsFrame:EnsureFrame()
 	local navFrame = CreateFrame("Frame", nil, mainFrame, "BackdropTemplate")
 	navFrame:SetWidth(NAV_WIDTH)
 	navFrame:SetPoint("TOPLEFT", 4, -(TITLE_HEIGHT + 4))
-	navFrame:SetPoint("BOTTOMLEFT", 4, 4 + FOOTER_HEIGHT + 1)
 	navFrame:SetBackdrop({
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -329,7 +327,6 @@ function OptionsFrame:EnsureFrame()
 
 	-- Vertical divider between nav and content
 	local navDivider = mainFrame:CreateTexture(nil, "ARTWORK")
-	navDivider:SetWidth(1)
 	navDivider:SetPoint("TOPLEFT", navFrame, "TOPRIGHT", 0, 0)
 	navDivider:SetPoint("BOTTOMLEFT", navFrame, "BOTTOMRIGHT", 0, 0)
 	navDivider:SetColorTexture(0.4, 0.4, 0.4, 0.8)
@@ -343,10 +340,20 @@ function OptionsFrame:EnsureFrame()
 
 	-- Divider above footer
 	local footerDivider = mainFrame:CreateTexture(nil, "ARTWORK")
-	footerDivider:SetHeight(1)
 	footerDivider:SetPoint("BOTTOMLEFT", footerFrame, "TOPLEFT", 0, 0)
 	footerDivider:SetPoint("BOTTOMRIGHT", footerFrame, "TOPRIGHT", 0, 0)
 	footerDivider:SetColorTexture(0.4, 0.4, 0.4, 0.8)
+	navFrame:SetPoint("BOTTOMLEFT", footerDivider, "TOPLEFT", 0, 0)
+
+	-- The client rounds each edge to a pixel on its own, so a divider of one unit is two pixels wide in some places.
+	local function SizeDividers()
+		local thickness = TRB.Functions.Bar:RoundToPixels(1)
+		titleDivider:SetHeight(thickness)
+		navDivider:SetWidth(thickness)
+		footerDivider:SetHeight(thickness)
+	end
+	SizeDividers()
+	TRB.Functions.Bar:AddScaleListener(SizeDividers)
 
 	-- Footer: version text (left) — click to copy
 	local versionStr = TRB.Details.addonVersion
@@ -388,11 +395,10 @@ function OptionsFrame:EnsureFrame()
 	local discordBtn = CreateFrame("Button", nil, footerFrame, "BackdropTemplate")
 	discordBtn:SetSize(FOOTER_BTN_WIDTH, 20)
 	discordBtn:SetPoint("RIGHT", -4, 0)
-	discordBtn:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(discordBtn, {
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 1,
-		insets = { left = 1, right = 1, top = 1, bottom = 1 },
 	})
 	discordBtn:SetBackdropColor(0, 0, 0, 1)
 	discordBtn:SetBackdropBorderColor(blurpleR, blurpleG, blurpleB, 1)
@@ -423,11 +429,10 @@ function OptionsFrame:EnsureFrame()
 	local kofiBtn = CreateFrame("Button", nil, footerFrame, "BackdropTemplate")
 	kofiBtn:SetSize(FOOTER_BTN_WIDTH, 20)
 	kofiBtn:SetPoint("RIGHT", discordBtn, "LEFT", -6, 0)
-	kofiBtn:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(kofiBtn, {
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 1,
-		insets = { left = 1, right = 1, top = 1, bottom = 1 },
 	})
 	kofiBtn:SetBackdropColor(0, 0, 0, 1)
 	kofiBtn:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
@@ -458,11 +463,10 @@ function OptionsFrame:EnsureFrame()
 	local githubBtn = CreateFrame("Button", nil, footerFrame, "BackdropTemplate")
 	githubBtn:SetSize(FOOTER_BTN_WIDTH, 20)
 	githubBtn:SetPoint("RIGHT", kofiBtn, "LEFT", -6, 0)
-	githubBtn:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(githubBtn, {
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 1,
-		insets = { left = 1, right = 1, top = 1, bottom = 1 },
 	})
 	githubBtn:SetBackdropColor(0, 0, 0, 1)
 	githubBtn:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
@@ -493,11 +497,10 @@ function OptionsFrame:EnsureFrame()
 	local newsBtn = CreateFrame("Button", nil, footerFrame, "BackdropTemplate")
 	newsBtn:SetSize(FOOTER_BTN_WIDTH, 20)
 	newsBtn:SetPoint("RIGHT", githubBtn, "LEFT", -6, 0)
-	newsBtn:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(newsBtn, {
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		edgeSize = 1,
-		insets = { left = 1, right = 1, top = 1, bottom = 1 },
 	})
 	newsBtn:SetBackdropColor(0.1, 0.1, 0.1, 1)
 	newsBtn:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
@@ -523,8 +526,8 @@ function OptionsFrame:EnsureFrame()
 
 	-- Right content area (above footer)
 	local contentArea = CreateFrame("Frame", "TRB_OptionsFrame_Content", mainFrame)
-	contentArea:SetPoint("TOPLEFT", navFrame, "TOPRIGHT", 1, 0)
-	contentArea:SetPoint("BOTTOMRIGHT", mainFrame, "BOTTOMRIGHT", -4, 4 + FOOTER_HEIGHT + 1)
+	contentArea:SetPoint("TOPLEFT", navDivider, "TOPRIGHT", 0, 0)
+	contentArea:SetPoint("BOTTOMRIGHT", footerDivider, "TOPRIGHT", 0, 0)
 	ConfigureDragHandle(contentArea, mainFrame)
 
 	-- Store references on self

@@ -2,6 +2,7 @@
 local desktop = _G --[[@as table<string, any>]]
 local debug = desktop.debug
 local parity = desktop.require("drivers.parity")
+local client = desktop.require("drivers.client-pixels")
 
 -- State the hooks share: recorded tab groups, Textures editors, frame names, and anchor points.
 local drv = {}
@@ -30,6 +31,7 @@ function hooks.afterInstall(ctx)
 	end)
 
 	parity.Install(ctx)
+	client.InstallBackdrops()
 
 	-- A menu description that records what it was asked to draw.
 	local function newDesc(label, kind)
@@ -345,6 +347,43 @@ function hooks.afterEvents(ctx)
 			i = i + 1
 		end
 		print(string.format("TABDRIVER groups=%d tabsDrained=%d errors=%d editors=%d", #groups, drained, errors, #drv.editors))
+
+		-- The client draws a flat border evenly only as whole pixels.
+		local flatEdges = { ["Interface\\Buttons\\WHITE8X8"] = true, ["Interface\\ChatFrame\\ChatFrameBackground"] = true }
+		---Whether a frame is on the bars, which pixel-sizes checks, and which leave the lines of an earlier build behind.
+		---@param frame table?
+		---@return boolean
+		local function IsOnBars(frame)
+			while frame ~= nil and frame ~= G.TwintopResourceBarFrame do
+				frame = frame:GetParent()
+			end
+			return frame ~= nil
+		end
+		---@return integer uneven
+		---@return integer count
+		---@return table<table, string> colors # Each frame's border and the background in it
+		local function ReadFlatBorders()
+			local uneven, count, colors = 0, 0, {}
+			for _, frame in ipairs(G.__harness.frames) do
+				local backdrop = rawget(frame, "__backdrop")
+				if backdrop ~= nil and flatEdges[backdrop.edgeFile] and not IsOnBars(frame) then
+					count = count + 1
+					uneven = uneven + (client.IsWhole(backdrop.edgeSize) and 0 or 1)
+					colors[frame] = table.concat({ frame:GetBackdropBorderColor() }, " ") .. " " .. table.concat({ frame:GetBackdropColor() }, " ")
+				end
+			end
+			return uneven, count, colors
+		end
+		local uneven, count, colors = ReadFlatBorders()
+		check("every flat border on every tab is whole pixels (" .. uneven .. " of " .. count .. " aren't)", uneven == 0 and count > 1000)
+		client.world.scale = 0.9
+		ctx.stubs.fireEvents("UI_SCALE_CHANGED", ctx.addonName)
+		local stale, _, newColors = ReadFlatBorders()
+		local recolored = 0
+		for frame, color in pairs(colors) do
+			recolored = recolored + (newColors[frame] == color and 0 or 1)
+		end
+		check("and after a change of the UI scale (" .. stale .. " aren't), each in its own colors (" .. recolored .. " aren't)", stale == 0 and recolored == 0)
 
 		-- ===== Color Indicator target menus =====
 		do

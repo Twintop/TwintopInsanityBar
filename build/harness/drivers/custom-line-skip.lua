@@ -914,6 +914,31 @@ function hooks.afterEvents(ctx)
 		return (cache.iconStaggerX or 0) ~= 0 or (cache.iconStaggerY or 0) ~= 0
 	end
 	check("which moves one of two icons in the same place", IsShifted("power") ~= IsShifted("nearby"))
+	-- On the harness's screen, with 1.40625 pixels to a unit, a width of 28 is 39 whole pixels and a gap of 2 is 3.
+	local shift = math.abs((CacheOf("power").iconStaggerX or 0) - (CacheOf("nearby").iconStaggerX or 0))
+	check("by its width and the gap as drawn", icons.width == 28 and icons.overlapSpacing == 2 and math.abs(shift - (39 + 3) / 1.40625) < 1e-6, shift)
+	---How far apart the two are once the options window has set how much of an icon others may cover.
+	---@param allowance number # Percent
+	---@return number
+	local function GetShift(allowance)
+		icons.overlapAllowance = allowance
+		TRB.Functions.Class.TriggerResourceBarUpdates = function() end
+		Threshold:RedrawThresholdLines()
+		TRB.Functions.Class.TriggerResourceBarUpdates = innerUpdates
+		return math.abs((CacheOf("power").iconStaggerX or 0) - (CacheOf("nearby").iconStaggerX or 0))
+	end
+	-- 3 units less on each side, which are 4 pixels.
+	shift = GetShift(20)
+	check("and closer by whole pixels where icons may overlap", math.abs(shift - (39 - 2 * 4 + 3) / 1.40625) < 1e-6, shift)
+	check("which ends with the setting", math.abs(GetShift(0) - (39 + 3) / 1.40625) < 1e-6)
+	-- On a bar that fills sideways they stack by their height: 21 units are 30 pixels, and 2 units less on each side are 3.
+	local ownDirection, ownHeight = settings.bar.fillDirection, icons.height
+	settings.bar.fillDirection, icons.height = "leftRight", 21
+	GetShift(20)
+	shift = math.abs((CacheOf("power").iconStaggerY or 0) - (CacheOf("nearby").iconStaggerY or 0))
+	check("and by their height on a bar that fills sideways", math.abs(shift - (30 - 2 * 3 + 3) / 1.40625) < 1e-6, shift)
+	settings.bar.fillDirection, icons.height = ownDirection, ownHeight
+	GetShift(0)
 	check("and raises both above every line", FrameOf("power").icon:GetFrameLevel() > frameLevels.thresholdOver and FrameOf("nearby").icon:GetFrameLevel() > frameLevels.thresholdOver)
 	Redraws("A line leaving an icon laid out beside it", (WITH_NEARBY:gsub(" power", "")), function()
 		entries.power.enabled = false

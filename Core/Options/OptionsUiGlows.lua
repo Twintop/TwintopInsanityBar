@@ -165,7 +165,7 @@ function TRB.Functions.OptionsUi.Glows:GenerateGlowsPanel(parent, controls, yCoo
 	previewBar:SetMinMaxValues(0, 1)
 	previewBar:SetValue(0.7)
 	previewBar:SetStatusBarColor(TRB.Functions.Color:GetRGBAFromString("FF3C3C8C", true))
-	previewBar:SetBackdrop({
+	TRB.Functions.OptionsUi.Primitives:SetFlatBackdrop(previewBar, {
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 		edgeFile = "Interface\\Buttons\\WHITE8X8",
 		tile = true,

@@ -7,30 +7,44 @@ TRB.Functions.Threshold = {}
 local ICON_OVERLAP_MODES = TRB.Data.constants.thresholdIconOverlapModes
 
 
+-- In UI units: keeps a fill that ends exactly between two pixels inside its line. Below AnchorRootContainer's shift.
+local LINE_MARGIN = 0.0025
+
+---Where a line starts along its bar, from the side the bar fills from. A status bar draws its empty part in whole UI units,
+---so at the line's own value the fill can end up to half a unit off; the line then moves just enough to cover that end.
+---@param size number # The bar's length along its fill
+---@param value number
+---@param maxResource number
+---@param thickness number # The line's drawn thickness
+---@return number
+local function GetLineOffset(size, value, maxResource, thickness)
+	local empty = size - value * size / maxResource
+	local fillEnd = size - math.floor(empty + 0.501)
+	local offset = size - math.ceil(empty - 0.001)
+	return math.max(math.min(offset, fillEnd - LINE_MARGIN), fillEnd - thickness + LINE_MARGIN, 0)
+end
+
 ---Returns the anchoring parameters for positioning a threshold line based on fill direction.
 ---@param fillDirection trbFillDirection? # The fill direction of the bar
 ---@param effectiveWidth number # The rendered width of the parent frame
 ---@param effectiveHeight number # The rendered height of the parent frame
 ---@param value number # The resource value at which to position the threshold
 ---@param maxResource number # The maximum resource value
+---@param thickness number # The line's drawn thickness
 ---@return string anchorPoint # The anchor point on the threshold line
 ---@return string parentAnchor # The anchor point on the parent frame
 ---@return number xOffset # The x-axis offset
 ---@return number yOffset # The y-axis offset
 ---@return number effectiveSize # The effective dimension used for factor calculation
-local function GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource)
+local function GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, thickness)
 	if fillDirection == "rightLeft" then
-		local factor = effectiveWidth / maxResource
-		return "RIGHT", "RIGHT", -math.floor(value * factor), 0, effectiveWidth
+		return "RIGHT", "RIGHT", -GetLineOffset(effectiveWidth, value, maxResource, thickness), 0, effectiveWidth
 	elseif fillDirection == "bottomTop" then
-		local factor = effectiveHeight / maxResource
-		return "BOTTOM", "BOTTOM", 0, math.floor(value * factor), effectiveHeight
+		return "BOTTOM", "BOTTOM", 0, GetLineOffset(effectiveHeight, value, maxResource, thickness), effectiveHeight
 	elseif fillDirection == "topBottom" then
-		local factor = effectiveHeight / maxResource
-		return "TOP", "TOP", 0, -math.floor(value * factor), effectiveHeight
+		return "TOP", "TOP", 0, -GetLineOffset(effectiveHeight, value, maxResource, thickness), effectiveHeight
 	else -- "leftRight" or nil (default)
-		local factor = effectiveWidth / maxResource
-		return "LEFT", "LEFT", math.floor(value * factor), 0, effectiveWidth
+		return "LEFT", "LEFT", GetLineOffset(effectiveWidth, value, maxResource, thickness), 0, effectiveWidth
 	end
 end
 
@@ -244,18 +258,21 @@ end
 ---@param effectiveWidth number
 ---@param effectiveHeight number
 ---@param lineThickness number
----@param borderSubtraction number
+---@param border number|string|nil # The border the line stops short of at both ends, if it does
 ---@return number crossSection # The line's length across the bar
-local function SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, borderSubtraction)
+---@return number drawnThickness # What to place the line with; a width of 0 is placed as 1, which keeps its icon in line
+local function SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, border)
+	local Bar = TRB.Functions.Bar
 	local crossSection = IsVerticalFillDirection(fillDirection) and effectiveWidth or effectiveHeight
-	crossSection = math.max((crossSection or 0) - (borderSubtraction or 0), 0)
+	crossSection = math.max((crossSection or 0) - 2 * Bar:GetDrawnBorder(border, effectiveWidth, effectiveHeight), 0)
+	lineThickness = Bar:RoundToPixels(lineThickness)
 
 	-- A width of 0 should make the line effectively invisible. Rather than hiding the
 	-- frame or zeroing its alpha (which would also hide child elements like the icon),
 	-- render a fully transparent 0.001px-wide line by setting the alpha on the line
 	-- texture only, leaving child frames untouched. The sub-pixel width keeps anchored
 	-- child elements aligned as if the line had no meaningful footprint.
-	local invisible = (lineThickness or 0) <= 0
+	local invisible = lineThickness <= 0
 	if invisible then
 		lineThickness = 0.001
 		if thresholdLine.texture ~= nil then
@@ -272,7 +289,7 @@ local function SetThresholdLineDimensions(thresholdLine, fillDirection, effectiv
 	else
 		SetThresholdLineSize(thresholdLine, lineThickness, crossSection)
 	end
-	return crossSection
+	return crossSection, invisible and 1 or lineThickness
 end
 
 ---Center of a line along its bar axis, measured from the parent's left or bottom edge.
@@ -322,22 +339,24 @@ end
 ---@param threshold TRB.Classes.ThresholdFrame
 ---@param cache table
 local function AnchorThresholdIcon(threshold, cache)
+	local Bar = TRB.Functions.Bar
 	local setPoint, relativePoint = GetIconAnchorPoints(cache.iconRelativeTo, cache.iconFillDirection)
 	threshold.icon:ClearAllPoints()
-	threshold.icon:SetPoint(setPoint, threshold, relativePoint, cache.iconXPos + (cache.iconStaggerX or 0), cache.iconYPos + (cache.iconStaggerY or 0))
-	threshold.icon:SetSize(cache.iconWidth, cache.iconHeight)
+	threshold.icon:SetPoint(setPoint, threshold, relativePoint, Bar:RoundToPixels(cache.iconXPos) + (cache.iconStaggerX or 0), Bar:RoundToPixels(cache.iconYPos) + (cache.iconStaggerY or 0))
+	threshold.icon:SetSize(Bar:RoundToPixels(cache.iconWidth), Bar:RoundToPixels(cache.iconHeight))
 end
 
----Applies an icon's border backdrop, restoring the last threshold border color that SetBackdrop resets.
----@param threshold TRB.Classes.ThresholdFrame
+---Gives an icon its border as an otherwise clear backdrop. SetBackdrop resets the border's color, which is the caller's to set.
+---@param icon TRB.Classes.ThresholdFrame.Icon
 ---@param border number
-local function ApplyThresholdIconBorder(threshold, border)
-	if border < 1 then
-		threshold.icon:SetBackdrop({
+local function SetIconBackdrop(icon, border)
+	border = TRB.Functions.Bar:RoundToPixels(border)
+	if border <= 0 then
+		icon:SetBackdrop({
 			insets = { left = 0, right = 0, top = 0, bottom = 0 }
 		})
 	else
-		threshold.icon:SetBackdrop({
+		icon:SetBackdrop({
 			edgeFile = "Interface\\Buttons\\WHITE8X8",
 			tile = true,
 			tileSize = 4,
@@ -345,7 +364,14 @@ local function ApplyThresholdIconBorder(threshold, border)
 			insets = { left = 0, right = 0, top = 0, bottom = 0 }
 		})
 	end
-	threshold.icon:SetBackdropColor(0, 0, 0, 0)
+	icon:SetBackdropColor(0, 0, 0, 0)
+end
+
+---Applies an icon's border backdrop, restoring the last threshold border color that SetBackdrop resets.
+---@param threshold TRB.Classes.ThresholdFrame
+---@param border number
+local function ApplyThresholdIconBorder(threshold, border)
+	SetIconBackdrop(threshold.icon, border)
 	-- Falls back to black only before the first color pass.
 	local bc = threshold.icon.borderColorCache
 	if bc ~= nil then
@@ -429,10 +455,11 @@ end
 ---@return number bottom
 ---@return number top
 local function GetIconBounds(cache)
-	local width = cache.iconWidth
-	local height = cache.iconHeight
-	local xPos = cache.iconXPos
-	local yPos = cache.iconYPos
+	local Bar = TRB.Functions.Bar
+	local width = Bar:RoundToPixels(cache.iconWidth)
+	local height = Bar:RoundToPixels(cache.iconHeight)
+	local xPos = Bar:RoundToPixels(cache.iconXPos)
+	local yPos = Bar:RoundToPixels(cache.iconYPos)
 	local halfCross = (cache.lineCross or 0) / 2
 	local relativeTo = cache.iconRelativeTo
 	if IsVerticalFillDirection(cache.iconFillDirection) then
@@ -712,7 +739,7 @@ end
 local function SolveIconLayout(layout, iconSettings)
 	layout.dirty = false
 	local maxRows = iconSettings.overlapMode == ICON_OVERLAP_MODES.TOP_ONLY and 1 or math.max(tonumber(iconSettings.overlapMaxRows) or 1, 1)
-	local spacing = tonumber(iconSettings.overlapSpacing) or 0
+	local spacing = TRB.Functions.Bar:RoundToPixels(iconSettings.overlapSpacing)
 	-- Icons may overlap by this share of their size, so collisions test inset bounds and rows pack tighter.
 	local allowance = math.min(math.max((tonumber(iconSettings.overlapAllowance) or 0) / 100, 0), 0.9)
 	-- Stacked rows sit exactly `spacing` apart, so the test needs slack against rounding in fractional bounds.
@@ -739,10 +766,8 @@ local function SolveIconLayout(layout, iconSettings)
 		local excluded = icon ~= nil and icon.excludeFromLayout == true
 		if cache.layoutDrawn and cache.iconWidth ~= nil and not excluded then
 			local left, right, bottom, top = GetIconBounds(cache)
-			local insetX = math.floor(cache.iconWidth * allowance / 2 + 0.5)
-			local insetY = math.floor(cache.iconHeight * allowance / 2 + 0.5)
-			entry.insetX = insetX
-			entry.insetY = insetY
+			local insetX = TRB.Functions.Bar:RoundToPixels(math.floor(cache.iconWidth * allowance / 2 + 0.5))
+			local insetY = TRB.Functions.Bar:RoundToPixels(math.floor(cache.iconHeight * allowance / 2 + 0.5))
 			entry.left = left + insetX
 			entry.right = right - insetX
 			entry.bottom = bottom + insetY
@@ -786,7 +811,7 @@ local function SolveIconLayout(layout, iconSettings)
 		local entry = order[i]
 		local cache = entry.cache
 		local isVertical = IsVerticalFillDirection(cache.iconFillDirection)
-		local pitch = (isVertical and cache.iconWidth - 2 * entry.insetX or cache.iconHeight - 2 * entry.insetY) + spacing
+		local pitch = (isVertical and entry.right - entry.left or entry.top - entry.bottom) + spacing
 		-- Rows grow away from the bar: Above moves up (left on vertical bars), Below and Middle move down (right).
 		local direction
 		if cache.iconRelativeTo == "TOP" then
@@ -945,8 +970,8 @@ local function SetThresholdIconSizeAndPosition(settings, thresholdLine, fillDire
 		local setPoint, setPointRelativeTo = GetIconAnchorPoints(settings.thresholds.icons.relativeTo, fillDirection)
 
 		thresholdLine.icon:ClearAllPoints()
-		thresholdLine.icon:SetPoint(setPoint, thresholdLine, setPointRelativeTo, settings.thresholds.icons.xPos, settings.thresholds.icons.yPos)
-		thresholdLine.icon:SetSize(settings.thresholds.icons.width, settings.thresholds.icons.height)
+		thresholdLine.icon:SetPoint(setPoint, thresholdLine, setPointRelativeTo, TRB.Functions.Bar:RoundToPixels(settings.thresholds.icons.xPos), TRB.Functions.Bar:RoundToPixels(settings.thresholds.icons.yPos))
+		thresholdLine.icon:SetSize(TRB.Functions.Bar:RoundToPixels(settings.thresholds.icons.width), TRB.Functions.Bar:RoundToPixels(settings.thresholds.icons.height))
 	end
 end
 
@@ -999,11 +1024,11 @@ function TRB.Functions.Threshold:RepositionThreshold(settings, key, thresholdLin
 	if overlapBorder == nil then
 		overlapBorder = settings.thresholds.properties.overlapBorder
 	end
-	local borderSubtraction = 0
+	local border = 0
 	if not overlapBorder then
-		borderSubtraction = bar.border * 2
+		border = bar.border
 	end
-	local crossSection = SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, borderSubtraction)
+	local crossSection, drawnThickness = SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, border)
 	if cache.lineCross ~= crossSection then
 		cache.lineCross = crossSection
 		cache.layoutChanged = true
@@ -1013,14 +1038,16 @@ function TRB.Functions.Threshold:RepositionThreshold(settings, key, thresholdLin
 	-- Use the appropriate axis for the cache key
 	local effectiveSize = IsVerticalFillDirection(fillDirection) and effectiveHeight or effectiveWidth
 
-	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource)
+	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
+		or cache.fillDirection ~= fillDirection then
+		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 
 		thresholdLine:ClearAllPoints()
 		thresholdLine:SetPoint(anchorPoint, parentFrame, parentAnchor, xOffset, yOffset)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize
+		cache.drawnThickness = drawnThickness
 		cache.fillDirection = fillDirection
 		cache.linePos = GetLineAxisPosition(fillDirection, effectiveWidth, effectiveHeight, xOffset, yOffset, lineThickness)
 		cache.layoutChanged = true
@@ -1138,12 +1165,10 @@ function TRB.Functions.Threshold:SetThresholdIcon(spell, key, threshold, setting
 			extensionChanged = true
 		end
 
-		-- Determine effective icon border: per-threshold override > global. The override is
-		-- stored as a string (slider/edit-box value), so coerce to a number before any numeric
-		-- comparison below; fall back to 0 if it isn't parseable.
+		-- Determine effective icon border: per-threshold override > global
 		local effectiveBorder = settings.thresholds.icons.border
 		if activeIconOverrides ~= nil and activeIconOverrides.border ~= nil then
-			effectiveBorder = tonumber(activeIconOverrides.border) or 0
+			effectiveBorder = activeIconOverrides.border
 		end
 
 		if cache.iconBorder ~= effectiveBorder then
@@ -1196,14 +1221,14 @@ function TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, hasIcon
 		A new line starts at thresholdBase: line 998, icon 999, cooldown 1000.
 		While an overlap layout is active, its icons sit at thresholdIconLayout (3000) minus 2 per rank, cooldown +1, above every line.
 	]]
-	local borderSubtraction = 0
+	local border = 0
 
 	if not settings.thresholds.properties.overlapBorder then
-		borderSubtraction = bar.border * 2
+		border = bar.border
 	end
 
 	-- For vertical bars, the threshold is a horizontal stripe (swap width/height)
-	SetThresholdLineDimensions(threshold, bar.fillDirection, bar.width, bar.height, settings.thresholds.properties.width, borderSubtraction)
+	SetThresholdLineDimensions(threshold, bar.fillDirection, bar.width, bar.height, settings.thresholds.properties.width, border)
 	threshold.texture = threshold.texture or threshold:CreateTexture(nil, "OVERLAY")
 	threshold.texture:SetAllPoints(threshold)
 	threshold.texture.trbExtendLow = nil
@@ -1234,20 +1259,7 @@ function TRB.Functions.Threshold:ResetThresholdLine(threshold, settings, hasIcon
 
 		-- Apply backdrop AFTER ClearAllPoints/SetSize: BackdropTemplate rendering is
 		-- invalidated by those layout operations, so SetBackdrop must come last.
-		if settings.thresholds.icons.border < 1 then
-			threshold.icon:SetBackdrop({
-				insets = { left = 0, right = 0, top = 0, bottom = 0 }
-			})
-		else
-			threshold.icon:SetBackdrop({
-				edgeFile = "Interface\\Buttons\\WHITE8X8",
-				tile = true,
-				tileSize = 4,
-				edgeSize = settings.thresholds.icons.border,
-				insets = { left = 0, right = 0, top = 0, bottom = 0 }
-			})
-		end
-		threshold.icon:SetBackdropColor(0, 0, 0, 0)
+		SetIconBackdrop(threshold.icon, settings.thresholds.icons.border)
 		threshold.icon:SetBackdropBorderColor(0, 0, 0, 1)
 		-- The border was just blacked out, so the color below must repaint even if it matches the last one.
 		threshold.trbColorIcon = nil
@@ -1304,20 +1316,7 @@ function TRB.Functions.Threshold:ResetThresholdLineComboPoint(threshold, setting
 
 		-- Apply backdrop AFTER ClearAllPoints/SetSize: BackdropTemplate rendering is
 		-- invalidated by those layout operations, so SetBackdrop must come last.
-		if settings.thresholds.icons.border < 1 then
-			threshold.icon:SetBackdrop({
-				insets = { left = 0, right = 0, top = 0, bottom = 0 }
-			})
-		else
-			threshold.icon:SetBackdrop({
-				edgeFile = "Interface\\Buttons\\WHITE8X8",
-				tile = true,
-				tileSize = 4,
-				edgeSize = settings.thresholds.icons.border,
-				insets = { left = 0, right = 0, top = 0, bottom = 0 }
-			})
-		end
-		threshold.icon:SetBackdropColor(0, 0, 0, 0)
+		SetIconBackdrop(threshold.icon, settings.thresholds.icons.border)
 		threshold.icon:SetBackdropBorderColor(0, 0, 0, 1)
 		-- The border was just blacked out, so the color below must repaint even if it matches the last one.
 		threshold.trbColorIcon = nil
@@ -1389,18 +1388,20 @@ function TRB.Functions.Threshold:RepositionThresholdComboPoint(settings, key, th
 	local renderFrame = thresholdLine:GetParent()
 	local effectiveWidth = renderFrame and renderFrame:GetWidth() or 0
 	local effectiveHeight = renderFrame and renderFrame:GetHeight() or 0
-	SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, settings.thresholds.properties.width, 0)
+	local _, drawnThickness = SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, settings.thresholds.properties.width, 0)
 	local effectiveSize = IsVerticalFillDirection(fillDirection) and effectiveHeight or effectiveWidth
 
 	local cache = GetThresholdCache(key)
-	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource)
+	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
+		or cache.fillDirection ~= fillDirection then
+		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 
 		thresholdLine:ClearAllPoints()
 		thresholdLine:SetPoint(anchorPoint, renderFrame, parentAnchor, xOffset, yOffset)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize
+		cache.drawnThickness = drawnThickness
 		cache.fillDirection = fillDirection
 	end
 
@@ -1451,9 +1452,7 @@ function TRB.Functions.Threshold:RepositionThresholdCustomBar(key, thresholdLine
 	local renderFrame = thresholdLine:GetParent()
 	local effectiveWidth = renderFrame and renderFrame:GetWidth() or 0
 	local effectiveHeight = renderFrame and renderFrame:GetHeight() or 0
-	-- Configured widths can be stored as numeric strings in saved settings. The regular
-	-- RepositionThreshold path never compares the value (it passes it straight to SetWidth,
-	-- which coerces), but this function needs it as a number for its caching logic.
+	-- Widths can be saved as text, and the checks below need a number.
 	lineThickness = tonumber(lineThickness)
 	-- An explicit configured width of 0 means the line should be invisible. Preserve it
 	-- so SetThresholdLineDimensions can render a fully-transparent 1px line instead of
@@ -1475,11 +1474,11 @@ function TRB.Functions.Threshold:RepositionThresholdCustomBar(key, thresholdLine
 		end
 	end
 	thresholdLine.lineThickness = lineThickness
-	local borderSubtraction = 0
+	local border = 0
 	if overlapBorder == false then
-		borderSubtraction = (tonumber(barBorder) or 0) * 2
+		border = barBorder
 	end
-	local crossSection = SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, borderSubtraction)
+	local crossSection, drawnThickness = SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, border)
 	local effectiveSize = IsVerticalFillDirection(fillDirection) and effectiveHeight or effectiveWidth
 
 	local cache = GetThresholdCache(key)
@@ -1488,14 +1487,16 @@ function TRB.Functions.Threshold:RepositionThresholdCustomBar(key, thresholdLine
 		cache.layoutChanged = true
 		UpdateLineExtension(thresholdLine, cache)
 	end
-	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.fillDirection ~= fillDirection then
-		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource)
+	if cache.value ~= value or cache.maxResource ~= maxResource or cache.effectiveSize ~= effectiveSize or cache.drawnThickness ~= drawnThickness
+		or cache.fillDirection ~= fillDirection then
+		local anchorPoint, parentAnchor, xOffset, yOffset = GetThresholdAnchorInfo(fillDirection, effectiveWidth, effectiveHeight, value, maxResource, drawnThickness)
 
 		thresholdLine:ClearAllPoints()
 		thresholdLine:SetPoint(anchorPoint, renderFrame, parentAnchor, xOffset, yOffset)
 		cache.value = value
 		cache.maxResource = maxResource
 		cache.effectiveSize = effectiveSize
+		cache.drawnThickness = drawnThickness
 		cache.fillDirection = fillDirection
 		cache.linePos = GetLineAxisPosition(fillDirection, effectiveWidth, effectiveHeight, xOffset, yOffset, lineThickness)
 		cache.layoutChanged = true
@@ -1532,7 +1533,7 @@ end
 ---@param thresholdLine TRB.Classes.ThresholdFrame # The threshold frame to anchor
 ---@param gapValue number # How far behind the fill's leading edge the line sits, in bar value units
 ---@param maxResource number # The bar's current maximum
----@param overshoot number # Near-full correction, in pixels, from GetFillEdgeOvershoot
+---@param overshoot number # Near-full correction, in UI units, from GetFillEdgeOvershoot
 ---@param lineThickness number? # Configured threshold line thickness
 ---@param overlapBorder boolean? # Whether the line draws over the bar's side borders
 ---@return boolean # False when there is no fill edge to anchor to
@@ -1581,19 +1582,19 @@ function TRB.Functions.Threshold:AnchorThresholdToFillEdge(node, thresholdLine, 
 		thresholdLine:SetPoint("RIGHT", fillTexture, "RIGHT", -setBack + edgeNudge, 0)
 	end
 
-	local borderSubtraction = 0
+	local border = 0
 	if overlapBorder == false then
-		borderSubtraction = (tonumber(node.border) or 0) * 2
+		border = node.border
 	end
-	SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, borderSubtraction)
+	SetThresholdLineDimensions(thresholdLine, fillDirection, effectiveWidth, effectiveHeight, lineThickness, border)
 	return true
 end
 
----Pixels the raw fill edge overshoots into the border zone near full, which fill-edge-anchored
----decorations must slide back by to avoid being clipped under the border.
+---How far the fill's edge is inside the end border near full, which fill-edge-anchored decorations must slide back by
+---to avoid being clipped under the border. The client moves that edge by whole units, so this changes by whole ones too.
 ---@param node TRB.Classes.BarNode
 ---@param fillRatio number? # Explicit 0-1 ratio; required for timer-driven fills, which report none through GetValue
----@return number
+---@return number # In UI units
 function TRB.Functions.Threshold:GetFillEdgeOvershoot(node, fillRatio)
 	local border = node and node.border or 0
 	if border <= 0 then
@@ -1608,7 +1609,7 @@ function TRB.Functions.Threshold:GetFillEdgeOvershoot(node, fillRatio)
 	local frame = node.frame
 	local isVertical = IsVerticalFillDirection(node.fillDirection or "leftRight")
 	local extent = isVertical and (frame:GetHeight() or node.height or 0) or (frame:GetWidth() or node.width or 0)
-	return math.max(0, (fillRatio * extent) - (extent - border))
+	return math.max(0, border - math.floor((1 - fillRatio) * extent + 0.5))
 end
 
 ---@param frame Frame|StatusBar?
@@ -3019,12 +3020,12 @@ function TRB.Functions.Threshold:ResetCustomThresholdLine(threshold, settings, t
 
 	local effectiveWidth = targetInfo.parentFrame:GetWidth()
 	local effectiveHeight = targetInfo.parentFrame:GetHeight()
-	local borderSubtraction = 0
+	local border = 0
 	if not settings.thresholds.properties.overlapBorder then
-		borderSubtraction = (targetInfo.border or 0) * 2
+		border = targetInfo.border
 	end
 
-	SetThresholdLineDimensions(threshold, targetInfo.fillDirection, effectiveWidth, effectiveHeight, settings.thresholds.properties.width, borderSubtraction)
+	SetThresholdLineDimensions(threshold, targetInfo.fillDirection, effectiveWidth, effectiveHeight, settings.thresholds.properties.width, border)
 	threshold.lineThickness = settings.thresholds.properties.width
 	threshold.texture = threshold.texture or threshold:CreateTexture(nil, "OVERLAY")
 	threshold.texture:SetAllPoints(threshold)
@@ -3218,7 +3219,7 @@ function TRB.Functions.Threshold:GetOrCreateCustomThresholdFrame(settings, targe
 		threshold:SetParent(targetInfo.parentFrame)
 		threshold:ClearAllPoints()
 		needsReset = true
-		-- The reposition cache compares value/maxResource/effectiveSize/fillDirection to skip
+		-- The reposition cache compares value/maxResource/effectiveSize/drawnThickness/fillDirection to skip
 		-- redundant SetPoint calls. When the line moves to a different node frame (e.g. a
 		-- node-mapped value crossing a node boundary) those numbers can match the previous
 		-- node, leaving the freshly re-parented line unanchored. Drop the cache entry so the

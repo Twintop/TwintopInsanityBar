@@ -271,12 +271,15 @@ end
 ---@param node TRB.Classes.BarNode
 ---@param frac number # Timeline fraction 0..1 (0 = fill start)
 ---@param isVertical boolean
----@param thickness number
+---@param thickness number # Configured thickness
 local function PlaceStageLine(tex, node, frac, isVertical, thickness)
+	thickness = TRB.Functions.Bar:RoundToPixels(thickness)
 	local border = node.border or 0
 	local innerW = math.max(1, node.width - 2 * border)
 	local innerH = math.max(1, node.height - 2 * border)
 	local fillDirection = node.fillDirection or "leftRight"
+	local reach = thickness / 2 / (isVertical and innerH or innerW)
+	frac = math.max(reach, math.min(frac, 1 - reach))
 	tex:ClearAllPoints()
 	if isVertical then
 		local yFromBottom = (fillDirection == "topBottom") and (border + (1 - frac) * innerH) or (border + frac * innerH)

@@ -12,6 +12,18 @@ TRB.Flavor.newsContent = [====[
 ## General
 
 - [#1122](#1122) Fix the Action Button Glow showing a still grid instead of its moving border, and throwing a Lua error on every frame.
+- Fix one-pixel gaps between a bar's fill and its border at some UI scales.
+
+## Demon Hunter
+### Devourer
+
+- Fix the Collapsing Star threshold line ignoring its own line width and border overlap settings and the Soul Fragments bar's fill direction.
+- Fix the Collapsing Star threshold line staying on the Soul Fragments bar after being turned off.
+
+## Mage
+### Fire
+
+- Fix the Fire Blast charges sometimes ignoring their Growth Direction and Match Anchor Bar Height settings.
 
 ---
 

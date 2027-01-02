@@ -301,7 +301,7 @@ TRB.Classes.Settings = TRB.Classes.Settings or {}
 ---| '"bottom"' # Reserved strip below; container grows taller, node keeps its size
 
 ---An ability icon rendered beside a bar. The icon is always square with its side equal to the bar's
----configured height, and its border matches the bar's own border in both thickness and live color.
+---height, and its border matches the bar's own border in both thickness and live color.
 ---@class TRB.Classes.Settings.BarIcon
 ---@field public enabled boolean # Whether the icon is drawn and reserves space
 ---@field public side trbBarIconSide # Which side of the bar the icon binds to
