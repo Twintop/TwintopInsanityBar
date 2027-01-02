@@ -277,6 +277,11 @@ function TRB.Functions.OptionsUi.Glows:GenerateGlowsPanel(parent, controls, yCoo
 		end
 		Glow:Apply(previewBar, glow, glow.color)
 	end
+	TRB.Functions.Bar:AddScaleListener(function()
+		if previewBar:IsVisible() then
+			RefreshPreview()
+		end
+	end)
 
 	---Lays the style's fields out two sliders per row, then one checkbox per row, hiding everything the
 	---current style does not read.

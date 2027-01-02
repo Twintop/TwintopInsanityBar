@@ -6,9 +6,10 @@ local L = TRB.Localization
 
 ---A frame this addon glows, with a record of the glows it started there.
 ---@class TRB.Classes.GlowTarget : Frame
----@field public trbGlows table<string, table>? # Running glows by glow id: { type, color, <style fields> }
+---@field public trbGlows table<string, table>? # Running glows by glow id: { type, color, pixelSize, <style fields> }
 ---@field public trbButtonGlowOwner string? # Id of the glow holding the frame's single Action Button Glow
 ---@field public trbGradientGlowHosts table<string, TRB.Classes.GradientGlowHost>? # Gradient row key -> the child frame its glows run on
+---@field public trbPixelGlowHost Frame? # The child frame its Pixel Glows run on, whose unit is one screen pixel
 
 ---A bar frame's child that one gradient row's glows run on; its alpha carries the row's step.
 ---@class TRB.Classes.GradientGlowHost : TRB.Classes.GlowTarget
@@ -159,7 +160,7 @@ end
 ---@param colorString string
 ---@return boolean
 local function IsSameAppearance(entry, glow, colorString)
-	if entry.type ~= glow.type or entry.color ~= colorString then
+	if entry.type ~= glow.type or entry.color ~= colorString or entry.pixelSize ~= TRB.Functions.Bar:GetPixelSize() then
 		return false
 	end
 	local typeDef = glowTypeByKey[glow.type]
@@ -186,7 +187,7 @@ local function StopApplied(frame, appliedType, key)
 	end
 
 	if appliedType == "pixel" then
-		lib.PixelGlow_Stop(frame, key)
+		lib.PixelGlow_Stop(frame.trbPixelGlowHost, key)
 	elseif appliedType == "autocast" then
 		lib.AutoCastGlow_Stop(frame, key)
 	elseif appliedType == "button" then
@@ -196,12 +197,61 @@ local function StopApplied(frame, appliedType, key)
 	end
 end
 
+---Creates a child frame as large as a target, for glows to run on in its place.
+---@param frame TRB.Classes.GlowTarget
+---@return Frame
+local function CreateHost(frame)
+	local host = CreateFrame("Frame", nil, frame)
+	host:SetAllPoints(frame)
+	-- Level with the bar, so the library's offset puts each glow where a flat one sits.
+	host:SetFrameLevel(frame:GetFrameLevel())
+	return host
+end
+
+---The child frame that a target's Pixel Glows run on. The library puts their lines at whole units of it, so its unit has to be
+---a screen pixel for them to be as thick on every side.
+---@param frame TRB.Classes.GlowTarget
+---@return Frame
+local function GetPixelGlowHost(frame)
+	local host = frame.trbPixelGlowHost
+	if host == nil then
+		host = CreateHost(frame)
+		frame.trbPixelGlowHost = host
+	end
+	host:SetScale(TRB.Functions.Bar:GetPixelSize())
+	return host
+end
+
+---@param size number? # In UI units
+---@return number # In whole screen pixels
+local function GetPixels(size)
+	local Bar = TRB.Functions.Bar
+	return math.floor(Bar:RoundToPixels(size) / Bar:GetPixelSize() + 0.5)
+end
+
+---Insets the masks that cut a Pixel Glow's corners and backing border again. The library makes them on UIParent, so its own insets
+---count in UI units, not in the host's.
+---@param host Frame
+---@param key string
+---@param thickness number # In whole screen pixels
+local function InsetMasks(host, key, thickness)
+	local glowFrame = host["_PixelGlow" .. key] --[[@as table?]]
+	local pixelSize = TRB.Functions.Bar:GetPixelSize()
+	for i, mask in ipairs(glowFrame ~= nil and glowFrame.masks or {}) do
+		local inset = (thickness + i - 1) * pixelSize
+		mask:SetPoint("TOPLEFT", glowFrame, "TOPLEFT", inset, -inset)
+		mask:SetPoint("BOTTOMRIGHT", glowFrame, "BOTTOMRIGHT", -inset, inset)
+		-- The library insets a hidden one itself once the bar has a size.
+		mask:Show()
+	end
+end
+
 ---Starts, restarts, or leaves alone one glow on a frame, recording what is running under its id. Does
 ---nothing when that id is already showing this exact appearance; a style change stops the old one first.
 ---@param frame TRB.Classes.GlowTarget
 ---@param glow table
 ---@param colorString string
----@param applied table<string, table> # The frame's id -> { type, color, <style fields> } record
+---@param applied table<string, table> # The frame's id -> { type, color, pixelSize, <style fields> } record
 local function StartOne(frame, glow, colorString, applied)
 	local lib = TRB.Details.addonData.libs.CustomGlow
 	local key = glow.guid
@@ -233,9 +283,11 @@ local function StartOne(frame, glow, colorString, applied)
 		})
 	else
 		-- A length of 0 is the editor's "automatic": the library sizes lines from the frame when passed nil.
-		local length = (glow.length ~= nil and glow.length > 0) and glow.length or nil
-		lib.PixelGlow_Start(frame, colorScratch, glow.lines, glow.frequency, length, glow.thickness,
-			glow.xOffset, glow.yOffset, glow.border == true, key)
+		local length = (glow.length ~= nil and glow.length > 0) and GetPixels(glow.length) or nil
+		local host, thickness = GetPixelGlowHost(frame), GetPixels(glow.thickness or 1)
+		lib.PixelGlow_Start(host, colorScratch, glow.lines, glow.frequency, length, thickness,
+			GetPixels(glow.xOffset), GetPixels(glow.yOffset), glow.border == true, key)
+		InsetMasks(host, key, thickness)
 	end
 
 	if entry == nil then
@@ -244,6 +296,7 @@ local function StartOne(frame, glow, colorString, applied)
 	end
 	entry.type = glow.type
 	entry.color = colorString
+	entry.pixelSize = TRB.Functions.Bar:GetPixelSize()
 	local typeDef = glowTypeByKey[glow.type]
 	if typeDef ~= nil then
 		for _, field in ipairs(typeDef.fields) do
@@ -361,11 +414,7 @@ local function GetGradientGlowHost(frame, rowKey)
 	end
 	local host = hosts[rowKey]
 	if host == nil then
-		---@type TRB.Classes.GradientGlowHost
-		host = CreateFrame("Frame", nil, frame)
-		host:SetAllPoints(frame)
-		-- Level with the bar, so the library's offset puts each glow where a flat one sits.
-		host:SetFrameLevel(frame:GetFrameLevel())
+		host = CreateHost(frame) --[[@as TRB.Classes.GradientGlowHost]]
 		hosts[rowKey] = host
 	end
 	return host

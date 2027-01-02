@@ -1877,6 +1877,20 @@ function hooks.afterEvents(ctx)
 	for _, handler in ipairs(parity.ScriptsOf("Preview.lua", "OnMouseDown")) do
 		handle = rawget(handler.frame, "barKey") == "primary" and handler or handle
 	end
+	---How many pixels a frame reaches past another on each side, then another size in pixels.
+	---@param outer table
+	---@param inner table
+	---@param size number? # In UI units
+	---@return string
+	local function GetMargins(outer, inner, size)
+		local left, bottom, width, height = GetRect(outer)
+		local innerLeft, innerBottom, innerWidth, innerHeight = GetRect(inner)
+		local sizes = { innerLeft - left, innerBottom - bottom, left + width - innerLeft - innerWidth, bottom + height - innerBottom - innerHeight, size }
+		for i, margin in ipairs(sizes) do
+			sizes[i] = math.floor(margin * PixelsPerUnit() * 1000 + 0.5) / 1000
+		end
+		return table.concat(sizes, " ")
+	end
 	---Clicks the main bar and measures its outline in pixels.
 	---@return string
 	local function GetOutline()
@@ -1887,22 +1901,81 @@ function hooks.afterEvents(ctx)
 		for _, frame in ipairs(desktop.__harness.frames) do
 			local backdrop = frame:GetParent() == handle.frame and rawget(frame, "__backdrop") or nil
 			if backdrop ~= nil then
-				local left, bottom, width, height = GetRect(frame)
-				local barLeft, barBottom, barWidth, barHeight = GetRect(handle.frame)
-				local sizes = { backdrop.edgeSize, barLeft - left, barBottom - bottom, left + width - barLeft - barWidth, bottom + height - barBottom - barHeight }
-				for i, size in ipairs(sizes) do
-					sizes[i] = math.floor(size * PixelsPerUnit() * 1000 + 0.5) / 1000
-				end
-				return table.concat(sizes, " ")
+				return GetMargins(frame, handle.frame, backdrop.edgeSize)
 			end
 		end
 		return "no outline"
 	end
 	local outline = GetOutline()
-	check("Preview Mode's outline is whole pixels, as far from the bar on every side", outline == "2 4 4 4 4", outline)
+	check("Preview Mode's outline is whole pixels, as far from the bar on every side", outline == "4 4 4 4 2", outline)
 	SetScale(1440, 0.9)
 	outline = GetOutline()
-	check("and a click at a new scale draws it for that one", outline == "3 5 5 5 5", outline)
+	check("and a click at a new scale draws it for that one", outline == "5 5 5 5 3", outline)
+
+	-- Pixel Glow, whose lines the library puts at whole units of the frame that it is given.
+	local Glow, customGlow = TRB.Functions.Glow, TRB.Details.addonData.libs.CustomGlow
+	local started, starts, stoppedOn = {}, 0, nil
+	customGlow.PixelGlow_Start = function(frame, _, _, _, length, thickness, xOffset, yOffset, _, key)
+		started, starts = { frame, length or "automatic", thickness, xOffset, yOffset }, starts + 1
+		-- The library makes what cuts the corners and the backing border on UIParent, and shows the second once the bar has a size.
+		local glowFrame = CreateFrame("Frame", nil, frame)
+		glowFrame:SetAllPoints(frame)
+		glowFrame.masks = { desktop.UIParent:CreateMaskTexture(), desktop.UIParent:CreateMaskTexture() }
+		for i, mask in ipairs(glowFrame.masks) do
+			local inset = thickness + i - 1
+			mask:SetPoint("TOPLEFT", glowFrame, "TOPLEFT", inset, -inset)
+			mask:SetPoint("BOTTOMRIGHT", glowFrame, "BOTTOMRIGHT", -inset, inset)
+			mask:SetShown(i == 1)
+		end
+		frame["_PixelGlow" .. key] = glowFrame
+	end
+	customGlow.PixelGlow_Stop = function(frame) stoppedOn = frame end
+	local glow = Glow:DefaultGlow("pixelSizes")
+	Glow:GetAll().pixelSizes = glow
+	-- No bar of the addon's, whose updates would stop it.
+	local glowing = CreateFrame("Frame", nil, primary.frame)
+	glowing:SetPoint("BOTTOMLEFT", primary.frame, "BOTTOMLEFT", 5, 7)
+	glowing:SetSize(240, 30)
+	local cuts = {}
+	---What the library is given for a glow.
+	---@param length number
+	---@return string
+	local function GetGlow(length)
+		glow.thickness, glow.length, glow.xOffset, glow.yOffset = 3, length, 2, -1
+		starts = 0
+		Glow:Apply(glowing, glow)
+		Glow:Apply(glowing, glow)
+		local left, bottom, width, height = GetRect(started[1])
+		local barLeft, barBottom, barWidth, barHeight = GetRect(glowing)
+		local isOnBar = left == barLeft and bottom == barBottom and width == barWidth and height == barHeight and started[1]:GetFrameLevel() == glowing:GetFrameLevel()
+		local glowFrame = started[1]["_PixelGlow" .. glow.guid]
+		for _, mask in ipairs(glowFrame.masks) do
+			cuts[#cuts + 1] = mask:IsShown() and GetMargins(glowFrame, mask) or "hidden"
+		end
+		return ("%d of %.3f pixels %s the bar: %s long, %s thick, %s and %s out"):format(starts, (rawget(started[1], "__scale") or 0) * PixelsPerUnit(), isOnBar and "on" or "off", unpack(started, 2))
+	end
+	SetScale(1440, 0.64)
+	local glows = { GetGlow(10), GetGlow(0) }
+	SetScale(1440, 0.9)
+	glows[3] = GetGlow(0)
+	-- 0.9 pixels per unit, where 3 of them come back from units as a hair less.
+	SetScale(1080, 0.64)
+	glows[4] = GetGlow(10)
+	check("Pixel Glow is drawn on its bar in whole pixels, and only started again for a new scale", table.concat(glows, "; ") == "1 of 1.000 pixels on the bar: 12 long, 4 thick, 2 and -1 out"
+		.. "; 1 of 1.000 pixels on the bar: automatic long, 4 thick, 2 and -1 out; 1 of 1.000 pixels on the bar: automatic long, 5 thick, 3 and -2 out"
+		.. "; 1 of 1.000 pixels on the bar: 9 long, 3 thick, 2 and -1 out", table.concat(glows, "; "))
+	check("and its corners are as thick as its lines on every side, with its backing border a pixel wider", table.concat(cuts, ", ")
+		== "4 4 4 4, 5 5 5 5, 4 4 4 4, 5 5 5 5, 5 5 5 5, 6 6 6 6, 3 3 3 3, 4 4 4 4", table.concat(cuts, ", "))
+	Glow:Clear(glowing)
+	check("and is stopped where it runs", stoppedOn == started[1] and glowing.trbGlows == nil)
+	local resolved = TRB.Data.resolvedIndicators
+	Class:TriggerResourceBarUpdates()
+	local version = resolved.passVersion
+	Class:TriggerResourceBarUpdates()
+	local settled = resolved.passVersion
+	SetScale(1440, 0.64)
+	Class:TriggerResourceBarUpdates()
+	check("A new scale has the next update apply every bar's glows again", settled == version and resolved.passVersion > version, version .. ", " .. settled .. ", then " .. resolved.passVersion)
 
 	return errors
 end

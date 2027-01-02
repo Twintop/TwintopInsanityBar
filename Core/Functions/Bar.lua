@@ -233,6 +233,12 @@ function TRB.Functions.Bar:RoundToPixels(size)
 	return rounded
 end
 
+---@return number # How long one screen pixel is, in UI units
+function TRB.Functions.Bar:GetPixelSize()
+	pixelsPerUnit = pixelsPerUnit or ReadPixelsPerUnit()
+	return 1 / pixelsPerUnit
+end
+
 ---Returns the border of a bar, or of its icon, as it is drawn. On a bar barely higher than its two borders, rounding them
 ---up would leave no pixel for the fill, so there they are one pixel thinner.
 ---@param border number|string # Configured size

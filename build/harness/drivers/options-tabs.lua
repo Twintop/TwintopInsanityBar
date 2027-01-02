@@ -376,8 +376,19 @@ function hooks.afterEvents(ctx)
 		end
 		local uneven, count, colors = ReadFlatBorders()
 		check("every flat border on every tab is whole pixels (" .. uneven .. " of " .. count .. " aren't)", uneven == 0 and count > 1000)
+		-- A Pixel Glow that the Glows tab's preview runs is in whole pixels of the scale it started at.
+		local customGlow = TRB_.Details.addonData.libs.CustomGlow
+		local core, glowControls = TRB_.Data.settings.core, TRB_.Frames.interfaceSettingsFrameContainer.controls.global.glows
+		local startPixelGlow, savedGlows, glowStarts = customGlow.PixelGlow_Start, core.glows, 0
+		customGlow.PixelGlow_Start = function() glowStarts = glowStarts + 1 end
+		core.glows = {}
+		try("add a glow", function() glowControls.addButton:GetScript("OnClick")(glowControls.addButton) end)
+		local previewStarts = glowStarts
 		client.world.scale = 0.9
 		ctx.stubs.fireEvents("UI_SCALE_CHANGED", ctx.addonName)
+		check("the Glows tab's preview runs a new glow (" .. previewStarts .. ") and starts it again for a new UI scale (" .. glowStarts - previewStarts .. ")",
+			previewStarts == 1 and glowStarts == 2)
+		customGlow.PixelGlow_Start, core.glows = startPixelGlow, savedGlows
 		local stale, _, newColors = ReadFlatBorders()
 		local recolored = 0
 		for frame, color in pairs(colors) do
