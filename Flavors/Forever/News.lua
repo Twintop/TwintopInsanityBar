@@ -8,6 +8,13 @@ TRB.Flavor.newsContent = [====[
 
 ---
 
+# 1.60.1.26-release (2027-01-02)
+## General
+
+- [#1122](#1122) Fix the Action Button Glow showing a still grid instead of its moving border, and throwing a Lua error on every frame.
+
+---
+
 # 1.60.1.25-release (2026-12-28)
 ## Druid
 
