@@ -11,7 +11,7 @@ TRB.Flavor.newsContent = [====[
 # 12.1.7.3-release (2027-01-02)
 ## General
 
-- Fix a Lua error while an Action Button Glow is showing.
+- [#1122](#1122) Fix a Lua error while an Action Button Glow is showing.
 
 ---
 

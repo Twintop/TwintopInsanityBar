@@ -7,7 +7,7 @@ TRB.Details.coreNewsContent = [====[
 # Live 12.1.7.3-release / Forever 1.60.1.26-release / Classic 1.15.9.11-release / TBC 2.5.6.9-release (2027-01-02)
 ## General
 
-- Update LibCustomGlow to version 26.
+- [#1122](#1122) Update LibCustomGlow to version 26.
 
 ---
 
